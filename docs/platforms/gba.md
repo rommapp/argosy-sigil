@@ -81,6 +81,7 @@ byte's top bit. The file around them is not.
 | gpSP (`gpsp`) | 128 KiB for every chip: the chip's bytes, then 0xFF (`libretro/libretro.c` `retro_get_memory_size`, `retro_load_game`). |
 | VBA Next (`vba_next`) | 136 KiB for every chip: SRAM or flash at 0, an EEPROM's bytes at 128 KiB (`libretro/libretro.c` `libretro_save_buf`; `src/memory.c` `eepromData`). It never reads an EEPROM from 0, so another emulator's EEPROM file loads as no save: `adjust_save_ram`, which could move it, runs only in `retro_init`, before the save is loaded. |
 | mGBA standalone (`mgba_standalone`) | `.sav`: the chip's size, then on a clock cart a 16-byte footer ([clock format](#clock-format)). |
+| PokeDaisy (Android; use `mgba_standalone`) | Standalone mGBA's `.sav`, clock footer included. Measured with Pokemon Emerald: 131,088 bytes, 128 KiB of flash then the 16-byte footer, written to `Android/data/com.pokedaisy.app/files/saves/{stem}.sav`. The footer sits past a 128 KiB flash chip, where mGBA's libretro core has no room for it, so the raw file is 16 bytes longer than that core's save RAM and libretrodroid refuses it as a size mismatch. Collecting it under `mgba_standalone` splits the footer into `clock.rtc`; restoring there writes it back. Emulator run. |
 
 Sources read: libretro/mgba at `e31759b2` (the libretro core), mGBA's 0.10.5 tag (standalone), visualboyadvance-m v2.2.3, libretro/gpsp at `5819380`, libretro/vba-next at `788192f`, RetroArch v1.22.2.
 
