@@ -396,6 +396,21 @@ static const sigil_layout_profiles SKYLINE_PROFILES = {
 };
 static const char *const SKYLINE_SUBDIRS[] = { "switch/nand/user/save/0000000000000000" };
 
+/* Peanuts Native (igawa6/peanuts-native: android AppStorage.save and
+ * Users.saveDir, dm/host/hle_account.c k_uid, dm/host/hle_fs.c): the first
+ * user's save is saves/<TITLEID>/ in the app's files folder and its device save
+ * saves/<TITLEID>_device/. Other users' saves (<TITLEID>_user_<uid>) and a save
+ * transaction's <TITLEID>.work and .new copies are not part of the unit. A unit
+ * names its folders as the yuzu forks' does. */
+static const sigil_layout_area PEANUTS_AREAS[] = {
+    { "saves/{save_id}/", "{save_id}/", SIGIL_SAVE_AREA_ACCOUNT, false, NULL },
+    { "saves/{save_id}_device/", "device/{save_id}/", SIGIL_SAVE_AREA_DEVICE, false, NULL },
+};
+static const sigil_layout_profiles PEANUTS_PROFILES = {
+    "saves", 0, NULL, PEANUTS_AREAS, COUNT(PEANUTS_AREAS), NULL, 0, false, false, "78626c000000000153574e4154495645",
+};
+static const char *const PEANUTS_SUBDIRS[] = { "saves" };
+
 /* Ryujinx and its forks Ryubing and Kenji-NX (LibHac SaveDataIndexer,
  * DirectorySaveDataFileSystem; Ryujinx.HLE Account/Acc): bis/user/save/<id>/
  * where <id> is the save index's id for the save, not the title, and 0/ holds
@@ -683,6 +698,7 @@ static const sigil_layout LAYOUTS[] = {
     ROW_PROFILES("lemon", "switch", YUZU_SUBDIRS, YUZU_PROFILES),
     ROW_PROFILES("skyline", "switch", SKYLINE_SUBDIRS, SKYLINE_PROFILES),
     ROW_PROFILES("strato", "switch", SKYLINE_SUBDIRS, SKYLINE_PROFILES),
+    ROW_PROFILES("peanuts", "switch", PEANUTS_SUBDIRS, PEANUTS_PROFILES),
     ROW_PROFILES("ryujinx", "switch", RYUJINX_SUBDIRS, RYUJINX_PROFILES),
     ROW_PROFILES("kenjinx", "switch", RYUJINX_SUBDIRS, RYUJINX_PROFILES),
     ROW_PROFILES("dolphin", "wii", WII_SUBDIRS, WII_FOLDERS),

@@ -118,6 +118,7 @@ names them.
 | `eden`, `citron`, `sudachi`, `yuzu` | folders per profile, see Profiles: `nand/user/save/0000000000000000/{profile}/{save_id}/` account, `.../00000000000000000000000000000000/{save_id}/` device | | emulator source; on device (Eden and Citron on Android) |
 | `lemon` | as the yuzu forks; Lemon is an Eden fork | | emulator source |
 | `skyline`, `strato` | `switch/nand/user/save/0000000000000000/00000000000000000000000000000001/{save_id}/` account, `.../00000000000000000000000000000000/{save_id}/` device; one fixed user, no profile list | | emulator source |
+| `peanuts` | `saves/{save_id}/` account (the first user, `78626c000000000153574e4154495645`), `saves/{save_id}_device/` device, in the app's files folder; other users' `{save_id}_user_<uid>/` and a save transaction's `.work` and `.new` copies are left out | | emulator source |
 | `ryujinx`, `kenjinx` | `bis/user/save/<id>/0/`, where `bis/system/save/8000000000000000/0/imkvdb.arc` gives the game's account save of each user and its device save their `<id>`; users from `system/Profiles.json` | | emulator source |
 
 Ryujinx names a save folder by the id its save index allocated, not by the

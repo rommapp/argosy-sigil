@@ -135,6 +135,7 @@ section, fails `bindings/python/test_docs.py`.
 | `lemon` | [switch](switch.md) | Lemon | standalone |
 | `skyline` | [switch](switch.md) | Skyline | standalone |
 | `strato` | [switch](switch.md) | Strato | standalone |
+| `peanuts` | [switch](switch.md) | Peanuts Native | standalone |
 | `ryujinx` | [switch](switch.md) | Ryujinx, Ryubing | standalone |
 | `kenjinx` | [switch](switch.md) | Kenji-NX | standalone |
 | `cemu` | [wiiu](wiiu.md) | Cemu | standalone |
@@ -214,6 +215,7 @@ value, and the default is the first listed.
 | `project64` | `Save/*-{n64_md5_n64}/*.eep`, `.sra`, `.fla`, `*_Cont_<n>.mpk` | `Unique Game Dir=0`: `Save/{n64_header}.eep` and the rest | one of the game's files; yes with `Unique Game Dir=0` |
 | `eden`, `citron`, `sudachi`, `yuzu`, `lemon` | `nand/user/save/0000000000000000/{profile}/{save_id}/`; device saves under the all-zero user | | with `profile` (a device save needs none) |
 | `skyline`, `strato` | `switch/nand/user/save/0000000000000000/<fixed user>/{save_id}/`; device saves under the all-zero user | | yes |
+| `peanuts` | the first user's `saves/{save_id}/` in the app's files folder; the device save `saves/{save_id}_device/` | | yes |
 | `ryujinx`, `kenjinx` | `bis/user/save/<index id>/0/`, and new entries in `bis/system/save/8000000000000000/0/imkvdb.arc` and `lastPublishedId` for a game never run | | send the emulator's save index and `system/Profiles.json`; restore returns them updated |
 | `cemu` | `mlc01/usr/save/{category}/{save_id}/meta/`, `user/common/`, `user/{profile}/`; `{category}` from `save_id` (`00050000/<low>` for a game, `00050002/<low>` for a demo) | | with `profile` (a unit without an account save needs none) |
 | `azahar`, `citra`, `lime3ds` | `sdmc/Nintendo 3DS/<32 zeros>/<32 zeros>/title/{save_id}/data/`, and the title's `extdata/00000000/{extdata_id}/` | | yes |

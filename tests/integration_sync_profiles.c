@@ -916,6 +916,72 @@ static void check_skyline(void) {
     root_free(&root);
 }
 
+/* ---- Peanuts Native ------------------------------------------------------------ */
+
+#define PN_USER  "78626c000000000153574e4154495645"
+#define PN_TITLE "0100ABCD12345000"
+
+/* The first user's save and its device save collect under the yuzu forks'
+ * names; another user's save and a save transaction's leftovers stay out.
+ * The unit restores into a fresh app folder and into Eden's tree, and an
+ * Eden unit restores here unchanged. */
+static void check_peanuts(void) {
+    mem_root root = {0};
+    put_text(&root, "saves/" PN_TITLE "/save.bin", "account");
+    put_text(&root, "saves/" PN_TITLE "_device/shared.bin", "device");
+    put_text(&root, "saves/" PN_TITLE "_user_0123456789abcdef0123456789abcdef/save.bin", "second user");
+    put_text(&root, "saves/" PN_TITLE ".work/save.bin", "uncommitted");
+    put_text(&root, "saves/" PN_TITLE ".new/save.bin", "mid commit");
+    game g;
+    make_game(&g, &root, "peanuts", "switch", PN_TITLE);
+    sigil_sync_result *r = NULL;
+    expect_rc("peanuts collect", collect(&g, &r), SIGIL_OK);
+    if (!r || strcmp(r->profile, PN_USER) != 0) fail("peanuts collect", "the first user");
+    if (!unit_has(r, PN_TITLE "/save.bin") || !unit_has(r, "device/" PN_TITLE "/shared.bin")) {
+        fail("peanuts collect", "unit names");
+    }
+    char names[16][SIGIL_SAVE_ENTRY_MAX];
+    if (unit_names(r, names, 16) != 2) fail("peanuts collect", "only the first user's save and its device save");
+
+    mem_root fresh = {0};
+    game t;
+    make_game(&t, &fresh, "peanuts", "switch", PN_TITLE);
+    sigil_sync_result *w = NULL;
+    expect_rc("peanuts restore to a fresh folder", restore(&t, r, &w), SIGIL_OK);
+    if (!root_holds(&fresh, "saves/" PN_TITLE "/save.bin", "account") ||
+        !root_holds(&fresh, "saves/" PN_TITLE "_device/shared.bin", "device")) {
+        fail("peanuts restore to a fresh folder", "account and device saves");
+    }
+    sigil_sync_result_free(w);
+
+    mem_root eden = {0};
+    make_game(&t, &eden, "skyline", "switch", PN_TITLE);
+    w = NULL;
+    expect_rc("peanuts unit into skyline", restore(&t, r, &w), SIGIL_OK);
+    if (!root_holds(&eden, SKY_SAVES SKY_USER "/" PN_TITLE "/save.bin", "account") ||
+        !root_holds(&eden, SKY_SAVES "00000000000000000000000000000000/" PN_TITLE "/shared.bin", "device")) {
+        fail("peanuts unit into skyline", "account and device saves");
+    }
+    sigil_sync_result_free(w);
+
+    const char *const yuzu_unit[] = { PN_TITLE "/save.bin", "from eden" };
+    sigil_sync_result *from_eden = unit_of(yuzu_unit, 1);
+    mem_root other = {0};
+    make_game(&t, &other, "peanuts", "switch", PN_TITLE);
+    w = NULL;
+    expect_rc("yuzu-fork unit into peanuts", restore(&t, from_eden, &w), SIGIL_OK);
+    if (!root_holds(&other, "saves/" PN_TITLE "/save.bin", "from eden")) {
+        fail("yuzu-fork unit into peanuts", "account save");
+    }
+    sigil_sync_result_free(w);
+    unit_of_free(from_eden);
+    sigil_sync_result_free(r);
+    root_free(&other);
+    root_free(&eden);
+    root_free(&fresh);
+    root_free(&root);
+}
+
 /* Argosy's uploads from before it used sigil hold one folder rooted at
  * <title>/. For the titles that keep their save on the device it is the
  * device save; for every other title, the account save. */
@@ -2053,6 +2119,7 @@ static void check_others(void) {
     check_psp();
     check_psp_game_data();
     check_skyline();
+    check_peanuts();
     check_switch_argosy_uploads();
     check_ryujinx();
     check_ryujinx_first_run();

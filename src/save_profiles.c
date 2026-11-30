@@ -48,6 +48,14 @@ static size_t segments_len(const char *p, size_t segments) {
     return n;
 }
 
+/* The length of the variable a template segment of `tn` bytes opens with; the
+ * rest of the segment is literal text the folder name ends with (Peanuts
+ * Native's {save_id}_device). 0 when the segment holds no whole variable. */
+static size_t variable_len(const char *t, size_t tn) {
+    const char *close = memchr(t, '}', tn);
+    return close ? (size_t)(close - t) + 1 : 0;
+}
+
 /* Walks `template_` and `path` a segment at a time, binding each variable to
  * the segment it stands for ({save_id} to the row's number of them), until
  * either runs out. `*t_end` and `*p_end` get how far each got. False at the
@@ -62,13 +70,15 @@ static bool walk(const sigil_layout_profiles *row, const char *template_, const 
         if (pn == 0) return false;
         if (tn == 9 && strncmp(t, "{save_id}", 9) == 0) pn = segments_len(p, id_segments);
         if (t[0] == '{') {
-            size_t cap = 0;
-            char *slot = var_slot(v, t, tn, &cap);
-            if (!slot || pn >= cap) return false;
+            size_t vn = variable_len(t, tn), sn = tn - vn, cap = 0;
+            char *slot = vn ? var_slot(v, t, vn, &cap) : NULL;
+            if (!slot || pn <= sn || strncmp(p + pn - sn, t + vn, sn) != 0) return false;
+            size_t bound = pn - sn;
+            if (bound >= cap) return false;
             /* A variable a template names twice (Xenia's profile folder) is one folder name. */
-            if (slot[0] && (strlen(slot) != pn || strncmp(slot, p, pn) != 0)) return false;
-            memcpy(slot, p, pn);
-            slot[pn] = '\0';
+            if (slot[0] && (strlen(slot) != bound || strncmp(slot, p, bound) != 0)) return false;
+            memcpy(slot, p, bound);
+            slot[bound] = '\0';
         } else if (tn != pn || strncmp(t, p, tn) != 0) {
             return false;
         }
@@ -100,17 +110,21 @@ static bool expand(const char *template_, folder_vars *v, const char *rest, char
     size_t n = 0;
     for (const char *t = template_; *t;) {
         size_t tn = strcspn(t, "/");
-        const char *value = t;
-        size_t vn = tn;
+        const char *value = t, *suffix = "";
+        size_t vn = tn, sn = 0;
         if (t[0] == '{') {
-            size_t slot_cap = 0;
-            value = var_slot(v, t, tn, &slot_cap);
+            size_t var = variable_len(t, tn), slot_cap = 0;
+            value = var ? var_slot(v, t, var, &slot_cap) : NULL;
             if (!value || !value[0]) return false;
             vn = strlen(value);
+            suffix = t + var;
+            sn = tn - var;
         }
-        if (n + vn + 1 >= cap) return false;
+        if (n + vn + sn + 1 >= cap) return false;
         memcpy(out + n, value, vn);
         n += vn;
+        memcpy(out + n, suffix, sn);
+        n += sn;
         t += tn;
         if (*t == '/') {
             out[n++] = '/';
@@ -153,6 +167,14 @@ static void extdata_id_of(const char *save_id, char out[16]) {
  * the save id gives, in the game's title category. A name holding neither, an
  * older unit's, stands for the game. Fills in whichever `v` lacks, so a
  * template with any of them expands. */
+/* Whose account save a matched folder is: the profile folder it lies in, or
+ * the row's one fixed profile when the template names no profile folder
+ * (Peanuts Native keeps its first user's save at saves/<title>/). */
+static const char *folder_profile(const sigil_layout_profiles *row, const folder_vars *v) {
+    if (v->profile[0]) return v->profile;
+    return row->fixed_profile ? row->fixed_profile : "";
+}
+
 static bool game_fits(const sigil_profile_root *p, folder_vars *v) {
     char extdata[16];
     extdata_id_of(p->save_id, extdata);
@@ -1077,7 +1099,7 @@ static const sigil_layout_area *area_of(const sigil_profile_root *p, const char 
         const char *rest = NULL;
         if (area->area == SIGIL_SAVE_AREA_ACCOUNT && !profile[0]) continue;
         if (!in_folder(p->row, area->template_, base_path, &v, &rest) || !game_fits(p, &v)) continue;
-        if (area->area == SIGIL_SAVE_AREA_ACCOUNT && strcmp(v.profile, profile) != 0) continue;
+        if (area->area == SIGIL_SAVE_AREA_ACCOUNT && strcmp(folder_profile(p->row, &v), profile) != 0) continue;
         if (ignored(p->row, rest) || rest[strlen(rest) - 1] == '/') return NULL;
         char folder[SIGIL_SAVE_PATH_MAX];
         if (p->row->savedata_only && expand(area->template_, &v, "", folder, sizeof(folder)) &&
