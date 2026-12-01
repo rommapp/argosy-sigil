@@ -982,6 +982,38 @@ static void check_peanuts(void) {
     root_free(&root);
 }
 
+#define BN_TITLE "040074A01BF12000"
+
+/* Banana Native keeps Switch 2 saves in Peanuts' layout, and a Switch 2
+ * platform slug reaches the same layout row. */
+static void check_peanuts_switch2(void) {
+    mem_root root = {0};
+    put_text(&root, "saves/" BN_TITLE "/save.bin", "account");
+    put_text(&root, "saves/" BN_TITLE "_device/shared.bin", "device");
+    game g;
+    make_game(&g, &root, "peanuts", "switch2", BN_TITLE);
+    sigil_sync_result *r = NULL;
+    expect_rc("switch2 peanuts collect", collect(&g, &r), SIGIL_OK);
+    if (!r || strcmp(r->profile, PN_USER) != 0) fail("switch2 peanuts collect", "the first user");
+    if (!unit_has(r, BN_TITLE "/save.bin") || !unit_has(r, "device/" BN_TITLE "/shared.bin")) {
+        fail("switch2 peanuts collect", "unit names");
+    }
+
+    mem_root fresh = {0};
+    game t;
+    make_game(&t, &fresh, "peanuts", "switch2", BN_TITLE);
+    sigil_sync_result *w = NULL;
+    expect_rc("switch2 peanuts restore", restore(&t, r, &w), SIGIL_OK);
+    if (!root_holds(&fresh, "saves/" BN_TITLE "/save.bin", "account") ||
+        !root_holds(&fresh, "saves/" BN_TITLE "_device/shared.bin", "device")) {
+        fail("switch2 peanuts restore", "account and device saves");
+    }
+    sigil_sync_result_free(w);
+    sigil_sync_result_free(r);
+    root_free(&fresh);
+    root_free(&root);
+}
+
 /* Argosy's uploads from before it used sigil hold one folder rooted at
  * <title>/. For the titles that keep their save on the device it is the
  * device save; for every other title, the account save. */
@@ -2120,6 +2152,7 @@ static void check_others(void) {
     check_psp_game_data();
     check_skyline();
     check_peanuts();
+    check_peanuts_switch2();
     check_switch_argosy_uploads();
     check_ryujinx();
     check_ryujinx_first_run();
