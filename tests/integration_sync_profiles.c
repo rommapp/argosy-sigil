@@ -982,6 +982,49 @@ static void check_peanuts(void) {
     root_free(&root);
 }
 
+/* Diablo III keeps hero files in a heroes/ folder inside its save. The
+ * nested folder travels in the unit and lands in every Switch layout. */
+static void check_peanuts_nested_folders(void) {
+    mem_root root = {0};
+    put_text(&root, "saves/" PN_TITLE "/account.dat", "account");
+    put_text(&root, "saves/" PN_TITLE "/heroes/03cc8e2c4c83a577.dat", "hero");
+    game g;
+    make_game(&g, &root, "peanuts", "switch", PN_TITLE);
+    sigil_sync_result *r = NULL;
+    expect_rc("peanuts nested collect", collect(&g, &r), SIGIL_OK);
+    if (!unit_has(r, PN_TITLE "/heroes/03cc8e2c4c83a577.dat")) fail("peanuts nested collect", "hero file");
+
+    mem_root eden = {0};
+    game t;
+    make_game(&t, &eden, "skyline", "switch", PN_TITLE);
+    sigil_sync_result *w = NULL;
+    expect_rc("peanuts nested into skyline", restore(&t, r, &w), SIGIL_OK);
+    if (!root_holds(&eden, SKY_SAVES SKY_USER "/" PN_TITLE "/heroes/03cc8e2c4c83a577.dat", "hero")) {
+        fail("peanuts nested into skyline", "hero file");
+    }
+    sigil_sync_result_free(w);
+
+    const char *const yuzu_unit[] = {
+        PN_TITLE "/heroes/", "",
+        PN_TITLE "/account.dat", "account",
+        PN_TITLE "/heroes/03cc8e2c4c83a577.dat", "hero",
+    };
+    sigil_sync_result *from_eden = unit_of(yuzu_unit, 3);
+    mem_root fresh = {0};
+    make_game(&t, &fresh, "peanuts", "switch", PN_TITLE);
+    w = NULL;
+    expect_rc("nested yuzu-fork unit into peanuts", restore(&t, from_eden, &w), SIGIL_OK);
+    if (!root_holds(&fresh, "saves/" PN_TITLE "/heroes/03cc8e2c4c83a577.dat", "hero")) {
+        fail("nested yuzu-fork unit into peanuts", "hero file");
+    }
+    sigil_sync_result_free(w);
+    unit_of_free(from_eden);
+    sigil_sync_result_free(r);
+    root_free(&fresh);
+    root_free(&eden);
+    root_free(&root);
+}
+
 #define BN_TITLE "040074A01BF12000"
 
 /* Banana Native keeps Switch 2 saves in Peanuts' layout, and a Switch 2
@@ -2153,6 +2196,7 @@ static void check_others(void) {
     check_skyline();
     check_peanuts();
     check_peanuts_switch2();
+    check_peanuts_nested_folders();
     check_switch_argosy_uploads();
     check_ryujinx();
     check_ryujinx_first_run();
