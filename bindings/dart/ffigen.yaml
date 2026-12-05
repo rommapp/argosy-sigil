@@ -1,0 +1,21 @@
+# Regenerate lib/src/bindings.g.dart from include/sigil.h with
+# `dart run ffigen --config ffigen.yaml` whenever the header changes.
+name: SigilBindings
+description: The C API of include/sigil.h.
+output: lib/src/bindings.g.dart
+headers:
+  entry-points:
+    - ../../include/sigil.h
+  include-directives:
+    - ../../include/sigil.h
+preamble: |
+  // SPDX-License-Identifier: MPL-2.0
+  // ignore_for_file: camel_case_types, non_constant_identifier_names, constant_identifier_names
+enums:
+  as-int:
+    include:
+      - .*
+comments: false
+# sigil_platform, sigil_source and sigil_usage are int-sized under clang, gcc
+# and MSVC on every target the plugin builds for.
+silence-enum-warning: true

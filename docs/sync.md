@@ -5,7 +5,8 @@ RomM; `sigil_restore` puts a unit back and reads it back. Sigil keeps what
 it must remember between calls in an opaque state blob the caller stores
 and passes back. The calls and their fields are on each language's page
 ([C](quickstart-guides/c.md#sync), [Python](quickstart-guides/python.md#sync),
-[Go](quickstart-guides/go.md#sync), [Kotlin](quickstart-guides/kotlin.md#sync)); this page has the rules they share.
+[Go](quickstart-guides/go.md#sync), [Kotlin](quickstart-guides/kotlin.md#sync),
+[Dart](quickstart-guides/dart.md#sync)); this page has the rules they share.
 
 ## What syncs
 
@@ -172,7 +173,7 @@ sigil fails the restore with `SIGIL_ERR_IO` before passing any other.
 
 `write` replaces a whole file, and a write that fails must leave the file
 as it was: one file can hold every game's saves (a shared card or volume).
-The Python, Go and Kotlin bindings write a temporary file beside it, named
+The Python, Go, Kotlin and Dart bindings write a temporary file beside it, named
 `.sigil-<random>.tmp`, and rename it over the file, keeping its
 permissions. A caller with its own `write` does the same.
 Where saves are files of their own (Dolphin's GCI folder, PCSX2 folder
@@ -189,9 +190,9 @@ byte offset and returns once the bytes are stored. Restore then writes
 only the parts of the image that change, in place, each run at most
 1 MiB, and reads them back. Without `write_at`, restore holds the image in
 memory and hands it to `write` whole, which it refuses to do for an image
-over 2 GiB. The Python, Go and Kotlin bindings write whole files unless
-the caller asks for parts: `writes_parts=True`, `WritesParts`, or
-`writesParts = true` with a `SigilPartFileAccess`.
+over 2 GiB. The Python, Go, Kotlin and Dart bindings write whole files
+unless the caller asks for parts: `writes_parts=True`, `WritesParts`,
+`writesParts = true` with a `SigilPartFileAccess`, or `writesParts: true`.
 
 The parts go out in an order that keeps the image whole after each of
 them ([xbox.md](platforms/xbox.md#writing-in-parts), which also says how

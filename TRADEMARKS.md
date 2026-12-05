@@ -40,6 +40,7 @@ Bindings should follow the same convention:
 - Java/Kotlin: package `com.nendo.sigil`
 - Rust: crate name `sigil` or `sigil-sys`
 - Python: module name `sigil`
+- Dart: package name `argosy_sigil`
 
 ## Questions
 

@@ -1,0 +1,34 @@
+name: argosy_sigil
+description: Identifies games from their ROMs and moves their saves for RomM clients, through the sigil C library.
+version: 1.0.0
+repository: https://github.com/rommapp/argosy-sigil
+publish_to: none
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  ffi: ^2.1.0
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  archive: ^4.7.1
+  crypto: ^3.0.8
+  ffigen: ^20.1.1
+  flutter_lints: ^4.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        ffiPlugin: true
+      linux:
+        ffiPlugin: true
+      macos:
+        ffiPlugin: true
+      windows:
+        ffiPlugin: true

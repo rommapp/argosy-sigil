@@ -2,8 +2,9 @@
 """Cross-language contract tests.
 
 The C `sigil_usage` enum, the Python and CLI string maps, the Kotlin `Usage`
-enum, and the JNI constructor descriptor are five hand-maintained copies of
-the same facts. Nothing at compile time keeps them in step: a JNI descriptor
+enum, the Dart `SigilUsage` enum, and the JNI constructor descriptor are
+hand-maintained copies of the same facts. Nothing at compile time keeps them
+in step: a JNI descriptor
 that disagrees with the Kotlin constructor only fails at first extraction on a
 device, and a usage value missing from a string map only shows up at runtime.
 
@@ -14,12 +15,22 @@ toolchain) so a drift between any two copies fails in plain CI.
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 HEADER = ROOT / "include" / "sigil.h"
 CLI = ROOT / "cli" / "sigil.c"
 PY_INIT = ROOT / "bindings" / "python" / "sigil" / "__init__.py"
 KOTLIN = ROOT / "bindings" / "android" / "src" / "main" / "kotlin" / "com" / "nendo" / "sigil" / "Sigil.kt"
 JNI = ROOT / "bindings" / "android" / "src" / "main" / "cpp" / "sigil_jni.c"
+DART_SRC = ROOT / "bindings" / "dart" / "lib" / "src"
+DART_GENERATED = DART_SRC / "bindings.g.dart"
+LANGUAGES = ("kotlin", "python", "go", "dart")
+
+
+def _dart_source() -> str:
+    """The Dart binding's hand-written sources; bindings.g.dart is ffigen's."""
+    return "\n".join(p.read_text() for p in sorted(DART_SRC.glob("*.dart")) if p != DART_GENERATED)
 
 # Kotlin/JVM primitive and reference types to their field descriptors.
 _JVM_DESCRIPTORS = {
@@ -51,83 +62,99 @@ _JNI_CLASSES = {
 # One row per operation the C API offers, with the name each binding gives it.
 # A binding that lacks a row is not a binding of that operation.
 _API_SURFACE = {
-    "version": ("fun version(", "def version(", "func Version("),
-    "platform slug": ("fun platformSlug(", "def platform_from_slug(", "func PlatformFromSlug("),
-    "extract": ("fun extract(", "def extract(", "func Extract("),
+    "version": ("fun version(", "def version(", "func Version(", "String version("),
+    "platform slug": ("fun platformSlug(", "def platform_from_slug(", "func PlatformFromSlug(", "int platformFromSlug("),
+    "extract": ("fun extract(", "def extract(", "func Extract(", "SigilResult extract("),
     "header key from prod.keys": (
         "fun loadHeaderKeyFromProdKeys(",
         "def load_header_key_from_prod_keys(",
         "func LoadHeaderKeyFromProdKeys(",
+        "Uint8List loadHeaderKeyFromProdKeys(",
     ),
-    "persisted result": ("fun persisted(", "def persisted(", "func PersistedResult("),
-    "locate saves": ("fun locateSaves(", "def locate_saves(", "func LocateSaves("),
-    "hash saves": ("fun hashSaves(", "def hash_saves(", "func HashSaves("),
-    "unit identity": ("fun unitIdentity(", "def unit_identity(", "func UnitIdentity("),
-    "layout subdirs": ("fun layoutSubdirs(", "def layout_subdirs(", "func LayoutSubdirs("),
-    "layouts": ("fun layouts(", "def layouts(", "func Layouts("),
-    "content stem": ("fun contentStem(", "def content_stem(", "func ContentStem("),
-    "list save root": ("fun listSaveRoot(", "def list_save_root(", "func ListSaveRoot("),
-    "list card": ("fun listCard(", "def list_card(", "func ListCard("),
-    "repair card": ("fun repairCard(", "def repair_card(", "func RepairCard("),
-    "collect": ("fun collect(", "def collect(", "func Collect("),
-    "restore": ("fun restore(", "def restore(", "func Restore("),
+    "persisted result": ("fun persisted(", "def persisted(", "func PersistedResult(", "factory SigilResult.persisted("),
+    "locate saves": ("fun locateSaves(", "def locate_saves(", "func LocateSaves(", "SigilSaveUnit locateSaves("),
+    "hash saves": ("fun hashSaves(", "def hash_saves(", "func HashSaves(", "SigilSaveUnit hashSaves("),
+    "unit identity": ("fun unitIdentity(", "def unit_identity(", "func UnitIdentity(", "String unitIdentity("),
+    "layout subdirs": ("fun layoutSubdirs(", "def layout_subdirs(", "func LayoutSubdirs(", "List<String> layoutSubdirs("),
+    "layouts": ("fun layouts(", "def layouts(", "func Layouts(", "List<SigilLayout> layouts("),
+    "content stem": ("fun contentStem(", "def content_stem(", "func ContentStem(", "String contentStem("),
+    "list save root": ("fun listSaveRoot(", "def list_save_root(", "func ListSaveRoot(", "List<String> listSaveRoot("),
+    "list card": ("fun listCard(", "def list_card(", "func ListCard(", "SigilCardListing listCard("),
+    "repair card": ("fun repairCard(", "def repair_card(", "func RepairCard(", "SigilCardRepair repairCard("),
+    "collect": ("fun collect(", "def collect(", "func Collect(", "SigilSyncResult collect("),
+    "restore": ("fun restore(", "def restore(", "func Restore(", "SigilSyncResult restore("),
 }
 
 _EXTRACT_OPTIONS = {
-    "filename fallback": ("filenameFallback", "filename_fallback", "DisableFilenameFallback"),
-    "3ds homebrew": ("allow3dsHomebrew", "allow_3ds_homebrew", "Allow3DSHomebrew"),
-    "switch header key": ("headerKey", "header_key", "SwitchHeaderKey"),
-    "switch prod.keys path": ("prodKeysPath", "prod_keys_path", "SwitchProdKeysPath"),
-    "switch prod.keys text": ("prodKeysText", "prod_keys_text", "SwitchProdKeysBlob"),
+    "filename fallback": ("filenameFallback", "filename_fallback", "DisableFilenameFallback", "bool filenameFallback"),
+    "3ds homebrew": ("allow3dsHomebrew", "allow_3ds_homebrew", "Allow3DSHomebrew", "bool allow3dsHomebrew"),
+    "switch header key": ("headerKey", "header_key", "SwitchHeaderKey", "Uint8List? headerKey"),
+    "switch prod.keys path": ("prodKeysPath", "prod_keys_path", "SwitchProdKeysPath", "String? prodKeysPath"),
+    "switch prod.keys text": ("prodKeysText", "prod_keys_text", "SwitchProdKeysBlob", "String? prodKeysText"),
 }
 
 _RESULT_FIELDS = {
-    "title id": ("titleId", "title_id", "TitleID"),
-    "raw serial": ("rawSerial", "raw_serial", "RawSerial"),
-    "save id": ("saveId", "save_id", "SaveID"),
-    "platform slug": ("platformSlug", "platform", "PlatformSlug"),
-    "source": ("source", "source", "Source"),
-    "usage": ("usage", "usage", "Usage"),
-    "experimental": ("experimental", "experimental", "Experimental"),
-    "switch content type": ("switchContentType", "switch_content_type", "SwitchContentType"),
-    "title version": ("titleVersion", "title_version", "TitleVersion"),
-    "features": ("features", "features", "Features"),
-    "n64 header": ("n64Header", "n64_header", "N64Header"),
-    "n64 md5": ("n64Md5", "n64_md5", "N64MD5"),
-    "n64 md5 in n64 order": ("n64Md5N64", "n64_md5_n64", "N64MD5N64"),
+    "title id": ("titleId", "title_id", "TitleID", "final String titleId;"),
+    "raw serial": ("rawSerial", "raw_serial", "RawSerial", "final String rawSerial;"),
+    "save id": ("saveId", "save_id", "SaveID", "final String saveId;"),
+    "platform slug": ("platformSlug", "platform", "PlatformSlug", "final String platformSlug;"),
+    "source": ("source", "source", "Source", "final SigilSource source;"),
+    "usage": ("usage", "usage", "Usage", "final SigilUsage usage;"),
+    "experimental": ("experimental", "experimental", "Experimental", "final bool experimental;"),
+    "switch content type": (
+        "switchContentType",
+        "switch_content_type",
+        "SwitchContentType",
+        "final SigilSwitchContentType switchContentType;",
+    ),
+    "title version": ("titleVersion", "title_version", "TitleVersion", "final int titleVersion;"),
+    "features": ("features", "features", "Features", "final int features;"),
+    "n64 header": ("n64Header", "n64_header", "N64Header", "final String n64Header;"),
+    "n64 md5": ("n64Md5", "n64_md5", "N64MD5", "final String n64Md5;"),
+    "n64 md5 in n64 order": ("n64Md5N64", "n64_md5_n64", "N64MD5N64", "final String n64Md5N64;"),
 }
 
 _UNIT_FIELDS = {
-    "key": ("key", "key", "Key"),
-    "shape": ("shape", "shape", "Shape"),
-    "members": ("members", "members", "Members"),
-    "expected": ("expected", "expected", "Expected"),
-    "unkeyed": ("unkeyed", "unkeyed", "Unkeyed"),
-    "artifact": ("artifact", "artifact", "Artifact"),
-    "content hash": ("contentHash", "content_hash", "ContentHash"),
-    "identity hash": ("identityHash", "identity_hash", "IdentityHash"),
-    "alternates": ("alternates", "alternates", "Alternates"),
-    "alternate options": ("val options: Map", "options: Mapping", "Options map[string]string"),
+    "key": ("key", "key", "Key", "final String key;"),
+    "shape": ("shape", "shape", "Shape", "final SigilSaveShape shape;"),
+    "members": ("members", "members", "Members", "final List<SigilSaveMember> members;"),
+    "expected": ("expected", "expected", "Expected", "final List<SigilSaveMember> expected;"),
+    "unkeyed": ("unkeyed", "unkeyed", "Unkeyed", "final List<String> unkeyed;"),
+    "artifact": ("artifact", "artifact", "Artifact", "final String artifact;"),
+    "content hash": ("contentHash", "content_hash", "ContentHash", "final String contentHash;"),
+    "identity hash": ("identityHash", "identity_hash", "IdentityHash", "final String identityHash;"),
+    "alternates": ("alternates", "alternates", "Alternates", "final List<SigilSaveAlternate> alternates;"),
+    "alternate options": (
+        "val options: Map",
+        "options: Mapping",
+        "Options map[string]string",
+        "final Map<String, String> options;",
+    ),
 }
 
 _SYNC_FIELDS = {
-    "claimed": ("claimed", "claimed", "Claimed"),
-    "overwrite local": ("overwriteLocal", "overwrite_local", "OverwriteLocal"),
-    "holding": ("holding", "holding", "Holding"),
-    "unowned": ("unowned", "unowned", "Unowned"),
-    "restore again": ("restoreAgain", "restore_again", "RestoreAgain"),
-    "hardcore marker": ("hardcoreMarker", "hardcore_marker", "HardcoreMarker"),
-    "unowned changed": ("unownedChanged", "unowned_changed", "UnownedChanged"),
-    "maker profile": ("makerProfile", "maker_profile", "MakerProfile"),
-    "state": ("state", "state", "State"),
-    "conflict": ("CONFLICT = -9", "SigilConflictError", "ErrConflict "),
-    "companions": ("companions", "companions", "Companions"),
-    "companion game ids": ("gameIds", "game_ids", "GameIDs"),
-    "problem": ("problem", "problem", "Problem:"),
-    "blocks short": ("blocksShort", "blocks_short", "BlocksShort"),
-    "repair": ("repair", "repair", "Repair"),
-    "write part of a file": ("fun writeAt(", "def write_member_at(", "sigil_go_write_member_at("),
-    "ask for part writes": ("writesParts: Boolean\n", "writes_parts: bool = False", "WritesParts bool"),
+    "claimed": ("claimed", "claimed", "Claimed", "List<String> claimed ="),
+    "overwrite local": ("overwriteLocal", "overwrite_local", "OverwriteLocal", "bool overwriteLocal ="),
+    "holding": ("holding", "holding", "Holding", "final Uint8List? holding;"),
+    "unowned": ("unowned", "unowned", "Unowned", "final List<String> unowned;"),
+    "restore again": ("restoreAgain", "restore_again", "RestoreAgain", "final bool restoreAgain;"),
+    "hardcore marker": ("hardcoreMarker", "hardcore_marker", "HardcoreMarker", "final bool hardcoreMarker;"),
+    "unowned changed": ("unownedChanged", "unowned_changed", "UnownedChanged", "final int unownedChanged;"),
+    "maker profile": ("makerProfile", "maker_profile", "MakerProfile", "final String makerProfile;"),
+    "state": ("state", "state", "State", "final Uint8List state;"),
+    "conflict": ("CONFLICT = -9", "SigilConflictError", "ErrConflict ", "class SigilConflictException"),
+    "companions": ("companions", "companions", "Companions", "final List<SigilCompanionResult> companions;"),
+    "companion game ids": ("gameIds", "game_ids", "GameIDs", "final List<String> gameIds;"),
+    "problem": ("problem", "problem", "Problem:", "final String problem;"),
+    "blocks short": ("blocksShort", "blocks_short", "BlocksShort", "final int blocksShort;"),
+    "repair": ("repair", "repair", "Repair", "bool repair ="),
+    "write part of a file": ("fun writeAt(", "def write_member_at(", "sigil_go_write_member_at(", "int _writeAt("),
+    "ask for part writes": (
+        "writesParts: Boolean\n",
+        "writes_parts: bool = False",
+        "WritesParts bool",
+        "bool writesParts = false",
+    ),
 }
 
 GO = ROOT / "bindings" / "go" / "sigil.go"
@@ -443,13 +470,19 @@ def _jni_exception_thrown_on_failure() -> bool:
 
 
 def _binding_sources() -> dict[str, str]:
-    return {"kotlin": KOTLIN.read_text(), "python": PY_INIT.read_text(), "go": GO.read_text()}
+    return {
+        "kotlin": KOTLIN.read_text(),
+        "python": PY_INIT.read_text(),
+        "go": GO.read_text(),
+        "dart": _dart_source(),
+    }
 
 
-def _assert_each_binding_has(table: dict[str, tuple[str, str, str]], what: str) -> None:
+def _assert_each_binding_has(table: dict[str, tuple[str, ...]], what: str) -> None:
     sources = _binding_sources()
     for operation, names in table.items():
-        for language, name in zip(("kotlin", "python", "go"), names):
+        assert len(names) == len(LANGUAGES), f"{what} {operation!r} names {len(names)} bindings"
+        for language, name in zip(LANGUAGES, names):
             assert name in sources[language], f"{language} binding lacks {what} {operation!r} ({name})"
 
 
@@ -477,12 +510,13 @@ def test_every_binding_lists_the_save_root_to_the_same_depth():
     """A Switch save sits under nand/user/save/0000000000000000/<profile>/<title>/ and keeps its
     own folders below that, Hades three deep; a binding that lists less deep loses them."""
     sources = {
-        "kotlin": (r"SUBDIR_LIST_DEPTH\s*=\s*(\d+)", KOTLIN),
-        "python": (r"_SUBDIR_LIST_DEPTH\s*=\s*(\d+)", PY_INIT),
-        "go": (r"subdirListDepth\s*=\s*(\d+)", GO),
+        "kotlin": (r"SUBDIR_LIST_DEPTH\s*=\s*(\d+)", KOTLIN.read_text()),
+        "python": (r"_SUBDIR_LIST_DEPTH\s*=\s*(\d+)", PY_INIT.read_text()),
+        "go": (r"subdirListDepth\s*=\s*(\d+)", GO.read_text()),
+        "dart": (r"subdirListDepth\s*=\s*(\d+)", _dart_source()),
     }
-    for language, (pattern, path) in sources.items():
-        match = re.search(pattern, path.read_text())
+    for language, (pattern, text) in sources.items():
+        match = re.search(pattern, text)
         assert match, f"{language} listing depth not found"
         assert int(match.group(1)) == 12, f"{language} lists {match.group(1)} levels deep"
 
@@ -533,3 +567,72 @@ def test_every_binding_reports_the_c_error_code():
     assert _jni_exception_thrown_on_failure()
     assert "self.code = code" in sources["python"]
     assert "func errFromCode(rc C.int) error" in sources["go"]
+    assert re.search(r"class SigilException implements Exception \{\s*SigilException\(this\.code,", sources["dart"])
+
+
+def _lower_camel(c_name: str) -> str:
+    """FOLDER_EXACT -> folderExact, GBA_FLASH1M -> gbaFlash1m: a C name as the Dart binding spells it."""
+    first, *rest = c_name.lower().split("_")
+    return first + "".join(part.capitalize() for part in rest)
+
+
+def _dart_enum(name: str, prefix: str) -> dict[str, str]:
+    """The Dart enum's values, by the C constant each takes its code from."""
+    block = re.search(rf"enum {name} \{{(.*?)\n\}}", _dart_source(), re.DOTALL)
+    assert block, f"Dart enum {name} not found"
+    pairs = re.findall(rf"(\w+)\(\w+\.{prefix}_(\w+)\)", block.group(1))
+    assert pairs, f"no {prefix}_* values in Dart {name}"
+    return {c_name: dart_name for dart_name, c_name in pairs}
+
+
+def _c_enum_names(enum: str, prefix: str) -> list[str]:
+    block = re.search(rf"typedef enum\s*\{{(.*?)\}}\s*{enum};", HEADER.read_text(), re.DOTALL)
+    assert block, f"{enum} not found in sigil.h"
+    return re.findall(rf"{prefix}_(\w+)", block.group(1))
+
+
+@pytest.mark.parametrize(
+    "dart_enum, c_enum, prefix",
+    [
+        ("SigilSource", "sigil_source", "SIGIL_SOURCE"),
+        ("SigilUsage", "sigil_usage", "SIGIL_USAGE"),
+        ("SigilSaveShape", "sigil_save_shape", "SIGIL_SAVE_SHAPE"),
+        ("SigilSaveRole", "sigil_save_role", "SIGIL_SAVE_ROLE"),
+        ("SigilSaveArea", "sigil_save_area", "SIGIL_SAVE_AREA"),
+        ("SigilCardFormat", "sigil_card_format", "SIGIL_CARD_FORMAT"),
+        ("SigilCardDamage", "sigil_card_damage", "SIGIL_CARD_DAMAGE"),
+        ("SigilSyncMode", "sigil_sync_mode", "SIGIL_SYNC"),
+    ],
+)
+def test_dart_enums_take_every_c_value(dart_enum, c_enum, prefix):
+    """The Dart enums read each code from the C constant ffigen generated, so a value added in C and
+    missed in Dart reads back as the enum's fallback."""
+    dart = _dart_enum(dart_enum, prefix)
+    assert sorted(dart) == sorted(_c_enum_names(c_enum, prefix)), f"{dart_enum} covers {sorted(dart)}"
+    for c_name, dart_name in dart.items():
+        assert dart_name == _lower_camel(c_name), f"{dart_enum}.{dart_name} takes {prefix}_{c_name}"
+
+
+def test_dart_names_every_feature_bit():
+    dart = {c: d for d, c in re.findall(r"const int feature(\w+) = SIGIL_FEATURE_(\w+);", _dart_source())}
+    assert sorted(dart) == sorted(_c_features()), f"Dart feature* constants cover {sorted(dart)}"
+    for c_name, dart_name in dart.items():
+        assert dart_name[0].lower() + dart_name[1:] == _lower_camel(c_name), f"feature{dart_name} holds SIGIL_FEATURE_{c_name}"
+
+
+def test_dart_maps_every_error_code_to_its_exception():
+    codes = re.findall(r"#define SIGIL_ERR_(\w+)\s+-\d+", HEADER.read_text())
+    dart = dict(re.findall(r"SIGIL_ERR_(\w+) =>\s*Sigil(\w+)Exception\(", _dart_source()))
+    assert sorted(dart) == sorted(codes), f"Dart maps {sorted(dart)}"
+    for code, name in dart.items():
+        assert name.lower() == code.replace("_", "").lower(), f"SIGIL_ERR_{code} throws Sigil{name}Exception"
+
+
+def test_dart_ffi_declarations_cover_the_header():
+    """bindings.g.dart is ffigen's reading of sigil.h; a call added to the header without running
+    ffigen again leaves Dart unable to make it."""
+    generated = DART_GENERATED.read_text()
+    calls = re.findall(r"SIGIL_API[^;]*?\b(sigil_\w+)\(", HEADER.read_text())
+    assert calls, "no SIGIL_API calls parsed from sigil.h"
+    for call in calls:
+        assert f" {call}(" in generated, f"bindings.g.dart lacks {call}; run ffigen in bindings/dart"

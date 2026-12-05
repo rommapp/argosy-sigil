@@ -44,8 +44,8 @@ Reviews cite these by number. They're the patterns that cost a review cycle.
   concept. The two drift.
 - **S-6 Self-verified test.** A test whose expected value came from sigil's
   own output, or one never seen failing.
-- **S-7 Binding drift.** A C API change without its Python, Go and Kotlin
-  forms and its `test_contract.py` row.
+- **S-7 Binding drift.** A C API change without its Python, Go, Kotlin and
+  Dart forms and its `test_contract.py` row.
 - **S-8 Unit break.** A change to what a unit holds without restoring the old
   shape, or without saying what RomM must change.
 

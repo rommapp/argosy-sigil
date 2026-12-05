@@ -59,7 +59,7 @@ ctest --test-dir build
 Every path sigil takes is UTF-8, on Windows too: sigil opens files through
 the wide-character calls, so a ROM named in Japanese opens. Pass paths
 from `wchar_t` APIs through `WideCharToMultiByte(CP_UTF8, ...)`, not the
-ANSI code page. The Python and Go bindings already pass UTF-8. Relative
+ANSI code page. The Python, Go and Dart bindings already pass UTF-8. Relative
 save paths (`listing`, `write`, `remove`) use `/`; Windows accepts it.
 
 CI builds and tests both: MSVC with the Python binding, and MinGW-w64
@@ -120,6 +120,18 @@ machine against the JNI library built for the host JDK. Build it with
 (Gradle 8.9 or later, with `ANDROID_HOME` set), passing
 `-PsigilHostJniDir=<that folder>` when the build folder isn't `build/`. CI
 runs the same on Linux.
+
+The Dart binding (`bindings/dart`) is a Flutter FFI plugin. Its tests run
+on this machine against a shared libsigil: build one with
+`-DSIGIL_BUILD_SHARED=ON`, then run `flutter test` in `bindings/dart` with
+`SIGIL_LIBRARY` naming `libsigil.so`, `libsigil.dylib` or `sigil.dll`.
+`lib/src/bindings.g.dart` is ffigen's reading of `include/sigil.h`; after
+changing the header, run `dart run ffigen --config ffigen.yaml` there
+(it needs libclang). `bindings/dart/example` builds the plugin into an app
+and runs one collect and restore through it: `flutter create
+--platforms=<platform> .` there adds the app's runner, then `flutter run`
+or `flutter build`. CI builds and runs it on Linux, macOS and Windows,
+and builds it for Android.
 
 ## Testing
 

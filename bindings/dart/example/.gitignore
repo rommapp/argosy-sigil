@@ -1,0 +1,7 @@
+# Only the app's code is kept; `flutter create --platforms=<platform> .`
+# makes the platform runners and project files.
+*
+!.gitignore
+!pubspec.yaml
+!lib/
+!lib/**

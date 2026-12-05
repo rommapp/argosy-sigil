@@ -1,0 +1,12 @@
+name: argosy_sigil_example
+description: Builds the plugin into an app and runs one sync round trip through it.
+publish_to: none
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  argosy_sigil:
+    path: ../
+  flutter:
+    sdk: flutter

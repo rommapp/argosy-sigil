@@ -48,8 +48,9 @@ exception and where the exception ends.
    Sigil defines the unit; RomM follows it.
 
 7. **One API, every binding.** A public C call or field ships with its
-   Python (`bindings/python`), Go (`bindings/go`) and Kotlin/JNI
-   (`bindings/android`) form in the same change, and with its row in
+   Python (`bindings/python`), Go (`bindings/go`), Kotlin/JNI
+   (`bindings/android`) and Dart (`bindings/dart`) form in the same
+   change, and with its row in
    `bindings/python/test_contract.py`, which fails when the bindings drift.
 
 8. **One home per concept.** Before writing a derivation (a size from an
@@ -100,7 +101,9 @@ exception and where the exception ends.
     `src/sync_genesis.c`, `src/sync_gba.c`, sharing the save file, its name
     and a zipped unit's members through `src/sync_cart.c`.
 - `bindings/`: Python (cffi; `build_sigil.py` mirrors the header), Go (cgo),
-  Kotlin (JNI in `bindings/android/src/main/cpp/sigil_jni.c`).
+  Kotlin (JNI in `bindings/android/src/main/cpp/sigil_jni.c`), Dart (a
+  Flutter FFI plugin; ffigen writes `lib/src/bindings.g.dart` from the
+  header).
 - `tests/`: `unit_*` (synthetic, always run), `integration_*` (real samples
   or ROMs, skip when absent), `fuzz/`.
 - `docs/`: `sync.md` (collect, restore, refusals), `save-units.md` (units,
