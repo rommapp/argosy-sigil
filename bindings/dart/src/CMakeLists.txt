@@ -5,8 +5,11 @@ project(argosy_sigil_library C)
 # The plugin ships sigil as the shared library the Dart code opens, built from
 # the repository this plugin sits in (bindings/dart). An app that vendors the
 # plugin elsewhere passes -DSIGIL_ROOT=<path to the sigil checkout>.
+# Flutter reaches the plugin through a link in the app's build folder, so the
+# path is resolved before climbing out of it.
 if(NOT DEFINED SIGIL_ROOT)
-    get_filename_component(SIGIL_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../.. ABSOLUTE)
+    get_filename_component(plugin_src ${CMAKE_CURRENT_SOURCE_DIR} REALPATH)
+    get_filename_component(SIGIL_ROOT ${plugin_src}/../../.. ABSOLUTE)
 endif()
 
 set(SIGIL_BUILD_CLI    OFF CACHE BOOL "" FORCE)

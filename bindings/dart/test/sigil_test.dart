@@ -285,7 +285,7 @@ void main() {
     restore(unit.data!, chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', target, overwriteLocal: true);
     expect(listCard(card).entries.map((e) => e.name), ['BASLUSP01041CROSS']);
     if (!Platform.isWindows) expect(File(card).statSync().mode & 0x1FF, 0x1A0);
-    expect(Directory(target).listSync().map((e) => e.path), [card]);
+    expect(Directory(target).listSync().map((e) => e.uri.pathSegments.last), ['Chrono Cross.srm']);
   });
 
   test('restore leaves out and reports Argosy\'s hardcore marker', () {
