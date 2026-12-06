@@ -419,7 +419,7 @@ static void check_id_file_wins(void) {
     } CASES[] = {
         { "flycast", PER_GAME, "VMU A1", GAME_ID ".A1.bin", STEM ".A1.bin" },
         { "flycast", PER_GAME, "All VMUs", GAME_ID ".A1.bin", STEM ".A1.bin" },
-        { "flycast_standalone", NULL, NULL, GAME_ID "_vmu_save_A1.bin", STEM "_vmu_save_A1.bin" },
+        { "flycast_standalone", NULL, NULL, GAME_ID "_vmu_save_A1.bin", CONTENT "_vmu_save_A1.bin" },
     };
     size_t len = 0, nine_len = 0;
     uint8_t *gundam = sample("gundam-0079-flycast", &len);
@@ -647,8 +647,8 @@ static void check_standalone(void) {
                "vmu_A1.bin");
     root_free(&root);
 
-    root_put(&root, STEM "_vmu_save_A1.bin", vmu, len);
-    round_trip("flycast standalone legacy", &root, "flycast_standalone", GAME_ID, NULL, NULL, STEM "_vmu_save_A1.bin",
+    root_put(&root, CONTENT "_vmu_save_A1.bin", vmu, len);
+    round_trip("flycast standalone legacy", &root, "flycast_standalone", GAME_ID, NULL, NULL, CONTENT "_vmu_save_A1.bin",
                "vmu_A1.bin");
     root_free(&root);
     free(vmu);

@@ -147,13 +147,16 @@ static const sigil_layout_shared FLYCAST_SHARED[] = {
     FLY_SHARED("C1", VMU_C1), FLY_SHARED("C2", VMU_C2), FLY_SHARED("D1", VMU_D1), FLY_SHARED("D2", VMU_D2),
 };
 
-/* Standalone flycast (core/oslib/oslib.cpp): PerGameVmu (default yes) keeps
- * A1 as {gameId}_vmu_save_A1.bin, or the legacy {stem}_vmu_save_A1.bin; the
- * other ports, and A1 with PerGameVmu off, are vmu_save_{port}.bin, all in
- * the VMU folder. */
+/* Standalone flycast (core/oslib/oslib.cpp getVmuPath at 9f4baa9):
+ * PerGameVmu keeps A1 as {gameId}_vmu_save_A1.bin, or reads the legacy
+ * <content file name>_vmu_save_A1.bin, extension kept, when only that
+ * exists; the other ports, and A1 with PerGameVmu off, are
+ * vmu_save_{port}.bin, all in the VMU folder. PerGameVmu defaults to yes from
+ * v2.7 and to no up to v2.6 (core/cfg/option.cpp at each tag); the row takes
+ * the current release's. */
 static const sigil_layout_member FLYCAST_STANDALONE_MEMBERS[] = {
     M_OPT_DEV("{dc_vmu_id}_vmu_save_A1.bin", PRIMARY, "PerGameVmu", "yes", true, VMU_A1),
-    M_OPT_DEV("{stem}_vmu_save_A1.bin", PRIMARY, "PerGameVmu", "yes", true, VMU_A1),
+    M_OPT_DEV("{content_file}_vmu_save_A1.bin", PRIMARY, "PerGameVmu", "yes", true, VMU_A1),
 };
 static const sigil_layout_shared FLYCAST_STANDALONE_SHARED[] = {
     S_OPT_DEV("vmu_save_A1.bin", "PerGameVmu", "no", false, VMU_A1, 0),

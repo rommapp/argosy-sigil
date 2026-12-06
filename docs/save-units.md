@@ -92,6 +92,7 @@ on the [Game Boy](platforms/gb.md), [SNES](platforms/snes.md) and
 Each row names one core (`layout`), optionally one platform, its member
 templates, the shared files it may write, and the subfolders it writes
 into. Template variables: `{stem}`, `{romset}` (same as the stem),
+`{content_file}` (the content's file name, extension kept),
 `{title_id}`, `{save_id}`, `{cart_size}`, `{nvram_version}`,
 `{left_index}`, `{right_index}`, `{pcsx2_slot1}`, `{pcsx2_slot2}`, `{xemu_hdd}`, `{x1box_hdd}`, `{dc_vmu_id}`, `{disc_id}`,
 `{pcsx_serial}`, `{gc_region}`, `{n64_header}`, `{n64_md5_8}`,
@@ -101,7 +102,9 @@ of characters within one path segment, never a `/`, for a name sigil can
 only partly spell: every listed file that fits is a member, and a member
 that isn't listed is not expected, since sigil can't name the file to
 create. A template with an option key applies
-only while that core option holds the given value; the row's default
+only while that core option holds the given value (a value of `yes` or
+`no` is a flycast bool: `yes`, `true`, `on` and `1` in any case hold `yes`,
+anything else holds `no`); the row's default
 flag says whether an absent option counts as holding it, so a caller
 sends only the options it has changed. Expansion fails, and the member
 is skipped, when a variable has no value.

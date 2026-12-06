@@ -471,6 +471,7 @@ static void test_option_values(void) {
         "T1.A1.bin", "T1.B1.bin", "T1.D2.bin", "vmu_save_A1.bin", "vmu_save_B1.bin",
     };
     static const char *const FLYCAST_SA[] = { "T1_vmu_save_A1.bin", "vmu_save_A1.bin", "vmu_save_B1.bin" };
+    static const char *const FLYCAST_SA_LEGACY[] = { "G.gdi_vmu_save_A1.bin", "G_vmu_save_A1.bin", "vmu_save_A1.bin" };
     static const char *const OPERA[] = {
         "opera/per_game/G.0.srm", "opera/per_game/G.1.srm", "opera/shared/nvram.0.srm", "opera/shared/nvram.1.srm",
     };
@@ -601,6 +602,16 @@ static void test_option_values(void) {
           { "T1_vmu_save_A1.bin" }, { "vmu_save_B1.bin" } },
         { "flycast standalone shared", "flycast_standalone", "dc", "G.gdi", { { "PerGameVmu", "no" } }, L(FLYCAST_SA), { 0 },
           { "vmu_save_A1.bin", "vmu_save_B1.bin" } },
+        { "flycast standalone PerGameVmu True", "flycast_standalone", "dc", "G.gdi", { { "PerGameVmu", "True" } },
+          L(FLYCAST_SA), { "T1_vmu_save_A1.bin" }, { "vmu_save_B1.bin" } },
+        { "flycast standalone PerGameVmu 1", "flycast_standalone", "dc", "G.gdi", { { "PerGameVmu", "1" } }, L(FLYCAST_SA),
+          { "T1_vmu_save_A1.bin" }, { "vmu_save_B1.bin" } },
+        { "flycast standalone PerGameVmu OFF", "flycast_standalone", "dc", "G.gdi", { { "PerGameVmu", "OFF" } },
+          L(FLYCAST_SA), { 0 }, { "vmu_save_A1.bin", "vmu_save_B1.bin" } },
+        { "flycast standalone PerGameVmu false", "flycast_standalone", "dc", "G.gdi", { { "PerGameVmu", "false" } },
+          L(FLYCAST_SA), { 0 }, { "vmu_save_A1.bin", "vmu_save_B1.bin" } },
+        { "flycast standalone legacy name keeps the extension", "flycast_standalone", "dc", "G.gdi", { { 0 } },
+          L(FLYCAST_SA_LEGACY), { "G.gdi_vmu_save_A1.bin" }, { 0 } },
         { "opera default", "opera", "3do", "G.iso", { { 0 } }, L(OPERA), { "opera/per_game/G.0.srm" }, { 0 } },
         { "opera nvram 1", "opera", "3do", "G.iso", { { "opera_nvram_version", "1" } }, L(OPERA),
           { "opera/per_game/G.1.srm" }, { 0 } },

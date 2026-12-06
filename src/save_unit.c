@@ -18,17 +18,26 @@ static const char *last_separator(const char *s) {
     return slash;
 }
 
+/* The content's file name, its extension kept: the archive member after a
+ * '#', else the path's last segment. */
+static const char *content_file_name(const char *content_path) {
+    const char *name = content_path;
+    const char *hash = strrchr(name, '#');
+    if (hash) name = hash + 1;
+    const char *sep = last_separator(name);
+    return sep ? sep + 1 : name;
+}
+
+static void content_file(const char *content_path, char *out, size_t cap) {
+    snprintf(out, cap, "%s", content_path ? content_file_name(content_path) : "");
+}
+
 const char *sigil_content_stem(const char *content_path, char *out, size_t cap) {
     if (!out || cap == 0) return out;
     out[0] = '\0';
     if (!content_path) return out;
 
-    const char *name = content_path;
-    const char *hash = strrchr(name, '#');
-    if (hash) name = hash + 1;
-    const char *sep = last_separator(name);
-    if (sep) name = sep + 1;
-
+    const char *name = content_file_name(content_path);
     size_t len = strlen(name);
     const char *dot = strrchr(name, '.');
     if (dot && dot != name) len = (size_t)(dot - name);
@@ -47,11 +56,27 @@ const char *sigil_save_option_value(const sigil_save_request *req, const char *k
     return NULL;
 }
 
+/* Flycast reads a bool option as true for yes, true, on or 1 in any case,
+ * and false for anything else (core/cfg/ini.cpp IniFile::getBool at 9f4baa9). */
+static bool flycast_true(const char *value) {
+    static const char *const TRUE_VALUES[] = { "yes", "true", "on", "1" };
+    for (size_t i = 0; i < sizeof(TRUE_VALUES) / sizeof(TRUE_VALUES[0]); i++) {
+        const char *t = TRUE_VALUES[i];
+        size_t n = 0;
+        while (t[n] && tolower((unsigned char)value[n]) == t[n]) n++;
+        if (!t[n] && !value[n]) return true;
+    }
+    return false;
+}
+
+/* A row value of yes or no is a flycast bool, read as flycast reads it. */
 static bool condition_holds(const sigil_save_request *req, const char *key,
                             const char *value, bool holds_when_absent) {
     if (!key) return true;
     const char *actual = sigil_save_option_value(req, key);
     if (!actual) return holds_when_absent;
+    if (strcmp(value, "yes") == 0) return flycast_true(actual);
+    if (strcmp(value, "no") == 0) return !flycast_true(actual);
     return strcmp(actual, value) == 0;
 }
 
@@ -186,6 +211,7 @@ static uint32_t new_file_size(const sigil_save_request *req, const char *templat
 typedef struct {
     const sigil_save_request *req;
     char stem[SIGIL_SAVE_ENTRY_MAX];
+    char content_file[SIGIL_SAVE_ENTRY_MAX];
     char dc_vmu_id[sizeof(((sigil_result *)0)->title_id)];
     char disc_id[sizeof(((sigil_result *)0)->title_id)];
     char pcsx_serial[sizeof(((sigil_result *)0)->raw_serial)];
@@ -283,6 +309,7 @@ static const char *gc_region(const sigil_save_request *req) {
 static void expand_ctx_init(expand_ctx *ctx, const sigil_save_request *req) {
     ctx->req = req;
     sigil_content_stem(req->content_path, ctx->stem, sizeof(ctx->stem));
+    content_file(req->content_path, ctx->content_file, sizeof(ctx->content_file));
     dc_vmu_id(req, ctx->dc_vmu_id, sizeof(ctx->dc_vmu_id));
     disc_id(req, ctx->disc_id, sizeof(ctx->disc_id));
     pcsx_serial(req, ctx->pcsx_serial, sizeof(ctx->pcsx_serial));
@@ -293,6 +320,7 @@ static const char *variable_value(const expand_ctx *ctx, const char *name, size_
     const sigil_save_request *req = ctx->req;
     if (len == 4 && strncmp(name, "stem", 4) == 0) return ctx->stem;
     if (len == 6 && strncmp(name, "romset", 6) == 0) return ctx->stem;
+    if (len == 12 && strncmp(name, "content_file", 12) == 0) return ctx->content_file;
     if (len == 8 && strncmp(name, "title_id", 8) == 0) return req->result ? req->result->title_id : NULL;
     if (len == 7 && strncmp(name, "save_id", 7) == 0) return req->result ? req->result->save_id : NULL;
     if (len == 9 && strncmp(name, "dc_vmu_id", 9) == 0) return ctx->dc_vmu_id;

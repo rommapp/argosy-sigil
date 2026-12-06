@@ -53,11 +53,22 @@ extracts when its sectors happen to land on 2048-byte boundaries.
 | Layout | Files (role, option) | Shared | Verified |
 |---|---|---|---|
 | `flycast` | `{dc_vmu_id}.A1.bin` primary when `reicast_per_content_vmus` = `VMU A1` or `All VMUs`, else the legacy `{stem}.A1.bin` when only that exists; `{dc_vmu_id}.{A2..D2}.bin` (or legacy `{stem}.{port}.bin`) sidecars when `All VMUs` | `vmu_save_{A1..D2}.bin` when `disabled` (default). The core keeps them in `<system>/dc/`, so pass that folder as the save root. Under `VMU A1` the other ports stay there too and don't sync | emulator source |
-| `flycast_standalone` | `{dc_vmu_id}_vmu_save_A1.bin` primary, or the legacy `{stem}_vmu_save_A1.bin`, when `PerGameVmu` = `yes` (default) | `vmu_save_A1.bin` when `PerGameVmu` = `no`; `vmu_save_{A2..D2}.bin` | emulator source |
+| `flycast_standalone` | `{dc_vmu_id}_vmu_save_A1.bin` primary, or the legacy `{content_file}_vmu_save_A1.bin` when only that exists, when `PerGameVmu` = `yes` (default) | `vmu_save_A1.bin` when `PerGameVmu` = `no`; `vmu_save_{A2..D2}.bin` | emulator source |
 
 `{dc_vmu_id}` is the Dreamcast product number (`title_id`) with each of
 ` /\:*?|<>` replaced by `_`, as flycast names a per-game VMU. For
 `flycast_standalone` the save root is the VMU folder.
+
+Standalone flycast reads `PerGameVmu` from the `[config]` section of
+`emu.cfg` and writes it there as `yes` or `no` when it saves its settings.
+It takes `yes`, `true`, `on` and `1` in any case as on, and sigil reads the
+value the same way. The default changed in v2.7: up to v2.6 it is `no`,
+from v2.7 `yes`. The row takes `yes` when the request leaves the option
+out, so a client syncing for flycast 2.6 or older sends the value from
+`emu.cfg`, or `no` when the file doesn't name it.
+
+The legacy per-game name is the content's file name with its extension
+(`Game.gdi_vmu_save_A1.bin`), where the libretro core's drops it.
 
 The flycast core copies a legacy `{stem}.A1.bin` to the product-number
 name and deletes the old file, so a client watching the old name sees it
@@ -124,3 +135,4 @@ hold the blocks a Dreamcast game file must start at.
 - The extractor is `experimental`: it hasn't been validated against real-world samples.
 - A `.cdi` container's own layout is not parsed.
 - redream has no layout row.
+- With `Dreamcast.VMUPath` set, standalone flycast still reads a legacy per-game VMU from its data folder, outside the save root, so sigil doesn't see it there.
