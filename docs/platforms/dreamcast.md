@@ -135,4 +135,3 @@ hold the blocks a Dreamcast game file must start at.
 - The extractor is `experimental`: it hasn't been validated against real-world samples.
 - A `.cdi` container's own layout is not parsed.
 - redream has no layout row.
-- With `Dreamcast.VMUPath` set, standalone flycast still reads a legacy per-game VMU from its data folder, outside the save root, so sigil doesn't see it there.
