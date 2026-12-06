@@ -569,15 +569,17 @@ static const sigil_layout_member MUPEN64PLUS_MEMBERS[] = {
     M("*-{n64_md5_8}.mpk", SIDECAR),
 };
 
-/* M64Plus FZ (mupen64plus-ae GamePrefs.java getGameDataPath, setGameDirs):
- * GameData/{header} {country} {md5}/SramData/, or GameData/{md5}/ where the
- * file system can't hold that name; the files inside carry FZ's database
- * name. The client reaches the copy FZ keeps in the user's chosen folder. */
+/* M64Plus FZ (mupen64plus-ae GamePrefs.java getGameDataPath, setGameDirs;
+ * FileUtil.java computeMd5 at 33bf702): GameData/{header} {country} {md5}/
+ * SramData/, or GameData/{md5}/ where the file system can't hold that name,
+ * {md5} being the big-endian ROM's MD5 in uppercase hex; the files inside
+ * carry FZ's database name. The client reaches the copy FZ keeps in the
+ * user's chosen folder. */
 static const sigil_layout_member M64PLUS_FZ_MEMBERS[] = {
-    M("GameData/*{n64_md5_lower}/SramData/*.eep", PRIMARY),
-    M("GameData/*{n64_md5_lower}/SramData/*.sra", PRIMARY),
-    M("GameData/*{n64_md5_lower}/SramData/*.fla", PRIMARY),
-    M("GameData/*{n64_md5_lower}/SramData/*.mpk", SIDECAR),
+    M("GameData/*{n64_md5}/SramData/*.eep", PRIMARY),
+    M("GameData/*{n64_md5}/SramData/*.sra", PRIMARY),
+    M("GameData/*{n64_md5}/SramData/*.fla", PRIMARY),
+    M("GameData/*{n64_md5}/SramData/*.mpk", SIDECAR),
 };
 static const char *const M64PLUS_FZ_SUBDIRS[] = { "GameData" };
 

@@ -216,7 +216,6 @@ typedef struct {
     char disc_id[sizeof(((sigil_result *)0)->title_id)];
     char pcsx_serial[sizeof(((sigil_result *)0)->raw_serial)];
     char n64_md5_8[9];
-    char n64_md5_lower[sizeof(((sigil_result *)0)->n64_md5)];
 } expand_ctx;
 
 /* The N64 fields of a result new enough to carry them, else NULL. */
@@ -224,15 +223,11 @@ static const sigil_result *n64_result(const sigil_save_request *req) {
     return req->result && req->result->struct_version >= SIGIL_RESULT_V4 ? req->result : NULL;
 }
 
-/* mupen64plus names a save with the MD5's first eight digits; M64Plus FZ
- * names the game's folder with the whole MD5 in lowercase. */
-static void n64_md5_forms(const sigil_save_request *req, char md5_8[9], char *lower, size_t lower_cap) {
+/* mupen64plus names a save with the MD5's first eight digits. */
+static void n64_md5_8(const sigil_save_request *req, char md5_8[9]) {
     const sigil_result *r = n64_result(req);
     const char *md5 = r ? r->n64_md5 : "";
     snprintf(md5_8, 9, "%s", strlen(md5) >= 8 ? md5 : "");
-    size_t n = 0;
-    for (; md5[n] && n + 1 < lower_cap; n++) lower[n] = (char)tolower((unsigned char)md5[n]);
-    lower[n] = '\0';
 }
 
 #define PCSX_CDROM_ID_MAX 9
@@ -313,7 +308,7 @@ static void expand_ctx_init(expand_ctx *ctx, const sigil_save_request *req) {
     dc_vmu_id(req, ctx->dc_vmu_id, sizeof(ctx->dc_vmu_id));
     disc_id(req, ctx->disc_id, sizeof(ctx->disc_id));
     pcsx_serial(req, ctx->pcsx_serial, sizeof(ctx->pcsx_serial));
-    n64_md5_forms(req, ctx->n64_md5_8, ctx->n64_md5_lower, sizeof(ctx->n64_md5_lower));
+    n64_md5_8(req, ctx->n64_md5_8);
 }
 
 static const char *variable_value(const expand_ctx *ctx, const char *name, size_t len) {
@@ -329,7 +324,7 @@ static const char *variable_value(const expand_ctx *ctx, const char *name, size_
     if (len == 9 && strncmp(name, "gc_region", 9) == 0) return gc_region(req);
     if (len == 10 && strncmp(name, "n64_header", 10) == 0) return n64_result(req) ? req->result->n64_header : NULL;
     if (len == 9 && strncmp(name, "n64_md5_8", 9) == 0) return ctx->n64_md5_8;
-    if (len == 13 && strncmp(name, "n64_md5_lower", 13) == 0) return ctx->n64_md5_lower;
+    if (len == 7 && strncmp(name, "n64_md5", 7) == 0) return n64_result(req) ? req->result->n64_md5 : NULL;
     if (len == 11 && strncmp(name, "n64_md5_n64", 11) == 0) return n64_result(req) ? req->result->n64_md5_n64 : NULL;
     if (len == 9 && strncmp(name, "cart_size", 9) == 0) {
         const gpgx_cart *cart = gpgx_cart_for(req);

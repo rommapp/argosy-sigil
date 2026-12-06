@@ -150,7 +150,7 @@ static void put_split(mem_root *root, const char *layout, const uint8_t *blob, c
     char dir[160], name[160], path[400];
     bool pj64 = strcmp(layout, "project64") == 0, fz = strcmp(layout, "m64plus_fz") == 0;
     if (pj64) snprintf(dir, sizeof(dir), "Save/%s-%s/", header, MD5_N64);
-    else if (fz) snprintf(dir, sizeof(dir), "GameData/%s (U) %s/SramData/", header, "abcdef0123456789abcdef0123456789");
+    else if (fz) snprintf(dir, sizeof(dir), "GameData/%s (U) %s/SramData/", header, MD5);
     else snprintf(dir, sizeof(dir), "%s", "");
     if (pj64 || fz) snprintf(name, sizeof(name), "%s", header);
     else snprintf(name, sizeof(name), "%s-%.8s", header, MD5);

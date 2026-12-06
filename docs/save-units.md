@@ -96,7 +96,7 @@ into. Template variables: `{stem}`, `{romset}` (same as the stem),
 `{title_id}`, `{save_id}`, `{cart_size}`, `{nvram_version}`,
 `{left_index}`, `{right_index}`, `{pcsx2_slot1}`, `{pcsx2_slot2}`, `{xemu_hdd}`, `{x1box_hdd}`, `{dc_vmu_id}`, `{disc_id}`,
 `{pcsx_serial}`, `{gc_region}`, `{n64_header}`, `{n64_md5_8}`,
-`{n64_md5_lower}`, `{n64_md5_n64}`. A template ending in `/` names a folder
+`{n64_md5}`, `{n64_md5_n64}`. A template ending in `/` names a folder
 whose whole subtree is the member. A `*` in a template stands for any run
 of characters within one path segment, never a `/`, for a name sigil can
 only partly spell: every listed file that fits is a member, and a member
@@ -142,8 +142,8 @@ letter `EUR`. Dolphin reads the disc's region field, which follows the
 letter on retail discs.
 The `{n64_*}` variables come from the result's N64 fields:
 `{n64_header}` is `n64_header`, `{n64_md5_8}` the first eight digits of
-`n64_md5` as mupen64plus names a save, `{n64_md5_lower}` the whole of
-`n64_md5` in lowercase as M64Plus FZ names a game's folder, and
+`n64_md5` as mupen64plus names a save, `{n64_md5}` the whole of
+`n64_md5`, uppercase, as M64Plus FZ names a game's folder, and
 `{n64_md5_n64}` is `n64_md5_n64` as Project64 names one. A result older
 than `SIGIL_RESULT_V4` has none of them.
 

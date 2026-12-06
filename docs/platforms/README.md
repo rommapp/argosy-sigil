@@ -210,7 +210,7 @@ value, and the default is the first listed.
 | `mednafen_ngp`, `opera`, `pokemini`, `handy`, `fbneo`, `mame2003_plus`, `dosbox_pure`, `same_cdi`, `nestopia` | see each platform's page | | located only |
 | `mupen64plus_next`, `parallel_n64` | `{stem}.srm` | | yes |
 | `mupen64plus_standalone` | `*-{n64_md5_8}.eep`, `.sra`, `.fla`, `.mpk` | | one of the game's files |
-| `m64plus_fz` | `GameData/*{n64_md5_lower}/SramData/*.eep`, `.sra`, `.fla`, `.mpk` | | one of the game's files |
+| `m64plus_fz` | `GameData/*{n64_md5}/SramData/*.eep`, `.sra`, `.fla`, `.mpk` | | one of the game's files |
 | `project64` | `Save/*-{n64_md5_n64}/*.eep`, `.sra`, `.fla`, `*_Cont_<n>.mpk` | `Unique Game Dir=0`: `Save/{n64_header}.eep` and the rest | one of the game's files; yes with `Unique Game Dir=0` |
 | `eden`, `citron`, `sudachi`, `yuzu`, `lemon` | `nand/user/save/0000000000000000/{profile}/{save_id}/`; device saves under the all-zero user | | with `profile` (a device save needs none) |
 | `skyline`, `strato` | `switch/nand/user/save/0000000000000000/<fixed user>/{save_id}/`; device saves under the all-zero user | | yes |
