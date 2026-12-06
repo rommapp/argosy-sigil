@@ -1262,6 +1262,36 @@ static void check_3ds(void) {
     root_free(&root);
 }
 
+/* Azahar names the extdata folder in uppercase hex and the title folders in
+ * lowercase: collect finds the extdata of a title whose id holds a letter,
+ * and restore writes it back under the same name. */
+static void check_3ds_extdata_hex(void) {
+    mem_root root = {0};
+    put_text(&root, CTR_TITLE "00040000/00055d00/data/00000001/main", "save");
+    put_text(&root, CTR_TITLE "00040000/00055d00/data/00000001.metadata", "meta");
+    put_text(&root, CTR_EXT "0000055D/00000000/00000001", "town");
+    game g;
+    make_game(&g, &root, "azahar", "3ds", "00040000/00055d00");
+    sigil_sync_result *r = NULL;
+    expect_rc("3ds hex extdata collect", collect(&g, &r), SIGIL_OK);
+    if (!unit_has(r, "00040000/00055d00/extdata/00000000/00000001") || !unit_all(r, "00040000/00055d00/", NULL, 3)) {
+        fail("3ds hex extdata collect", "extdata left out");
+    }
+
+    mem_root fresh = {0};
+    game t;
+    make_game(&t, &fresh, "azahar", "3ds", "00040000/00055d00");
+    sigil_sync_result *w = NULL;
+    expect_rc("3ds hex extdata restore", restore(&t, r, &w), SIGIL_OK);
+    if (!root_holds(&fresh, CTR_EXT "0000055D/00000000/00000001", "town")) {
+        fail("3ds hex extdata restore", "extdata not under its uppercase id");
+    }
+    sigil_sync_result_free(w);
+    sigil_sync_result_free(r);
+    root_free(&fresh);
+    root_free(&root);
+}
+
 /* ---- PSP -------------------------------------------------------------------------- */
 
 /* A PARAM.SFO holding one empty string entry per key. */
@@ -2057,6 +2087,7 @@ static void check_others(void) {
     check_ryujinx();
     check_ryujinx_first_run();
     check_3ds();
+    check_3ds_extdata_hex();
     check_save_base();
     check_resolve();
     check_list_profiles();

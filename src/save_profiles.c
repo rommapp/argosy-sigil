@@ -135,8 +135,9 @@ static bool save_id_fits(const sigil_profile_root *p, const char *name) {
 }
 
 /* A 3DS title's extra data folder: the low half of its id shifted right 8
- * bits, as 8 lowercase hex digits (00113200 gives 00001132); "" when the
- * save id has no hex low half. */
+ * bits, as 8 uppercase hex digits (00055d00 gives 0000055D), the name
+ * Azahar's GetExtSaveDataPath formats (core/file_sys/archive_extsavedata.cpp
+ * at 104e0d1); "" when the save id has no hex low half. */
 static void extdata_id_of(const char *save_id, char out[16]) {
     const char *low = strrchr(save_id, '/');
     low = low ? low + 1 : save_id;
@@ -146,7 +147,7 @@ static void extdata_id_of(const char *save_id, char out[16]) {
         out[0] = '\0';
         return;
     }
-    snprintf(out, 16, "%08lx", value >> 8);
+    snprintf(out, 16, "%08lX", value >> 8);
 }
 
 /* The folder a walk bound is the game's: by its save id, or by the extdata id

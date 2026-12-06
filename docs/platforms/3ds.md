@@ -72,7 +72,8 @@ The base folder is the one holding `sdmc/`: Azahar's user folder, or the
 folder a libretro core keeps its tree in under the frontend's save folder.
 `{save_id}` is the title id as its two folders (`00040000/00033500`).
 `{extdata_id}` is the low half of the title id shifted right 8 bits, as 8
-lowercase hex digits (`00000335`).
+uppercase hex digits (`0000055D` for `00040000/00055d00`), while the title
+folders are lowercase.
 
 ## Sync
 
