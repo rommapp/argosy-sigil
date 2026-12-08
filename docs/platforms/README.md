@@ -195,7 +195,7 @@ value, and the default is the first listed.
 | `vita_pops` | `PSP/SAVEDATA/{disc_id}/SCEVMC0.VMP`, `SCEVMC1.VMP` | | yes |
 | `swanstation` | `{stem}.srm` | `swanstation_MemoryCards_Card1Type=PerGame`: `{title_id}_1.mcd`, `=PerGameTitle`: `{stem}_1.mcd`, `=Shared`: `duckstation_shared_card_1.mcd`; `Card2Type` the same for slot 2 | yes; send the container when shared |
 | `duckstation` | `memcards/{stem}_1.mcd` (`Card1Type=PerGameTitle`) | `Card1Type=PerGame`: `memcards/{title_id}_1.mcd`, `=PerGameFileTitle`: `memcards/{stem}_1.mcd`, `=Shared`: `memcards/shared_card_1.mcd`; `Card2Type` the same for slot 2 | yes for `PerGame` and `PerGameFileTitle`. The default names the card after DuckStation's game database title, and `{stem}` comes from the request's content path: send a content path named after the card (`Final Fantasy VII.cue` for `Final Fantasy VII_1.mcd`). Send the container when shared |
-| `armsx1` | `slot1.mcd`, `slot2.mcd` (shared) | | send the container |
+| `armsx1` | `psxlab/cards/card1.mcd`, `psxlab/cards/card2.mcd` (shared) | | send the container |
 | `pcsx2` | `Mcd001.ps2`, `Mcd002.ps2` (shared) | `pcsx2_shared_memory_cards=disabled`: `{stem}.ps2` | send the container; yes per game |
 | `pcsx2_standalone` | `memcards/Mcd001.ps2`, `memcards/Mcd002.ps2` (shared, a file or folder card) | `Slot1_Filename`, `Slot2_Filename` name each slot's card | send the container |
 | `mednafen_saturn` | `{stem}.srm` | `beetle_saturn_save_method=mednafen`: `{stem}.bkr`, `{stem}.bcr`, `{stem}.smpc`; `beetle_saturn_shared_int=enabled`: `mednafen_saturn_libretro_shared.bkr`; `beetle_saturn_shared_ext=enabled`: `mednafen_saturn_libretro_shared.bcr` (shared) | yes; send the container when shared |

@@ -238,12 +238,16 @@ static const sigil_layout_shared DUCKSTATION_SHARED[] = {
 };
 static const char *const DUCKSTATION_SUBDIRS[] = { "memcards" };
 
-/* ARMSX1 (ARMSX2/ARMSX1 frontend/main.cpp): two 128 KiB cards every game
- * shares, directly in the app's private files folder. */
+/* ARMSX1 (ARMSX2/ARMSX1 at 0.7.0, psxlab/.../CardStorage.java and
+ * Ps1MemoryCards.cardDirectory): two 128 KiB cards every game shares,
+ * card1.mcd and card2.mcd in psxlab/cards under the data root, which is the
+ * folder picked in setup or else the app's external files folder
+ * (MainActivityRuntime.assetCopyRoot). */
 static const sigil_layout_shared ARMSX1_SHARED[] = {
-    S("slot1.mcd"),
-    S("slot2.mcd"),
+    S("psxlab/cards/card1.mcd"),
+    S("psxlab/cards/card2.mcd"),
 };
+static const char *const ARMSX1_SUBDIRS[] = { "psxlab/cards" };
 
 /* PS1 classics on a PSP, and on a Vita through its PSP emulator (official
  * PS1 Classics and Adrenaline): PSP/SAVEDATA/<DISC_ID>/ under ms0:/ or
@@ -659,7 +663,7 @@ static const sigil_layout LAYOUTS[] = {
     ROW_DIRS("vita_pops", "psx", VITA_POPS_MEMBERS, VITA_POPS_SUBDIRS),
     ROW_SHARED("swanstation", "psx", SWANSTATION_MEMBERS, SWANSTATION_SHARED),
     ROW_FULL("duckstation", "psx", DUCKSTATION_MEMBERS, DUCKSTATION_SHARED, DUCKSTATION_SUBDIRS),
-    { "armsx1", "psx", NULL, 0, ARMSX1_SHARED, COUNT(ARMSX1_SHARED), NULL, 0, NULL },
+    { "armsx1", "psx", NULL, 0, ARMSX1_SHARED, COUNT(ARMSX1_SHARED), ARMSX1_SUBDIRS, COUNT(ARMSX1_SUBDIRS), NULL },
     ROW_SHARED("pcsx2", NULL, LRPS2_MEMBERS, LRPS2_SHARED),
     { "pcsx2_standalone", "ps2", NULL, 0, PCSX2_STANDALONE_SHARED, COUNT(PCSX2_STANDALONE_SHARED),
       PCSX2_STANDALONE_SUBDIRS, COUNT(PCSX2_STANDALONE_SUBDIRS), NULL },

@@ -488,6 +488,7 @@ static void test_option_values(void) {
         "memcards/G_1.mcd", "memcards/G_2.mcd", "memcards/SLUS-00664_1.mcd", "memcards/SLUS-00664_2.mcd",
         "memcards/shared_card_1.mcd", "memcards/shared_card_2.mcd", "memcards/Other_1.mcd",
     };
+    static const char *const ARMSX1[] = { "psxlab/cards/card1.mcd", "psxlab/cards/card2.mcd", "slot1.mcd" };
     static const char *const POPS[] = {
         "PSP/SAVEDATA/SLUS01040/SCEVMC0.VMP", "PSP/SAVEDATA/SLUS01040/SCEVMC1.VMP", "PSP/SAVEDATA/SLUS01040/PARAM.SFO",
         "PSP/SAVEDATA/SLUS-01040/SCEVMC0.VMP",
@@ -640,7 +641,8 @@ static void test_option_values(void) {
           { "memcards/G_1.mcd" }, { 0 }, "SLUS-00664" },
         { "duckstation shared", "duckstation", "psx", "G.cue", { { "Card1Type", "Shared" } }, L(DUCK), { 0 },
           { "memcards/shared_card_1.mcd" }, "SLUS-00664" },
-        { "armsx1", "armsx1", "psx", "G.cue", { { 0 } }, L(SWAN), { 0 }, { 0 }, "SLUS-00664" },
+        { "armsx1", "armsx1", "psx", "G.cue", { { 0 } }, L(ARMSX1), { 0 },
+          { "psxlab/cards/card1.mcd", "psxlab/cards/card2.mcd" }, "SLUS-00664" },
         { "libretro names the default row", "libretro", "psx", "G.cue",
           { { "swanstation_MemoryCards_Card1Type", "PerGame" } }, L(SWAN), { "G.srm" }, { 0 }, "SLUS-00664" },
         { "mupen64plus_next", "mupen64plus_next", "n64", "G.z64", { { 0 } }, L(N64), { "G.srm" }, { 0 } },
@@ -777,6 +779,8 @@ static void test_single_file_cores(void) {
     size_t n = sigil_save_layout_subdirs("mame2003_plus", subdirs, 8);
     if (n != 4 || strcmp(subdirs[0], "mame2003-plus/nvram") != 0) fail("mame subdirs", "expected four subfolders");
     if (sigil_save_layout_subdirs("mgba", subdirs, 8) != 0) fail("mgba subdirs", "default layout has none");
+    n = sigil_save_layout_subdirs("armsx1", subdirs, 8);
+    if (n != 1 || strcmp(subdirs[0], "psxlab/cards") != 0) fail("armsx1 subdirs", "cards sit in psxlab/cards");
 }
 
 static void test_arcade(void) {

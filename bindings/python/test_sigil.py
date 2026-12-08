@@ -306,6 +306,24 @@ def test_restore_replaces_a_file_whole_and_keeps_its_permissions(tmp_path):
     assert sorted(p.name for p in target.iterdir()) == ["Chrono Cross.srm"]
 
 
+def test_armsx1_shared_card_gives_and_takes_back_one_games_saves(tmp_path):
+    source, target = tmp_path / "source", tmp_path / "target"
+    for root in (source, target):
+        (root / "psxlab" / "cards").mkdir(parents=True)
+    (source / "psxlab/cards/card1.mcd").write_bytes(_ps1_card([("BASLUSP01041CROSS", 2), ("BASCUS-94426SLOTS", 1)]))
+    (target / "psxlab/cards/card1.mcd").write_bytes(_ps1_card([("BASCUS-94426SLOTS", 1)]))
+
+    unit = sigil.collect(_CROSS, "armsx1", "Chrono Cross.cue", source, mode="unmanaged")
+    assert unit.data is not None
+    sent = tmp_path / "unit.mcr"
+    sent.write_bytes(unit.data)
+    assert [e.name for e in sigil.list_card(sent).entries] == ["BASLUSP01041CROSS"]
+
+    sigil.restore(unit.data, _CROSS, "armsx1", "Chrono Cross.cue", target, mode="unmanaged")
+    names = sorted(e.name for e in sigil.list_card(target / "psxlab/cards/card1.mcd").entries)
+    assert names == ["BASCUS-94426SLOTS", "BASLUSP01041CROSS"]
+
+
 def test_restore_leaves_out_and_reports_argosys_hardcore_marker(tmp_path):
     source, plain, target = tmp_path / "source", tmp_path / "plain", tmp_path / "target"
     for d in (source, plain, target):
