@@ -165,11 +165,11 @@ static int finish(sigil_sync_ctx *x, sigil_sync_result *r, bool collecting) {
     return rc;
 }
 
-/* The cartridge platform sigil converts the request's saves for: "n64",
- * "gb", "gbc", "nds", "genesis", "32x", "sms", "gamegear" or "gba"; NULL
- * for any other platform. */
+/* The platform whose saves sigil converts as one cartridge's file: "n64",
+ * "gb", "gbc", "nds", "genesis", "32x", "sms", "gamegear", "gba", or "cdi",
+ * whose player keeps them in one NVRAM; NULL for any other platform. */
 static const char *cart_platform(const sigil_sync_request *req) {
-    static const char *const CARTS[] = { "n64", "gb", "gbc", "nds", "genesis", "32x", "sms", "gamegear", "gba" };
+    static const char *const CARTS[] = { "n64", "gb", "gbc", "nds", "genesis", "32x", "sms", "gamegear", "gba", "cdi" };
     const char *slug = req->save.platform ? sigil_layout_platform(req->save.platform) : NULL;
     for (size_t i = 0; slug && i < sizeof(CARTS) / sizeof(CARTS[0]); i++) {
         if (strcmp(slug, CARTS[i]) == 0) return CARTS[i];
@@ -206,6 +206,11 @@ static bool sega_cart(const sigil_sync_request *req) {
 static bool gba_cart(const sigil_sync_request *req) {
     const char *cart = cart_platform(req);
     return cart && strcmp(cart, "gba") == 0;
+}
+
+static bool cdi_nvram(const sigil_sync_request *req) {
+    const char *cart = cart_platform(req);
+    return cart && strcmp(cart, "cdi") == 0;
 }
 
 /* Saves kept as plain files: a layout with profiles, a cartridge's, or the
@@ -256,6 +261,7 @@ int sigil_collect(const sigil_sync_request *req, sigil_sync_result **out) {
            : nds_cart(req)    ? sigil_sync_collect_nds(&x, r)
            : sega_cart(req)   ? sigil_sync_collect_genesis(&x, r)
            : gba_cart(req)    ? sigil_sync_collect_gba(&x, r)
+           : cdi_nvram(req)   ? sigil_sync_collect_cdi(&x, r)
            : cart_platform(req) ? sigil_sync_collect_gb(&x, r)
                               : collect_any(&x, r);
     }
@@ -432,6 +438,7 @@ int sigil_restore(const sigil_sync_request *req, const uint8_t *unit, size_t uni
            : nds_cart(req)    ? sigil_sync_restore_nds(&x, unit, saves_len, unit_len, r, local_identity)
            : sega_cart(req)   ? sigil_sync_restore_genesis(&x, unit, saves_len, unit_len, r, local_identity)
            : gba_cart(req)    ? sigil_sync_restore_gba(&x, unit, saves_len, unit_len, r, local_identity)
+           : cdi_nvram(req)   ? sigil_sync_restore_cdi(&x, unit, saves_len, unit_len, r, local_identity)
            : cart_platform(req) ? sigil_sync_restore_gb(&x, unit, saves_len, unit_len, r, local_identity)
                               : restore_units(&x, unit, saves_len, unit_len, r, local_identity);
     }

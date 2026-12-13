@@ -66,7 +66,7 @@ do it yet) or `n/a` (the system has nothing of that kind).
 | [Pokémon Mini](docs/platforms/pokemini.md) | no | yes | n/a | single | no |
 | [3DO](docs/platforms/3do.md) | n/a | yes | no | single | no |
 | [DOS](docs/platforms/dos.md) | n/a | yes | n/a | single | no |
-| [CD-i](docs/platforms/cdi.md) | n/a | yes | n/a | folder | no |
+| [CD-i](docs/platforms/cdi.md) | n/a | yes | n/a | single | yes |
 
 [docs/platforms/](docs/platforms/README.md) lists every system, the
 emulators each one covers, and the ones still in development. Formats and

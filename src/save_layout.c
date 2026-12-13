@@ -341,10 +341,21 @@ static const sigil_layout_member DOSBOX_PURE_MEMBERS[] = {
     M("{stem}.pure.zip", PRIMARY),
 };
 
+/* SAME CDi (src/osd/libretro/libretro-internal/retro_init.cpp at 5c1e80d)
+ * runs cdimono1 and points MAME's NVRAM folder at same_cdi/nvram/{stem}/ with
+ * same_cdi_nvram_saves enabled, the default; MAME writes the timekeeper there
+ * as cdimono1/mk48t08 (src/emu/machine.cpp nvram_filename). */
 static const sigil_layout_member SAME_CDI_MEMBERS[] = {
-    M_OPT("same_cdi/nvram/{stem}/", PRIMARY, "same_cdi_nvram_saves", "enabled", true),
+    M_OPT("same_cdi/nvram/{stem}/cdimono1/mk48t08", PRIMARY, "same_cdi_nvram_saves", "enabled", true),
 };
 static const char *const SAME_CDI_SUBDIRS[] = { "same_cdi/nvram" };
+
+/* OpenCDi (crates/opencdi-libretro/src/lib.rs at 12b4a2b) hands the frontend
+ * the NVRAM as save RAM with opencdi_nvram_mode = per_game, the default, and
+ * none with shared, when the core keeps one file itself. */
+static const sigil_layout_member OPENCDI_MEMBERS[] = {
+    M_OPT("{stem}.srm", PRIMARY, "opencdi_nvram_mode", "per_game", true),
+};
 
 /* Nestopia (libretro/libretro.cpp SAVE_FDS): a disk has no save RAM, so
  * RetroArch writes no .srm; the core writes a patch against the loaded file.
@@ -672,7 +683,8 @@ static const sigil_layout LAYOUTS[] = {
     ROW_FULL("fbneo", NULL, FBNEO_MEMBERS, FBNEO_SHARED, FBNEO_SUBDIRS),
     ROW_DIRS("mame2003_plus", NULL, MAME2003_PLUS_MEMBERS, MAME2003_PLUS_SUBDIRS),
     ROW("dosbox_pure", NULL, DOSBOX_PURE_MEMBERS),
-    ROW_DIRS("same_cdi", NULL, SAME_CDI_MEMBERS, SAME_CDI_SUBDIRS),
+    ROW_DIRS("same_cdi", "cdi", SAME_CDI_MEMBERS, SAME_CDI_SUBDIRS),
+    ROW("opencdi", "cdi", OPENCDI_MEMBERS),
     ROW("nestopia", "fds", NESTOPIA_FDS_MEMBERS),
     /* mupen64plus_next and parallel_n64 (libretro/libretro_memory.h) keep
      * EEPROM, four controller paks, SRAM and flash in one 0x48800-byte .srm. */
@@ -726,6 +738,7 @@ const char *sigil_layout_platform(const char *slug) {
     if (strcmp(slug, "sega32") == 0) return "32x";
     if (strcmp(slug, "mastersystem") == 0) return "sms";
     if (strcmp(slug, "gg") == 0) return "gamegear";
+    if (strcmp(slug, "philips-cd-i") == 0 || strcmp(slug, "cd-i") == 0) return "cdi";
     return slug;
 }
 

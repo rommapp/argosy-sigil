@@ -98,8 +98,9 @@ exception and where the exception ends.
   - profile and folder saves: `src/sync_profiles.c` and `src/save_profiles.c`,
     with Xbox 360's save headers in `src/sync_xbox360.c`;
   - converted cartridges: `src/sync_gb.c`, `src/sync_n64.c`, `src/sync_nds.c`,
-    `src/sync_genesis.c`, `src/sync_gba.c`, sharing the save file, its name
-    and a zipped unit's members through `src/sync_cart.c`.
+    `src/sync_genesis.c`, `src/sync_gba.c`, and the CD-i's NVRAM in
+    `src/sync_cdi.c`, sharing the save file, its name and a zipped unit's
+    members through `src/sync_cart.c`.
 - `bindings/`: Python (cffi; `build_sigil.py` mirrors the header), Go (cgo),
   Kotlin (JNI in `bindings/android/src/main/cpp/sigil_jni.c`), Dart (a
   Flutter FFI plugin; ffigen writes `lib/src/bindings.g.dart` from the
