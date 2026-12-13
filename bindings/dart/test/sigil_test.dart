@@ -634,19 +634,6 @@ void main() {
     expect(unit.members.map((m) => m.path).toList(), ['same_cdi/nvram/Hotel Mario/cdimono1/mk48t08']);
     expect(unit.contentHash, md5hex(utf8.encode('nvram')));
   });
-    final cdi = SigilResult.persisted(platformSlug: 'cdi', titleId: '', saveId: '', features: 0);
-    final unit = locateAndHash(cdi, 'same_cdi', 'ULUS10064DATA00.chd', root);
-    expect((unit.shape, unit.artifact), (SigilSaveShape.folder, 'ULUS10064DATA00.zip'));
-    expect(
-        unit.members.map((m) => m.entry).toList()..sort(), ['ULUS10064DATA00/DATA.BIN', 'ULUS10064DATA00/PARAM.SFO']);
-    expect(
-      unit.contentHash,
-      rommZipHash({
-        'ULUS10064DATA00/DATA.BIN': utf8.encode('data'),
-        'ULUS10064DATA00/PARAM.SFO': utf8.encode('sfo'),
-      }),
-    );
-  });
 
   test('an option gates a sidecar and the shared files', () {
     const listing = ['game.srm', 'game.brm', 'scd_U.brm'];
