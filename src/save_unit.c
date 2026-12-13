@@ -365,11 +365,6 @@ bool sigil_save_listed(const sigil_save_request *req, const char *path) {
     return false;
 }
 
-static bool path_has_prefix(const char *path, const char *prefix) {
-    size_t n = strlen(prefix);
-    return strncmp(path, prefix, n) == 0 && path[n] != '\0';
-}
-
 /* ---- unit assembly --------------------------------------------------------- */
 
 typedef struct {
@@ -379,7 +374,6 @@ typedef struct {
     size_t            expected_count;
     char              unkeyed[UNIT_MAX_UNKEYED][SIGIL_SAVE_PATH_MAX];
     size_t            unkeyed_count;
-    bool              folder;
 } unit_builder;
 
 static void add_member(unit_builder *b, const char *path, const char *entry, int role, int present) {
@@ -393,22 +387,6 @@ static void add_member(unit_builder *b, const char *path, const char *entry, int
     m->role = role;
     m->present = present;
     (*count)++;
-}
-
-static void add_folder_members(unit_builder *b, const sigil_save_request *req,
-                               const char *folder_path, int role) {
-    size_t prefix_len = strlen(folder_path);
-    const char *parent_end = folder_path + prefix_len - 1;
-    while (parent_end > folder_path && parent_end[-1] != '/') parent_end--;
-    size_t parent_len = (size_t)(parent_end - folder_path);
-
-    for (size_t i = 0; i < req->listing_count; i++) {
-        const char *path = req->listing[i];
-        if (!path || !path_has_prefix(path, folder_path)) continue;
-        if (path[strlen(path) - 1] == '/') continue;
-        add_member(b, path, path + parent_len, role, 1);
-        b->folder = true;
-    }
 }
 
 static void file_entry_name(const char *path, char *out, size_t cap) {
@@ -460,10 +438,6 @@ static int collect(const sigil_layout *layout, const sigil_save_request *req,
         if (!member_applies(req, lm)) continue;
         if (!expand_template(ctx, lm->template_, path, sizeof(path))) continue;
 
-        if (path[strlen(path) - 1] == '/') {
-            add_folder_members(b, req, path, lm->role);
-            continue;
-        }
         if (strchr(path, '*')) {
             add_matching_members(b, req, path, lm->role);
             continue;
@@ -710,7 +684,6 @@ int sigil_save_resolve(const sigil_save_request *req, sigil_save_unit **out) {
     }
 
     if (unit->member_count == 0)      unit->shape = SIGIL_SAVE_SHAPE_NONE;
-    else if (b->folder)               unit->shape = SIGIL_SAVE_SHAPE_FOLDER;
     else if (unit->member_count == 1) unit->shape = SIGIL_SAVE_SHAPE_SINGLE;
     else                              unit->shape = SIGIL_SAVE_SHAPE_MULTI;
     free(b);
