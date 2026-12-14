@@ -64,7 +64,8 @@ static int files_of(const sigil_sync_request *req, n64_files *f, char problem[SI
         bool present = i < unit->member_count;
         const sigil_save_member *m = present ? &unit->members[i] : &unit->expected[i - unit->member_count];
         int region = -1;
-        n64_file *slot = slot_for(f, kind_of(m->path, &region), region);
+        file_kind kind = kind_of(m->path, &region);
+        n64_file *slot = slot_for(f, kind, region);
         if (!slot) continue;
         if (slot->present && present) {
             snprintf(problem, SIGIL_SAVE_PATH_MAX, "%s\n%s", slot->path, m->path);
