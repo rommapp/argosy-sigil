@@ -152,6 +152,22 @@ static void throw_sigil_problem(JNIEnv *env, int code, const char *problem, uint
 
 static void throw_sigil(JNIEnv *env, int code) { throw_sigil_problem(env, code, NULL, 0, NULL, 0); }
 
+static bool jni_pending(JNIEnv *env) { return (*env)->ExceptionCheck(env); }
+
+/* Replaces a pending OutOfMemoryError with SigilException(SIGIL_ERR_OOM). Any other pending
+ * exception is left as it was. */
+static void oom_as_sigil(JNIEnv *env) {
+    jthrowable pending = (*env)->ExceptionOccurred(env);
+    if (!pending) return;
+    (*env)->ExceptionClear(env);
+    jclass oom = find_class(env, "java/lang/OutOfMemoryError");
+    bool is_oom = oom && (*env)->IsInstanceOf(env, pending, oom);
+    if (oom) (*env)->DeleteLocalRef(env, oom);
+    if (is_oom) throw_sigil(env, SIGIL_ERR_OOM);
+    else (*env)->Throw(env, pending);
+    (*env)->DeleteLocalRef(env, pending);
+}
+
 static void throw_binding_broken(JNIEnv *env, const char *what) {
     if ((*env)->ExceptionCheck(env)) return;
     char message[160];
@@ -912,6 +928,7 @@ Java_com_nendo_sigil_Sigil_nativeRepairCard(JNIEnv *env, jclass clazz, jstring j
     jobject out = repair_object(env, report);
     sigil_card_repair_report_free(report);
     if (!out && !(*env)->ExceptionCheck(env)) throw_sigil(env, SIGIL_ERR_OOM);
+    else if (!out) oom_as_sigil(env);
     return out;
 }
 
@@ -949,6 +966,11 @@ static jobject name_list(JNIEnv *env, char (*items)[SIGIL_CARD_NAME_MAX], size_t
 }
 
 static jbyteArray byte_array(JNIEnv *env, const uint8_t *data, size_t len) {
+    if (len > (size_t)INT32_MAX) {
+        jclass oom = find_class(env, "java/lang/OutOfMemoryError");
+        if (oom) (*env)->ThrowNew(env, oom, "sigil: array longer than a Java array can hold");
+        return NULL;
+    }
     jbyteArray out = (*env)->NewByteArray(env, (jsize)len);
     if (out && len) (*env)->SetByteArrayRegion(env, out, 0, (jsize)len, (const jbyte *)data);
     return out;
@@ -1041,14 +1063,15 @@ static jobject companion_list(JNIEnv *env, const sigil_sync_companion_result *it
     for (size_t i = 0; i < count; i++) {
         const sigil_sync_companion_result *c = &items[i];
         jbyteArray jdata  = c->data ? byte_array(env, c->data, c->len) : NULL;
-        jstring jhash     = jni_string(env,c->content_hash);
-        jstring jidentity = jni_string(env,c->identity_hash);
-        jobject item = (*env)->NewObject(env, g_companion_result_class, g_companion_result_ctor,
+        jstring jhash     = jni_pending(env) ? NULL : jni_string(env,c->content_hash);
+        jstring jidentity = jni_pending(env) ? NULL : jni_string(env,c->identity_hash);
+        jobject item = jni_pending(env) ? NULL
+                     : (*env)->NewObject(env, g_companion_result_class, g_companion_result_ctor,
                                          jdata, jhash, jidentity, c->changed ? JNI_TRUE : JNI_FALSE);
         if (item) (*env)->CallBooleanMethod(env, list, g_array_list_add, item);
         if (jdata) (*env)->DeleteLocalRef(env, jdata);
-        (*env)->DeleteLocalRef(env, jhash);
-        (*env)->DeleteLocalRef(env, jidentity);
+        if (jhash) (*env)->DeleteLocalRef(env, jhash);
+        if (jidentity) (*env)->DeleteLocalRef(env, jidentity);
         if (!item || (*env)->ExceptionCheck(env)) return NULL;
         (*env)->DeleteLocalRef(env, item);
     }
@@ -1174,12 +1197,12 @@ Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
                       || !g_companion_result_ctor || !alternate_class_ready();
         if (!binding_broken) {
             jstring jartifact = jni_string(env,r->artifact);
-            jstring jhash     = jni_string(env,r->content_hash);
-            jstring jidentity = jni_string(env,r->identity_hash);
-            jbyteArray jdata  = r->data ? byte_array(env, r->data, r->len) : NULL;
-            jbyteArray jnew   = byte_array(env, r->state, r->state_len);
-            jbyteArray jheld  = r->holding ? byte_array(env, r->holding, r->holding_len) : NULL;
-            jobject junowned  = name_list(env, r->unowned, r->unowned_count);
+            jstring jhash     = jni_pending(env) ? NULL : jni_string(env,r->content_hash);
+            jstring jidentity = jni_pending(env) ? NULL : jni_string(env,r->identity_hash);
+            jbyteArray jdata  = jni_pending(env) || !r->data ? NULL : byte_array(env, r->data, r->len);
+            jbyteArray jnew   = jni_pending(env) ? NULL : byte_array(env, r->state, r->state_len);
+            jbyteArray jheld  = jni_pending(env) || !r->holding ? NULL : byte_array(env, r->holding, r->holding_len);
+            jobject junowned  = jni_pending(env) ? NULL : name_list(env, r->unowned, r->unowned_count);
             jobject jcompanions = junowned ? companion_list(env, r->companions, r->companion_count) : NULL;
             jobject jprofiles = jcompanions ? profile_list(env, r->profiles, r->profile_count) : NULL;
             jstring jprofile_id = jprofiles ? jni_string(env,r->profile) : NULL;
@@ -1237,6 +1260,7 @@ Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
     if (rc != SIGIL_OK) return NULL;
     if (binding_broken) throw_binding_broken(env, "SigilSyncResult or SigilProfile");
     else if (!out && !(*env)->ExceptionCheck(env)) throw_sigil(env, SIGIL_ERR_OOM);
+    else if (!out) oom_as_sigil(env);
     return out;
 }
 
