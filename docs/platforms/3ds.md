@@ -6,7 +6,7 @@ Status: synced
 
 | Slug | Platform | Inputs | `title_id` example | `usage` | Status |
 |---|---|---|---|---|---|
-| `3ds` | Nintendo 3DS | `.3ds`, `.cci`, `.cxi`, `.app`, `.cia`, `.z3ds`, `.zcci`, `.zcxi`, `.zcia` | `0004000000123456` | folder-split | `.3dsx` / `.z3dsx` / `.elf` / `.axf` are homebrew and carry no title id |
+| `3ds` | Nintendo 3DS | `.3ds`, `.cci`, `.cxi`, `.app`, `.cia`, `.z3ds`, `.zcci`, `.zcxi`, `.zcia`, `.bcci`, `.bcxi`, `.bcia` | `0004000000123456` | folder-split | `.3dsx` / `.z3dsx` / `.elf` / `.axf` are homebrew and carry no title id; a bundle (`.bcci`, `.bcxi`, `.bcia`) is read as Azahar boots it, see below |
 
 Callers may pass `n3ds` for `3ds`.
 
@@ -45,7 +45,12 @@ running NCCH's program id, not by the TMD title id. A CIA whose content 0
 is encrypted, or marked absent, yields no id. The `z`-prefixed extensions are
 an Azahar Z3DS wrapper (a 0x20-byte header, then metadata, then a
 seekable-zstd payload), and the wrapper's `underlying_magic` names the
-inner container, so a mislabelled extension still resolves. `.3dsx`,
+inner container, so a mislabelled extension still resolves. A bundle
+(`.bcci`, `.bcxi`, `.bcia`) is a tar archive Azahar writes to carry a
+game with its update and DLC CIAs; sigil reads the first entry named
+`.3ds`, `.app`, `.cci`, `.cxi`, `.zcci` or `.zcxi`, as Azahar boots it,
+and in a bundle of CIAs alone, the CIA whose id is a base game's
+(`00040000…`). A bundle holding only updates or DLC yields no id. `.3dsx`,
 `.z3dsx`, `.elf` and `.axf` are homebrew: they carry no title id and
 sigil reports none rather than inventing one. `.elf` / `.axf` are too
 generic to sniff, so they need an explicit `3ds` hint.
