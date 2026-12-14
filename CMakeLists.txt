@@ -7,7 +7,14 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-if(NOT CMAKE_BUILD_TYPE)
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    set(SIGIL_IS_TOP_LEVEL ON)
+else()
+    set(SIGIL_IS_TOP_LEVEL OFF)
+endif()
+
+# An application that embeds sigil chooses its own build type.
+if(SIGIL_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
@@ -22,8 +29,8 @@ endif()
 # larger applications, which expect a format to work rather than to discover at
 # integration time that a build flag dropped it. The options below choose what
 # gets produced, not what sigil can read.
-option(SIGIL_BUILD_CLI      "Build sigil(1) CLI"                           ON)
-option(SIGIL_BUILD_TESTS    "Build tests"                                  ON)
+option(SIGIL_BUILD_CLI      "Build sigil(1) CLI"                           ${SIGIL_IS_TOP_LEVEL})
+option(SIGIL_BUILD_TESTS    "Build tests"                                  ${SIGIL_IS_TOP_LEVEL})
 option(SIGIL_BUILD_SHARED   "Build libsigil as a shared library"           OFF)
 option(SIGIL_BUILD_FUZZERS  "Build libFuzzer targets (clang with libFuzzer)" OFF)
 
@@ -65,6 +72,15 @@ add_library(sigil_zlib STATIC
     ${ZLIB_DIR}/uncompr.c
     ${ZLIB_DIR}/zutil.c)
 target_include_directories(sigil_zlib PUBLIC ${ZLIB_DIR})
+# Z_PREFIX renames every linked symbol and init macro to z_* (zconf.h, the
+# "#ifdef Z_PREFIX" block, zlib v1.3.1), so an application that also links
+# the system zlib keeps its own. PUBLIC, because every source that includes
+# this zlib.h has to call the renamed functions.
+target_compile_definitions(sigil_zlib PUBLIC Z_PREFIX)
+# The one global the block leaves out is z_errmsg (zutil.h, zlib v1.3.1),
+# which zutil.c defines, so a static system libz.a defines it too. Only zlib's own
+# sources name it.
+target_compile_definitions(sigil_zlib PRIVATE z_errmsg=sigil_z_errmsg)
 
 # lzma
 set(LZMA_DIR ${LIBCHDR_DIR}/deps/lzma-24.05)
@@ -131,6 +147,8 @@ set(SIGIL_SOURCES
     src/io_chd.c
     src/io_cso.c
     src/io_zip.c
+    src/io_gz.c
+    src/inflate_seek.c
     src/io_zar.c
     src/io_raw_cd.c
     src/disc_sheet.c
@@ -225,7 +243,7 @@ if(SIGIL_BUILD_JNI_HOST)
     target_include_directories(sigil_jni_host PRIVATE ${JNI_INCLUDE_DIRS} ${jni_dir})
     target_link_libraries(sigil_jni_host PRIVATE sigil)
     set_target_properties(sigil_jni_host PROPERTIES OUTPUT_NAME sigil-jni
-        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bindings RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bindings)
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bindings RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bindings)
     set_target_properties(sigil sigil_chdr sigil_zlib sigil_zstd sigil_lzma sigil_aes
         PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()

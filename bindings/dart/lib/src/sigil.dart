@@ -98,8 +98,22 @@ SigilResult extract(
       final result = arena<sigil_result>();
       result.ref.struct_version = SIGIL_RESULT_V4;
       _check(sigil.sigil_extract_from_path(arena.string(path), platformFromSlug(platform), options, result));
-      final r = result.ref;
-      return SigilResult(
+      return _resultOf(result.ref);
+    });
+
+/// The result for a game whose id is already known, such as a library's
+/// stored serial. [gameId] is the whole id in the form a file name carries it
+/// ("SLUS-20152", "ULUS10064", a 16-hex title id); [SigilResult.source] is
+/// [SigilSource.id]. Throws [SigilNotFoundException] for an id the platform's
+/// pattern doesn't read in full, [SigilUnknownPlatformException] for "auto".
+SigilResult resultFromId(String platform, String gameId) => using((arena) {
+      final result = arena<sigil_result>();
+      result.ref.struct_version = SIGIL_RESULT_V4;
+      _check(sigil.sigil_result_from_id(platformFromSlug(platform), arena.string(gameId), result));
+      return _resultOf(result.ref);
+    });
+
+SigilResult _resultOf(sigil_result r) => SigilResult(
         titleId: readChars(r.title_id, 32),
         rawSerial: readChars(r.raw_serial, 32),
         saveId: readChars(r.save_id, 32),
@@ -114,7 +128,6 @@ SigilResult extract(
         n64Md5: readChars(r.n64_md5, 33),
         n64Md5N64: readChars(r.n64_md5_n64, 33),
       );
-    });
 
 /// The base name RetroArch names save files after; docs/save-units.md,
 /// "Stem".
@@ -294,7 +307,8 @@ void _fillSaveRequest(
     ..listing = arena.strings(listing)
     ..listing_count = listing.length
     ..root_path = arena.stringOrNull(root)
-    ..profile = arena.stringOrNull(profile);
+    ..profile = arena.stringOrNull(profile)
+    ..n64_goodname = game.n64Goodname.isEmpty ? nullptr : arena.string(game.n64Goodname);
 }
 
 /// The files under a save root that belong to [game] when [core] runs

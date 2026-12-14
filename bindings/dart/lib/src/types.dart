@@ -26,7 +26,8 @@ const int featureGbScratchCrystal = SIGIL_FEATURE_GB_SCRATCH_CRYSTAL;
 /// Whether the id came from the file's contents or from its name.
 enum SigilSource {
   binary(sigil_source.SIGIL_SOURCE_BINARY),
-  filename(sigil_source.SIGIL_SOURCE_FILENAME);
+  filename(sigil_source.SIGIL_SOURCE_FILENAME),
+  id(sigil_source.SIGIL_SOURCE_ID);
 
   const SigilSource(this.code);
   final int code;
@@ -162,6 +163,7 @@ class SigilResult {
     this.n64Header = '',
     this.n64Md5 = '',
     this.n64Md5N64 = '',
+    this.n64Goodname = '',
   });
 
   /// A result rebuilt from stored columns, or built for a platform that has
@@ -177,6 +179,7 @@ class SigilResult {
     String n64Header = '',
     String n64Md5 = '',
     String n64Md5N64 = '',
+    String n64Goodname = '',
   }) =>
       SigilResult(
         titleId: titleId,
@@ -192,6 +195,7 @@ class SigilResult {
         n64Header: n64Header,
         n64Md5: n64Md5,
         n64Md5N64: n64Md5N64,
+        n64Goodname: n64Goodname,
       );
 
   /// The game's id. A Switch update or DLC gives the id of its game; "" on
@@ -226,6 +230,12 @@ class SigilResult {
 
   /// N64 only: the ROM's MD5 in .n64 byte order, as Project64 hashes it.
   final String n64Md5N64;
+
+  /// mupen64plus's goodname for the ROM, as mupen64plus-core holds it: the
+  /// GoodName from mupen64plus.ini, or for a ROM the database lacks the
+  /// header name followed by " (unknown rom)". [extract] leaves it ""; set it
+  /// to let restore name a mupen64plus save no file is there for yet.
+  final String n64Goodname;
 
   /// The cart carries a real-time clock.
   bool get hasRtc => features & featureRtc != 0;

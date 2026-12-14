@@ -8,6 +8,10 @@ package com.nendo.sigil
  * @property n64Md5 N64 only: the ROM's MD5 in .z64 byte order, uppercase, as mupen64plus computes it.
  * @property n64Md5N64 N64 only: the ROM's MD5 in .n64 byte order, uppercase, as Project64 computes it.
  * Standalone N64 emulators name saves from these three; store them with the result.
+ * @property n64Goodname mupen64plus's goodname for the ROM, as mupen64plus-core holds it: the GoodName
+ * from mupen64plus.ini, or for a ROM the database lacks the header name followed by " (unknown rom)".
+ * Extraction leaves it ""; set it ([persisted] or copy) to let restore name a mupen64plus save no
+ * file is there for yet.
  */
 data class SigilResult(
     val titleId: String,
@@ -22,9 +26,10 @@ data class SigilResult(
     val titleVersion: Long = 0,
     val n64Header: String = "",
     val n64Md5: String = "",
-    val n64Md5N64: String = ""
+    val n64Md5N64: String = "",
+    val n64Goodname: String = ""
 ) {
-    internal val n64Fields: Array<String> get() = arrayOf(n64Header, n64Md5, n64Md5N64)
+    internal val n64Fields: Array<String> get() = arrayOf(n64Header, n64Md5, n64Md5N64, n64Goodname)
 
     val source: Source get() = Source.fromCode(sourceCode)
     val usage: Usage get() = Usage.fromCode(usageCode)
@@ -35,7 +40,8 @@ data class SigilResult(
 
     enum class Source(val code: Int) {
         Binary(0),
-        Filename(1);
+        Filename(1),
+        Id(2);
         companion object {
             fun fromCode(c: Int): Source = values().firstOrNull { it.code == c } ?: Filename
         }
@@ -88,10 +94,11 @@ data class SigilResult(
             rawSerial: String = "",
             n64Header: String = "",
             n64Md5: String = "",
-            n64Md5N64: String = ""
+            n64Md5N64: String = "",
+            n64Goodname: String = ""
         ) = SigilResult(
             titleId, rawSerial, saveId, platformSlug, Source.Binary.code, Usage.FolderExact.code, false, features,
-            n64Header = n64Header, n64Md5 = n64Md5, n64Md5N64 = n64Md5N64
+            n64Header = n64Header, n64Md5 = n64Md5, n64Md5N64 = n64Md5N64, n64Goodname = n64Goodname
         )
     }
 }
@@ -527,6 +534,8 @@ object Sigil {
         flags: Int
     ): SigilResult
 
+    @JvmStatic private external fun nativeResultFromId(platformSlug: String, gameId: String): SigilResult
+
     @JvmStatic private external fun nativeLocateSaves(
         layout: String,
         platformSlug: String?,
@@ -657,6 +666,15 @@ object Sigil {
     } catch (e: SigilException) {
         null
     }
+
+    /**
+     * The result for a game whose id is already known, such as a library's stored serial.
+     * [gameId] is the whole id in the form a file name carries it (`SLUS-20152`, `ULUS10064`, a
+     * 16-hex title id); [SigilResult.source] is [SigilResult.Source.Id]. Throws
+     * [SigilException] with `NOT_FOUND` for an id the platform's pattern doesn't read in full,
+     * and `UNKNOWN_PLATFORM` for `auto`.
+     */
+    fun resultFromId(platformSlug: String, gameId: String): SigilResult = nativeResultFromId(platformSlug, gameId)
 
     /**
      * The files under a save root that belong to [game] when [core] runs [contentPath]. No save

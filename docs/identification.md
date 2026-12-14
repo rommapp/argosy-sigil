@@ -33,8 +33,9 @@ says how it finds the id and where its `save_id` diverges.
   on disk (one folder per game, multiple folders sharing a prefix,
   one file, multiple files sharing a prefix). See below.
 - `source` is `binary` if the ID came from the file content
-  (high-confidence, lockable) or `filename` if it had to fall back to
-  scanning the filename for a community-naming bracket pattern.
+  (high-confidence, lockable), `filename` if it had to fall back to
+  scanning the filename for a community-naming bracket pattern, or `id`
+  if the caller supplied it (see [Known ids](#known-ids)).
 - `experimental` is `1` for extractors that haven't been validated
   against real-world samples (PS3, Xbox, Xbox 360, Dreamcast).
   Consumers should surface this to users so a low-confidence
@@ -67,7 +68,7 @@ without you re-deriving it.
 |---|---|---|---|---|---|
 | `psp` | PSP | `.iso`, `.chd`, `.cso` / `.ciso` | `ULUS10064` | folder-prefix | |
 | `psx` | PlayStation | `.iso`, `.bin`, `.chd`, `.cue` | `SLUS-12345` | file-prefix | |
-| `ps2` | PlayStation 2 | `.iso`, `.bin`, `.chd`, `.cue`, `.cso` / `.ciso`, `.zso` | `SLUS-20675` | folder-prefix | BIN: cooked or raw MODE1/MODE2 |
+| `ps2` | PlayStation 2 | `.iso`, `.bin`, `.chd`, `.cue`, `.cso` / `.ciso`, `.zso`, `.gz` | `SLUS-20675` | folder-prefix | BIN: cooked or raw MODE1/MODE2 |
 | `ps3` | PlayStation 3 | `.iso` or `.pkg` (needs hint), game folder (recursive) or `.sfo` | `BLUS31426` (TITLE_ID from PARAM.SFO; a `.pkg`'s from its content id) | folder-prefix | experimental |
 | `psvita` | PS Vita | `.zip` dump, extracted folder, or `param.sfo` | `PCSE12345` (TITLE_ID from `sce_sys/param.sfo`) | folder-exact | filename fallback when no `param.sfo` is reachable |
 | `switch` | Nintendo Switch | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup` | `0100ABCD12345000` | folder-exact | |
@@ -102,8 +103,10 @@ A `.zip` holding any of the formats above is read in place, with no
 extraction step: sigil opens the archive's member, resolves the platform
 from it, and runs the normal extractor against it. Pass a platform hint
 when the inner name is itself ambiguous (a bare `.iso`), exactly as you
-would for a loose file. `.wua` and `.zar` are both ZArchive and are read
-the same way. See [containers.md](containers.md) for what each costs
+would for a loose file. A gzipped image (`Game.iso.gz`, as PCSX2 loads
+it) is read the same way, with the name less `.gz` standing in for the
+member's. `.wua` and `.zar` are both ZArchive and are read the same way.
+See [containers.md](containers.md) for what each costs
 and how the member is chosen.
 
 The C API uses the `sigil_platform` enum; `sigil_platform_from_slug()`
@@ -125,6 +128,20 @@ pattern is scanned, whether you or the extension named it. PS3 reads the
 PSP pattern (`[BLUS31426]`); Xbox, Xbox 360, Dreamcast and the cartridge
 consoles have none, so a name gives them no id. Every pattern is tried
 only when nothing names the platform.
+
+## Known ids
+
+A library that already stores a game's serial (RomM's `title_id`) can get
+the result without the file: `sigil_result_from_id()` reads the id through
+the named platform's filename pattern, as if the file were named
+`[<id>]`, and gives the same `title_id`, `save_id` and `usage` with
+`source` set to `id`. The id must be the pattern's whole match, in any
+letter case: `SLUS-20152`, `ULUS10064`, a 16-hex Switch, 3DS or Wii U
+title id, an 8-hex 3DS or Wii U low half, a 4-character Wii or GameCube
+game id. A longer string that only contains one (`GZLE01`, with its maker
+code) is refused, as are `auto` and a platform with no pattern. A 3DS low
+half names no save location, so its `save_id` stays empty and sync refuses
+it, as it does for the same id in a file name.
 
 ## What sigil isn't
 

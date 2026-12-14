@@ -2,8 +2,9 @@
 
 A `.zip` holding any format sigil reads is read in place, with no
 extraction step: sigil opens the archive's member, resolves the platform
-from it, and runs the normal extractor against it. `.wua` and `.zar` are
-both ZArchive and are read the same way.
+from it, and runs the normal extractor against it. A gzipped image is
+read the same way. `.wua` and `.zar` are both ZArchive and are read the
+same way.
 
 ## ZArchive (`.wua`, `.zar`): cheap random access
 
@@ -39,6 +40,24 @@ a readme. A caller can instead ask for a member by path suffix, which is
 how a metadata file under a directory named for the title is reached; the
 shallowest match wins there, so a nested copy of the same filename cannot
 shadow the real one.
+
+## Gzip (`.gz`): streaming, with an emulated seek
+
+PCSX2 loads a disc image compressed as one gzip stream, and picks that
+reader by the `.gz` extension (`pcsx2/CDVD/InputIsoFile.cpp`
+`GetFileReader`, at `edef2c6`). Its index builder opens the stream with
+zlib's automatic header detection, so a zlib-wrapped stream loads too, and
+it stops at the first stream's end (`pcsx2/CDVD/zlib_indexed.h`
+`build_index`, same commit). Sigil reads the same way, through the inflate
+shim the zip reader uses: forward seeks inflate and discard, a backward
+seek restarts from the first byte, and memory stays at two 64 KiB buffers
+and zlib's window whatever the image's size. Nothing is written to disk.
+
+A gzip file names no member, so the image's name is the file's without
+`.gz`, and the platform resolves from that as it would for a zip member.
+The image's size is known only after inflating all of it, so the stream
+reports none. Input that ends before the stream does is damage, and a
+read that reaches the cut fails rather than coming back short.
 
 ## 7z: recognised, not read
 

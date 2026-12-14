@@ -49,7 +49,7 @@ typedef struct {
     char raw_serial[32];          /* As found in the binary; a Switch update's or DLC's own id. */
     char save_id[32];             /* On-disk name the emulator keys the save by. "" on gb, gbc, gba, snes. */
     sigil_platform platform;      /* sigil_platform_to_slug() for the slug. */
-    sigil_source source;          /* SIGIL_SOURCE_BINARY, SIGIL_SOURCE_FILENAME. */
+    sigil_source source;          /* SIGIL_SOURCE_BINARY, SIGIL_SOURCE_FILENAME, SIGIL_SOURCE_ID. */
     sigil_usage usage;            /* SIGIL_USAGE_FOLDER_EXACT, _FOLDER_PREFIX, _FILE_EXACT, _FILE_PREFIX,
                                      _FOLDER_SPLIT. identification.md, "usage", says how to apply save_id for each. */
     int experimental;
@@ -76,6 +76,19 @@ strncpy(game.title_id, stored_title_id, sizeof(game.title_id) - 1);       /* or 
 strncpy(game.save_id, stored_save_id, sizeof(game.save_id) - 1);          /* or leave "" */
 strncpy(game.raw_serial, stored_raw_serial, sizeof(game.raw_serial) - 1); /* pcsx_rearmed's serial cards */
 strncpy(game.n64_md5, stored_n64_md5, sizeof(game.n64_md5) - 1);          /* and the other n64_* fields */
+```
+
+When the file can't be read but the game's serial is known (RomM's
+`title_id`), build the result from the serial; `source` is
+`SIGIL_SOURCE_ID`. See [identification.md](../identification.md#known-ids)
+for the forms it reads:
+
+```c
+int sigil_result_from_id(
+    sigil_platform platform,      /* required. Not SIGIL_PLATFORM_AUTO (SIGIL_ERR_UNKNOWN_PLATFORM). */
+    const char *id,               /* required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id. */
+    sigil_result *out             /* required. */
+);                                /* SIGIL_ERR_NOT_FOUND when the platform's pattern doesn't read all of it. */
 ```
 
 ## 2. Locate the saves
@@ -118,6 +131,9 @@ typedef struct {
                                              profiles read from it where the root sits. */
     const char *profile;                  /* optional. Layouts with profiles: the profile whose saves to take,
                                              by sigil_save_profile.id. */
+    const char *n64_goodname;             /* optional. mupen64plus_standalone: the ROM's goodname as
+                                             mupen64plus-core holds it; restore then names the game's first
+                                             save. save-units.md, {m64p_save_name}. */
 } sigil_save_request;
 ```
 

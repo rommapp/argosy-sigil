@@ -383,10 +383,9 @@ size_t sigil_sync_unmarked_len(const uint8_t *unit, size_t len, bool *marked) {
     return len - tail - json;
 }
 
-/* Restore on a card or volume platform. `received_len` is the unit's length
- * as it came, Argosy's hardcore marker included, which RomM's hash covers. */
-static int restore_units(sigil_sync_ctx *x, const uint8_t *unit, size_t unit_len, size_t received_len,
-                         sigil_sync_result *r, char local_identity[33]) {
+/* Restore on a card or volume platform. */
+static int restore_units(sigil_sync_ctx *x, const uint8_t *unit, size_t unit_len, sigil_sync_result *r,
+                         char local_identity[33]) {
     const sigil_sync_kind *kind = x->kind;
     sigil_sync_saves incoming;
     sigil_sync_saves_init(&incoming, kind);
@@ -394,7 +393,6 @@ static int restore_units(sigil_sync_ctx *x, const uint8_t *unit, size_t unit_len
     int rc = sigil_sync_request_saves(x, unit, unit_len, &incoming, sizes, r);
     if (rc == SIGIL_OK) rc = sigil_sync_identity_of(&incoming, r->identity_hash);
     if (rc == SIGIL_OK) {
-        sigil_md5_of(unit, received_len, r->content_hash);
         bool zip = (!kind->has_ids || kind->save_files) && sigil_read_le32(unit) == 0x04034b50u;
         r->shape = zip ? SIGIL_SAVE_SHAPE_MULTI : SIGIL_SAVE_SHAPE_SINGLE;
         rc = kind->has_ids ? restore_with_ids(x, &incoming, r, local_identity)
@@ -425,15 +423,17 @@ int sigil_restore(const sigil_sync_request *req, const uint8_t *unit, size_t uni
     bool marked = false;
     size_t saves_len = sigil_sync_unmarked_len(unit, unit_len, &marked);
     if (r) r->hardcore_marker = marked;
+    /* RomM hashes the unit as it came, Argosy's hardcore marker included. */
+    if (rc == SIGIL_OK) rc = sigil_content_hash_mem(unit, unit_len, r->content_hash);
     if (rc == SIGIL_OK) {
         rc = layout->profiles ? sigil_sync_restore_profiles(&x, layout->profiles, unit, saves_len, r, local_identity)
            : layout->xbox_drive ? sigil_sync_restore_xbox(&x, unit, saves_len, r, local_identity)
-           : n64_cart(req)    ? sigil_sync_restore_n64(&x, unit, saves_len, unit_len, r, local_identity)
-           : nds_cart(req)    ? sigil_sync_restore_nds(&x, unit, saves_len, unit_len, r, local_identity)
-           : sega_cart(req)   ? sigil_sync_restore_genesis(&x, unit, saves_len, unit_len, r, local_identity)
-           : gba_cart(req)    ? sigil_sync_restore_gba(&x, unit, saves_len, unit_len, r, local_identity)
-           : cart_platform(req) ? sigil_sync_restore_gb(&x, unit, saves_len, unit_len, r, local_identity)
-                              : restore_units(&x, unit, saves_len, unit_len, r, local_identity);
+           : n64_cart(req)    ? sigil_sync_restore_n64(&x, unit, saves_len, r, local_identity)
+           : nds_cart(req)    ? sigil_sync_restore_nds(&x, unit, saves_len, r, local_identity)
+           : sega_cart(req)   ? sigil_sync_restore_genesis(&x, unit, saves_len, r, local_identity)
+           : gba_cart(req)    ? sigil_sync_restore_gba(&x, unit, saves_len, r, local_identity)
+           : cart_platform(req) ? sigil_sync_restore_gb(&x, unit, saves_len, r, local_identity)
+                              : restore_units(&x, unit, saves_len, r, local_identity);
     }
     if (rc == SIGIL_OK && req->mode == SIGIL_SYNC_UNMANAGED) {
         char both[80];

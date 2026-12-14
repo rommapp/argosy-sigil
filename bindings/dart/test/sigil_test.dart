@@ -554,6 +554,18 @@ void main() {
     expect(() => extract(path, headerKey: Uint8List(31)), throwsArgumentError);
   });
 
+  test('a known id gives the result its file name would', () {
+    final path = '${tempDir().path}/Ace Combat 04 [SLUS-20152].iso';
+    File(path).writeAsBytesSync(Uint8List(4096));
+    final named = extract(path, platform: 'ps2');
+    final known = resultFromId('ps2', 'slus-20152');
+    expect(known.source, SigilSource.id);
+    expect([known.titleId, known.rawSerial, known.saveId, known.usage, known.platformSlug],
+        [named.titleId, named.rawSerial, named.saveId, named.usage, named.platformSlug]);
+    expect(() => resultFromId('ps3', 'SLUS-20152'), throwsA(isA<SigilNotFoundException>()));
+    expect(() => resultFromId('auto', 'SLUS-20152'), throwsA(isA<SigilUnknownPlatformException>()));
+  });
+
   test('a stored N64 result finds the standalone saves', () {
     final game = SigilResult.persisted(
       platformSlug: 'n64',
@@ -572,6 +584,20 @@ void main() {
     expect(locateSaves(game, 'mupen64plus_standalone', '1080.z64', listing: listing).members.map((m) => m.path),
         [listing[0]]);
     expect(locateSaves(game, 'project64', '1080.z64', listing: listing).members.map((m) => m.path), [listing[2]]);
+  });
+
+  test('a goodname names the first mupen64plus save', () {
+    final game = SigilResult.persisted(
+      platformSlug: 'n64',
+      titleId: 'NTEA',
+      saveId: 'NTEA',
+      features: 0,
+      n64Md5: 'FA27089C425DBAB99F19245C5C997613',
+      n64Goodname: '1080 Snowboarding (JU) [!]',
+    );
+    final unit = locateSaves(game, 'mupen64plus_standalone', '1080.z64', listing: const []);
+    expect(unit.expected.map((m) => m.path).first, '1080 Snowboarding (JU) [!]-FA27089C.eep');
+    expect(unit.expected.length, 4);
   });
 
   test('locate reads no files, and hashSaves fills the hashes', () {

@@ -79,6 +79,35 @@ cmake --build build-win
 MinGW ships some POSIX names MSVC lacks (`strcasecmp`, `dirent.h`), so a
 clean cross-build doesn't prove the MSVC build; CI does.
 
+## Embedding
+
+A CMake project can build sigil as part of its own tree:
+
+```cmake
+set(SIGIL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(SIGIL_BUILD_CLI   OFF CACHE BOOL "" FORCE)
+add_subdirectory(third_party/sigil)
+target_link_libraries(app PRIVATE sigil)
+```
+
+Linking `sigil` brings `include/sigil.h` onto the include path and, for a
+static build, the vendored archives sigil needs. `SIGIL_BUILD_SHARED` picks
+a shared or static library as it does in a standalone build. When sigil is
+a subdirectory, `SIGIL_BUILD_TESTS` and `SIGIL_BUILD_CLI` default to off and
+sigil leaves `CMAKE_BUILD_TYPE` to the parent project, so setting them is
+only needed to turn the tests or the CLI on.
+
+sigil always builds its own zlib, even when the application links the
+system's. That copy is compiled with zlib's `Z_PREFIX`, which renames its
+symbols (`z_inflate`, `z_crc32`), so none collides with the system zlib's
+`inflate` or `crc32`, whether sigil and zlib are linked statically or as
+shared libraries. Code that includes the system `zlib.h` keeps calling
+the system zlib. `tests/embed/` is a project of this shape: it links the
+system zlib beside sigil and checks that the application's zlib calls reach
+the system zlib. CI builds it with sigil static, shared, and beside a
+static `libz.a`, and `tests/embed/check_symbols.sh` lists any name a sigil
+library shares with the system zlib.
+
 ## Release packages
 
 Pushing a `v*` tag runs `.github/workflows/release.yml`. It builds Linux

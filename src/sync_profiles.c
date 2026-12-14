@@ -168,7 +168,6 @@ typedef struct {
     const sigil_layout_area **folders;               /* the row's folder each member goes in, or NULL */
     sigil_named_md5  *parts;                         /* under the name collect gives each member */
     char            (*written)[33];                  /* the MD5 of the bytes restore writes for each member */
-    char              content[33];                   /* RomM's hash of the unit as it came */
     char              maker[SIGIL_PROFILE_ID_MAX];   /* the XUID the unit's account headers name, or "" */
     bool              carried[AREA_COUNT];           /* the unit holds files of the area, by AREAS */
     sigil_profile_published published;               /* the save index's new entries for the unit's saves */
@@ -292,7 +291,6 @@ static int read_unit(const sigil_sync_ctx *x, profile_sync *s, const uint8_t *un
         snprintf(u->parts[i].name, sizeof(u->parts[i].name), "%s", u->members[i].name);
         sigil_md5_of(u->members[i].data, u->members[i].len, u->parts[i].md5);
     }
-    content_of(u->parts, u->count, u->content);
     rc = publish_saves(s, u);
     if (rc != SIGIL_OK && rc != SIGIL_ERR_NO_TARGET) return rc;
     for (size_t i = 0; i < u->count; i++) {
@@ -452,7 +450,6 @@ int sigil_sync_restore_profiles(sigil_sync_ctx *x, const sigil_layout_profiles *
         r->problem[0] = '\0';
         snprintf(r->maker_profile, sizeof(r->maker_profile), "%s", u.maker);
         identity_of(u.parts, u.areas, u.count, -1, r->identity_hash);
-        memcpy(r->content_hash, u.content, sizeof(r->content_hash));
         identity_of(l.parts, l.areas, l.count, -1, local_identity);
         r->shape = SIGIL_SAVE_SHAPE_FOLDER;
         artifact_of(&s, r);

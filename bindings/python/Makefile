@@ -21,7 +21,7 @@ build: lib
 	$(PYTHON) build_sigil.py
 
 test: build
-	$(PYTHON) -m pytest test_sigil.py -v
+	$(PYTHON) -m pytest test_sigil.py test_content_hash.py -v
 
 # Cross-language source and docs checks; no compiled extension or Android toolchain.
 contract:

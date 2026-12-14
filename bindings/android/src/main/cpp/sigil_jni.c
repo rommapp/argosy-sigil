@@ -69,9 +69,9 @@ static void load_result_class(JNIEnv *env) {
     g_result_class = global_class(env, "com/nendo/sigil/SigilResult");
     if (!g_result_class) return;
     /* SigilResult(titleId, rawSerial, saveId, platformSlug, source, usage, experimental, features, switchContentType,
-     *             titleVersion, n64Header, n64Md5, n64Md5N64) */
+     *             titleVersion, n64Header, n64Md5, n64Md5N64, n64Goodname) */
     g_result_ctor = find_method(env, g_result_class, "<init>",
-        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIZIIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIZIIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
 }
 
 static jclass g_list_class = NULL;
@@ -318,6 +318,29 @@ Java_com_nendo_sigil_Sigil_nativeLoadHeaderKey(JNIEnv *env, jclass clazz, jstrin
     return out;
 }
 
+static jobject new_result(JNIEnv *env, const sigil_result *r) {
+    load_result_class(env);
+    if (!g_result_class || !g_result_ctor) { throw_binding_broken(env, "SigilResult"); return NULL; }
+
+    jstring jtitle   = jni_string(env,r->title_id);
+    jstring jraw     = jni_string(env,r->raw_serial);
+    jstring jsave_id = jni_string(env,r->save_id);
+    jstring jslug    = jni_string(env,sigil_platform_to_slug(r->platform));
+    jstring jheader  = jni_string(env,r->n64_header);
+    jstring jmd5     = jni_string(env,r->n64_md5);
+    jstring jmd5_n64 = jni_string(env,r->n64_md5_n64);
+    jstring jgoodname = jni_string(env,"");
+
+    return (*env)->NewObject(env, g_result_class, g_result_ctor,
+                             jtitle, jraw, jsave_id, jslug,
+                             (jint)r->source, (jint)r->usage,
+                             r->experimental ? JNI_TRUE : JNI_FALSE,
+                             (jint)r->features,
+                             (jint)r->switch_content_type,
+                             (jlong)r->title_version,
+                             jheader, jmd5, jmd5_n64, jgoodname);
+}
+
 JNIEXPORT jobject JNICALL
 Java_com_nendo_sigil_Sigil_nativeExtract(JNIEnv *env, jclass clazz,
                                           jstring jpath,
@@ -365,26 +388,27 @@ Java_com_nendo_sigil_Sigil_nativeExtract(JNIEnv *env, jclass clazz,
     if (keys_text) (*env)->ReleaseByteArrayElements(env, jprod_keys_text, keys_text, JNI_ABORT);
 
     if (rc != SIGIL_OK) { throw_sigil(env, rc); return NULL; }
+    return new_result(env, &r);
+}
 
-    load_result_class(env);
-    if (!g_result_class || !g_result_ctor) { throw_binding_broken(env, "SigilResult"); return NULL; }
+JNIEXPORT jobject JNICALL
+Java_com_nendo_sigil_Sigil_nativeResultFromId(JNIEnv *env, jclass clazz,
+                                              jstring jplatform_slug, jstring jgame_id) {
+    (void)clazz;
+    if (!jplatform_slug || !jgame_id) { throw_sigil(env, SIGIL_ERR_INVALID_ARG); return NULL; }
 
-    jstring jtitle   = jni_string(env,r.title_id);
-    jstring jraw     = jni_string(env,r.raw_serial);
-    jstring jsave_id = jni_string(env,r.save_id);
-    jstring jslug    = jni_string(env,sigil_platform_to_slug(r.platform));
-    jstring jheader  = jni_string(env,r.n64_header);
-    jstring jmd5     = jni_string(env,r.n64_md5);
-    jstring jmd5_n64 = jni_string(env,r.n64_md5_n64);
+    const char *slug = jni_utf8(env, jplatform_slug);
+    const char *game_id = jni_utf8(env, jgame_id);
+    int rc = SIGIL_ERR_OOM;
+    sigil_result r;
+    memset(&r, 0, sizeof(r));
+    r.struct_version = SIGIL_RESULT_V4;
+    if (slug && game_id) rc = sigil_result_from_id(sigil_platform_from_slug(slug), game_id, &r);
+    if (slug)    jni_free(slug);
+    if (game_id) jni_free(game_id);
 
-    return (*env)->NewObject(env, g_result_class, g_result_ctor,
-                             jtitle, jraw, jsave_id, jslug,
-                             (jint)r.source, (jint)r.usage,
-                             r.experimental ? JNI_TRUE : JNI_FALSE,
-                             (jint)r.features,
-                             (jint)r.switch_content_type,
-                             (jlong)r.title_version,
-                             jheader, jmd5, jmd5_n64);
+    if (rc != SIGIL_OK) { throw_sigil(env, rc); return NULL; }
+    return new_result(env, &r);
 }
 
 /* ---- save units ------------------------------------------------------------ */
@@ -560,8 +584,10 @@ static void release_strings(const char **strings, jsize count) {
     free((void *)strings);
 }
 
-/* The stored N64 fields, SigilResult.n64Fields: header, md5, md5_n64. */
-static void copy_n64_fields(JNIEnv *env, jobjectArray jn64, sigil_result *result) {
+/* The stored N64 fields, SigilResult.n64Fields: header, md5 and md5_n64 into
+ * `result`, and the goodname returned for the request, freed by the caller;
+ * NULL when it is empty. */
+static char *copy_n64_fields(JNIEnv *env, jobjectArray jn64, sigil_result *result) {
     jsize count = 0;
     const char **n64 = borrow_strings(env, jn64, &count);
     char *fields[] = { result->n64_header, result->n64_md5, result->n64_md5_n64 };
@@ -569,7 +595,9 @@ static void copy_n64_fields(JNIEnv *env, jobjectArray jn64, sigil_result *result
     for (jsize i = 0; n64 && i < count && i < 3; i++) {
         if (n64[i]) snprintf(fields[i], caps[i], "%s", n64[i]);
     }
+    char *goodname = n64 && count > 3 && n64[3] && n64[3][0] ? strdup(n64[3]) : NULL;
     release_strings(n64, count);
+    return goodname;
 }
 
 JNIEXPORT jobject JNICALL
@@ -618,7 +646,7 @@ Java_com_nendo_sigil_Sigil_nativeLocateSaves(JNIEnv *env, jclass clazz,
     if (title_id) strncpy(result.title_id, title_id, sizeof(result.title_id) - 1);
     if (raw_serial) strncpy(result.raw_serial, raw_serial, sizeof(result.raw_serial) - 1);
     if (save_id)  strncpy(result.save_id, save_id, sizeof(result.save_id) - 1);
-    copy_n64_fields(env, jn64, &result);
+    char *goodname = copy_n64_fields(env, jn64, &result);
 
     sigil_save_request req;
     memset(&req, 0, sizeof(req));
@@ -634,6 +662,7 @@ Java_com_nendo_sigil_Sigil_nativeLocateSaves(JNIEnv *env, jclass clazz,
     req.listing_count = (size_t)listing_count;
     req.root_path = root;
     req.profile = profile;
+    req.n64_goodname = goodname;
     access_ctx actx = { env, jaccess, jroot };
     if (root && sigil_save_layout_top(layout)) {
         req.open = open_member;
@@ -678,6 +707,7 @@ Java_com_nendo_sigil_Sigil_nativeLocateSaves(JNIEnv *env, jclass clazz,
     if (save_id)  jni_free(save_id);
     if (root)     jni_free(root);
     if (profile)  jni_free(profile);
+    free(goodname);
 
     if (rc != SIGIL_OK) throw_sigil(env, rc);
     else if (binding_broken) throw_binding_broken(env, "SigilSaveMember or SigilSaveUnit");
@@ -1113,7 +1143,7 @@ Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
     if (title_id) strncpy(result.title_id, title_id, sizeof(result.title_id) - 1);
     if (raw_serial) strncpy(result.raw_serial, raw_serial, sizeof(result.raw_serial) - 1);
     if (save_id)  strncpy(result.save_id, save_id, sizeof(result.save_id) - 1);
-    copy_n64_fields(env, jn64, &result);
+    char *goodname = copy_n64_fields(env, jn64, &result);
 
     access_ctx actx = { env, jaccess, jroot };
     sigil_sync_request req;
@@ -1133,6 +1163,7 @@ Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
     req.save.open_ctx = &actx;
     req.save.root_path = root;
     req.save.profile = profile;
+    req.save.n64_goodname = goodname;
     req.game_ids = ids;
     req.game_id_count = (size_t)id_count;
     char (*claim_bytes)[SIGIL_CARD_NAME_MAX] = calloc((size_t)claimed_count + 1, SIGIL_CARD_NAME_MAX);
@@ -1225,6 +1256,7 @@ Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
     free(claim_names);
     jni_free(root);
     if (profile) jni_free(profile);
+    free(goodname);
     jni_free(layout);
     if (platform) jni_free(platform);
     jni_free(content);

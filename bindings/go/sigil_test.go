@@ -903,6 +903,31 @@ func TestExtractReadsTheN64FieldsStandaloneEmulatorsNameSavesBy(t *testing.T) {
 	}
 }
 
+func TestAKnownIDGivesTheResultItsFileNameWould(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "Ace Combat 04 [SLUS-20152].iso")
+	if err := os.WriteFile(path, make([]byte, 4096), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	named, err := Extract(path, PlatformPS2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known, err := ResultFromID(PlatformPS2, "slus-20152")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if known.Source != SourceID || known.TitleID != named.TitleID || known.RawSerial != named.RawSerial ||
+		known.SaveID != named.SaveID || known.Usage != named.Usage || known.PlatformSlug != named.PlatformSlug {
+		t.Errorf("known = %+v, named = %+v", known, named)
+	}
+	if _, err := ResultFromID(PlatformPS3, "SLUS-20152"); err != ErrNotFound {
+		t.Errorf("a PS2 serial named PS3: err = %v, want ErrNotFound", err)
+	}
+	if _, err := ResultFromID(PlatformAuto, "SLUS-20152"); err != ErrUnknownPlatform {
+		t.Errorf("no platform: err = %v, want ErrUnknownPlatform", err)
+	}
+}
+
 func TestAStoredN64ResultFindsTheStandaloneSaves(t *testing.T) {
 	game := PersistedResult("n64", "NTEA", "NTEA", 0)
 	game.N64Header = "1080 SNOWBOARDING"
@@ -920,6 +945,19 @@ func TestAStoredN64ResultFindsTheStandaloneSaves(t *testing.T) {
 		if len(located.Members) != 1 || located.Members[0].Path != want {
 			t.Errorf("%s members = %+v", core, located.Members)
 		}
+	}
+}
+
+func TestAGoodnameNamesTheFirstMupen64plusSave(t *testing.T) {
+	game := PersistedResult("n64", "NTEA", "NTEA", 0)
+	game.N64MD5 = "FA27089C425DBAB99F19245C5C997613"
+	game.N64GoodName = "1080 Snowboarding (JU) [!]"
+	located, err := LocateSaves(game, "mupen64plus_standalone", "1080.z64", &LocateOptions{Listing: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(located.Expected) != 4 || located.Expected[0].Path != "1080 Snowboarding (JU) [!]-FA27089C.eep" {
+		t.Errorf("expected = %+v", located.Expected)
 	}
 }
 

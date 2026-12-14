@@ -65,6 +65,7 @@ _API_SURFACE = {
     "version": ("fun version(", "def version(", "func Version(", "String version("),
     "platform slug": ("fun platformSlug(", "def platform_from_slug(", "func PlatformFromSlug(", "int platformFromSlug("),
     "extract": ("fun extract(", "def extract(", "func Extract(", "SigilResult extract("),
+    "result from id": ("fun resultFromId(", "def result_from_id(", "func ResultFromID(", "SigilResult resultFromId("),
     "header key from prod.keys": (
         "fun loadHeaderKeyFromProdKeys(",
         "def load_header_key_from_prod_keys(",
@@ -112,6 +113,7 @@ _RESULT_FIELDS = {
     "n64 header": ("n64Header", "n64_header", "N64Header", "final String n64Header;"),
     "n64 md5": ("n64Md5", "n64_md5", "N64MD5", "final String n64Md5;"),
     "n64 md5 in n64 order": ("n64Md5N64", "n64_md5_n64", "N64MD5N64", "final String n64Md5N64;"),
+    "n64 goodname": ("n64Goodname", "n64_goodname", "N64GoodName", "final String n64Goodname;"),
 }
 
 _UNIT_FIELDS = {
@@ -239,6 +241,31 @@ def test_kotlin_usage_enum_matches_c_enum():
     assert kotlin == c_enum, (
         f"Kotlin Usage enum {kotlin} disagrees with sigil_usage {c_enum}"
     )
+
+
+def _c_source_enum() -> list[tuple[str, int]]:
+    block = re.search(r"typedef enum\s*\{(.*?)\}\s*sigil_source;", HEADER.read_text(), re.DOTALL)
+    assert block, "sigil_source not found in sigil.h"
+    return [(name, int(value)) for name, value in re.findall(r"SIGIL_SOURCE_(\w+)\s*=\s*(\d+)", block.group(1))]
+
+
+def test_every_binding_names_every_source():
+    """A source added in C and missed in a binding reads back as another one: an id the caller
+    supplied would pass as one read off the disc."""
+    c_enum = _c_source_enum()
+    c_names = {name for name, _ in c_enum}
+    py_map = dict(re.findall(r'lib\.SIGIL_SOURCE_(\w+):\s*"([^"]+)"', PY_INIT.read_text()))
+    cli_map = dict(re.findall(r'case SIGIL_SOURCE_(\w+):\s*return\s*"([^"]+)";', CLI.read_text()))
+    go_names = set(re.findall(r"Source\w+\s+Source = C\.SIGIL_SOURCE_(\w+)", (ROOT / "bindings/go/sigil.go").read_text()))
+    kotlin = re.search(r"enum class Source\(val code: Int\)\s*\{(.*?);", KOTLIN.read_text(), re.DOTALL)
+    assert kotlin, "Kotlin Source enum not found"
+    kotlin_entries = [(_pascal_to_upper_snake(n), int(v)) for n, v in re.findall(r"(\w+)\((\d+)\)", kotlin.group(1))]
+    assert set(py_map) == c_names, f"_SOURCE_NAMES covers {sorted(py_map)}"
+    assert set(cli_map) == c_names, f"source_to_str covers {sorted(cli_map)}"
+    assert go_names == c_names, f"Go Source constants cover {sorted(go_names)}"
+    assert kotlin_entries == c_enum, f"Kotlin Source enum {kotlin_entries} disagrees with sigil_source {c_enum}"
+    for name in c_names:
+        assert py_map[name] == cli_map[name] == name.lower(), f"{name} is {py_map[name]!r} / {cli_map[name]!r}"
 
 
 def _kotlin_ctor_descriptor(class_name: str) -> str:

@@ -59,6 +59,30 @@ def test_extract_reads_the_file_name_by_default(tmp_path):
     assert result.title_id == "1010EC00"
 
 
+def test_a_known_id_gives_the_result_its_file_name_would(tmp_path):
+    rom = tmp_path / "Ace Combat 04 [SLUS-20152].iso"
+    rom.write_bytes(bytes(4096))
+    named = sigil.extract(rom, platform="ps2")
+    known = sigil.result_from_id("ps2", "slus-20152")
+    assert known.source == "id"
+    assert (known.title_id, known.raw_serial, known.save_id, known.usage, known.platform) == (
+        named.title_id, named.raw_serial, named.save_id, named.usage, named.platform)
+
+
+def test_a_known_id_finds_the_games_saves():
+    game = sigil.result_from_id("psp", "ULUS10335")
+    unit = sigil.locate_saves(game, "ppsspp_standalone", "Patapon.iso",
+                              listing=["PSP/SAVEDATA/ULUS10335DATA00/PARAM.SFO", "PSP/SAVEDATA/ULUS10064X/PARAM.SFO"])
+    assert [m.path for m in unit.members] == ["PSP/SAVEDATA/ULUS10335DATA00/PARAM.SFO"]
+
+
+def test_an_id_the_platform_cannot_read_is_refused():
+    with pytest.raises(sigil.SigilNotFoundError):
+        sigil.result_from_id("ps3", "SLUS-20152")
+    with pytest.raises(sigil.SigilUnknownPlatformError):
+        sigil.result_from_id("auto", "SLUS-20152")
+
+
 def _n64_rom() -> bytes:
     rom = bytearray(0x1000)
     rom[0:4] = b"\x80\x37\x12\x40"
@@ -89,6 +113,14 @@ def test_a_stored_n64_result_finds_the_standalone_saves(tmp_path):
     assert [m.path for m in mupen.members] == ["1080 Snowboarding (JU) [!]-FA27089C.eep"]
     pj64 = sigil.locate_saves(game, "project64", "1080.z64", listing=listing)
     assert [m.path for m in pj64.members] == [listing[2]]
+
+
+def test_a_goodname_names_the_first_mupen64plus_save():
+    game = sigil.SigilResult.persisted("n64", "NTEA", "NTEA", 0, n64_md5="FA27089C425DBAB99F19245C5C997613",
+                                       n64_goodname="1080 Snowboarding (JU) [!]")
+    unit = sigil.locate_saves(game, "mupen64plus_standalone", "1080.z64", listing=[])
+    assert [m.path for m in unit.expected] == [
+        "1080 Snowboarding (JU) [!]-FA27089C" + ext for ext in (".eep", ".sra", ".fla", ".mpk")]
 
 
 def test_extract_ignores_the_file_name_when_fallback_is_off(tmp_path):

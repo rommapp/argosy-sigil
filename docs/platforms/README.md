@@ -175,7 +175,8 @@ The last column says what restore needs to build the target from nothing:
   ([sync](../sync.md#whose-saves)).
 - **one of the game's files**: the emulator names its files from a
   database sigil doesn't have, so restore takes the name from a file of
-  the game already there.
+  the game already there. `mupen64plus_standalone` also takes the name
+  from the request's `n64_goodname`, the database's entry for the ROM.
 - **located only**: collect and restore don't cover the layout yet. The
   stored file is what the emulator reads.
 

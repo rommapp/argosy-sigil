@@ -76,6 +76,25 @@ class SigilBindings {
       int Function(ffi.Pointer<sigil_io>, ffi.Pointer<ffi.Char>, int,
           ffi.Pointer<sigil_options>, ffi.Pointer<sigil_result>)>();
 
+  int sigil_result_from_id(
+    int platform,
+    ffi.Pointer<ffi.Char> id,
+    ffi.Pointer<sigil_result> out,
+  ) {
+    return _sigil_result_from_id(
+      platform,
+      id,
+      out,
+    );
+  }
+
+  late final _sigil_result_from_idPtr = _lookup<
+      ffi.NativeFunction<
+          ffi.Int Function(ffi.UnsignedInt, ffi.Pointer<ffi.Char>,
+              ffi.Pointer<sigil_result>)>>('sigil_result_from_id');
+  late final _sigil_result_from_id = _sigil_result_from_idPtr.asFunction<
+      int Function(int, ffi.Pointer<ffi.Char>, ffi.Pointer<sigil_result>)>();
+
   int sigil_platform_from_slug(
     ffi.Pointer<ffi.Char> slug,
   ) {
@@ -677,6 +696,7 @@ sealed class sigil_platform {
 sealed class sigil_source {
   static const SIGIL_SOURCE_BINARY = 0;
   static const SIGIL_SOURCE_FILENAME = 1;
+  static const SIGIL_SOURCE_ID = 2;
 }
 
 sealed class sigil_usage {
@@ -879,6 +899,8 @@ final class sigil_save_request extends ffi.Struct {
   external ffi.Pointer<ffi.Char> root_path;
 
   external ffi.Pointer<ffi.Char> profile;
+
+  external ffi.Pointer<ffi.Char> n64_goodname;
 }
 
 final class sigil_save_unit extends ffi.Struct {

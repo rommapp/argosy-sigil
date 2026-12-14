@@ -280,10 +280,9 @@ static int take_zip_member(void *ctx, const sigil_zip_member *m) {
 
 /* The save a unit carries: the neutral RAM or zip, a raw .srm or .sav
  * (with its clock footer), or a zip of an emulator's .srm and .rtc. */
-static int read_unit(const uint8_t *unit, size_t len, size_t received_len, gb_save *s, sigil_sync_result *r) {
+static int read_unit(const uint8_t *unit, size_t len, gb_save *s, sigil_sync_result *r) {
     memset(s, 0, sizeof(*s));
     if (len < 4 || sigil_read_le32(unit) != 0x04034b50u) {
-        sigil_md5_of(unit, received_len, r->content_hash);
         r->shape = SIGIL_SAVE_SHAPE_SINGLE;
         return len ? take_ram(s, unit, len, SIGIL_GB_CLOCK_VBA) : SIGIL_ERR_NOT_FOUND;
     }
@@ -332,12 +331,12 @@ static int ram_file(const sigil_sync_request *req, const char *path, const gb_sa
                   : SIGIL_OK;
 }
 
-int sigil_sync_restore_gb(sigil_sync_ctx *x, const uint8_t *unit, size_t len, size_t received_len,
-                          sigil_sync_result *r, char local_identity[33]) {
+int sigil_sync_restore_gb(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
+                          char local_identity[33]) {
     gb_save in, local;
     gb_files f;
     memset(&local, 0, sizeof(local));
-    int rc = read_unit(unit, len, received_len, &in, r);
+    int rc = read_unit(unit, len, &in, r);
     if (rc == SIGIL_OK) rc = normalize(x->req, &in);
     if (rc == SIGIL_OK) {
         identity_of(x->req, &in, r->identity_hash);
@@ -386,7 +385,7 @@ int sigil_sync_identity_gb(uint32_t features, const uint8_t *unit, size_t len, c
     memset(&r, 0, sizeof(r));
     gb_save s;
     out[0] = '\0';
-    int rc = read_unit(unit, len, len, &s, &r);
+    int rc = read_unit(unit, len, &s, &r);
     if (rc == SIGIL_OK) rc = normalize(&req, &s);
     if (rc == SIGIL_OK) identity_of(&req, &s, out);
     gb_free(&s);

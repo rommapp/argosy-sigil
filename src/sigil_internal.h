@@ -100,6 +100,28 @@ int sigil_sheet_data_track(const char *sheet_path, bool prefer_high_density,
  */
 int sigil_io_read_upto(const sigil_io *io, uint64_t off, void *buf, size_t len, size_t *got);
 
+/**
+ * A forward-only inflate presented as random access, over the `comp_size`
+ * bytes of `fp` from `start`. `window_bits` is zlib's inflateInit2 argument
+ * and picks the wrapper: negative for raw deflate, MAX_WBITS + 32 for a zlib
+ * or gzip header. A read at or past the current position inflates and
+ * discards up to it; a read behind it restarts from `start`. Memory stays at
+ * two 64 KiB buffers plus zlib's window whatever the stream's length.
+ * The caller keeps ownership of `fp`.
+ */
+typedef struct sigil_inflate sigil_inflate;
+sigil_inflate *sigil_inflate_open(FILE *fp, uint64_t start, uint64_t comp_size, int window_bits);
+/** Bytes read, fewer than `len` only at the stream's end; -1 when the stream
+ *  is damaged or its input runs out before the stream's end. */
+int64_t sigil_inflate_read(sigil_inflate *s, uint64_t off, void *buf, size_t len);
+void sigil_inflate_close(sigil_inflate *s);
+
+/**
+ * A gzip-compressed image, as PCSX2 opens a `.gz` disc. The uncompressed size
+ * is only known after inflating the whole stream, so size() reports -1.
+ */
+sigil_io *sigil_io_open_gz(const char *path);
+
 #define SIGIL_ISO_SECTOR_SIZE 2048
 
 typedef struct {
@@ -516,14 +538,16 @@ typedef struct {
 int sigil_save_volume_targets(const sigil_save_request *req, sigil_volume_target out[SIGIL_VOLUME_TARGETS_MAX],
                               size_t *count);
 
-/* Feeds every file entry of a zip presented as a stream to `on_entry`, in
- * central-directory order. The callback receives the entry name and the md5
- * hex of its uncompressed bytes. SIGIL_ERR_UNSUPPORTED_FORMAT when the stream
- * is not a zip. */
-int sigil_zip_hash_entries(const sigil_io *io,
-                           int (*on_entry)(void *ctx, const char *name, const char *md5_hex),
-                           void *ctx);
-bool sigil_io_is_zip(const sigil_io *io);
+/* RomM's content_hash of a stored file's bytes (rommapp/romm d9ebfed,
+ * backend/handler/filesystem/assets_handler.py compute_content_hash and
+ * open_zip_archive): a zip whose entries start at its first byte hashes as
+ * the md5 of its file entries' "<name>:<md5>" lines, sorted by name and
+ * joined with "\n"; any other file, a zip behind other bytes included, as its
+ * bytes. SIGIL_ERR_UNSUPPORTED_FORMAT for a zip entry sigil can't read. */
+int sigil_content_hash_io(const sigil_io *io, char out[33]);
+int sigil_content_hash_mem(const uint8_t *data, size_t len, char out[33]);
+/* The md5 hex of every byte the stream holds. */
+int sigil_md5_of_io(const sigil_io *io, char out[33]);
 
 /* Locates `name` in the root directory of an XDVDFS image, probing the known
  * partition bases so trimmed and full disc images both resolve. Shared by both
@@ -559,6 +583,10 @@ size_t sigil_zar_read_name(const uint8_t *names, size_t names_len,
 int sigil_filename_fallback(const char *filename_hint,
                             sigil_platform platform,
                             sigil_result *out);
+
+/* Sets save_id to title_id when the reader set none, except on a
+ * folder-split platform, where a flat id is no save location. */
+void sigil_default_save_id(sigil_result *out);
 
 static inline void sigil_result_init(sigil_result *r) {
     memset(r, 0, sizeof(*r));

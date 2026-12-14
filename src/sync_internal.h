@@ -208,8 +208,7 @@ typedef int (*sigil_sync_cart_take_fn)(void *ctx, const sigil_zip_member *m);
 /**
  * The members of a zipped unit, each up to `max_member` bytes, handed to
  * `take` in the zip's order. Stops at the first refusal and names that
- * member in r->problem. On success sets r->content_hash to RomM's hash over
- * every member's name and md5. r->shape is the caller's.
+ * member in r->problem. r->shape is the caller's.
  */
 int sigil_sync_cart_read_zip(const uint8_t *unit, size_t len, size_t max_member, sigil_sync_cart_take_fn take,
                              void *ctx, sigil_sync_result *r);
@@ -221,10 +220,9 @@ int sigil_sync_collect_n64(sigil_sync_ctx *x, sigil_sync_result *r);
 /**
  * Restore on N64: a neutral unit, a zip of an emulator's files, a libretro
  * .srm or a lone EEPROM file, written as the request's emulator keeps it.
- * `received_len` is the unit's length as it came, for RomM's hash.
  */
-int sigil_sync_restore_n64(sigil_sync_ctx *x, const uint8_t *unit, size_t len, size_t received_len,
-                           sigil_sync_result *r, char local_identity[33]);
+int sigil_sync_restore_n64(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
+                           char local_identity[33]);
 
 /* ---- Game Boy and Game Boy Color cartridges (sync_gb.c) ------------------------ */
 
@@ -235,8 +233,8 @@ int sigil_sync_collect_gb(sigil_sync_ctx *x, sigil_sync_result *r);
  * footer, or a zip of an emulator's .srm and .rtc, written as the request's
  * core keeps them.
  */
-int sigil_sync_restore_gb(sigil_sync_ctx *x, const uint8_t *unit, size_t len, size_t received_len,
-                          sigil_sync_result *r, char local_identity[33]);
+int sigil_sync_restore_gb(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
+                          char local_identity[33]);
 /** The identity collect and restore give a GB/GBC unit, for a cart with the SIGIL_FEATURE_* bits `features`. */
 int sigil_sync_identity_gb(uint32_t features, const uint8_t *unit, size_t len, char out[33]);
 
@@ -265,8 +263,8 @@ int sigil_sync_collect_nds(sigil_sync_ctx *x, sigil_sync_result *r);
  * Restore on DS: the raw save, or a .dsv with DeSmuME's footer as clients
  * uploaded it before sigil, written as the request's emulator keeps it.
  */
-int sigil_sync_restore_nds(sigil_sync_ctx *x, const uint8_t *unit, size_t len, size_t received_len,
-                           sigil_sync_result *r, char local_identity[33]);
+int sigil_sync_restore_nds(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
+                           char local_identity[33]);
 /* ---- Mega Drive, 32X, Master System and Game Gear cartridges (sync_genesis.c) -- */
 
 /** Collect on the Sega carts: the save RAM as the emulator's file holds it. */
@@ -277,8 +275,8 @@ int sigil_sync_collect_genesis(sigil_sync_ctx *x, sigil_sync_result *r);
  * without trailing 0xFF, PicoDrive's padded with 0xFF to its size where
  * sigil knows it).
  */
-int sigil_sync_restore_genesis(sigil_sync_ctx *x, const uint8_t *unit, size_t len, size_t received_len,
-                               sigil_sync_result *r, char local_identity[33]);
+int sigil_sync_restore_genesis(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
+                               char local_identity[33]);
 
 /* ---- Game Boy Advance cartridges (sync_gba.c) --------------------------------- */
 
@@ -288,8 +286,8 @@ int sigil_sync_collect_gba(sigil_sync_ctx *x, sigil_sync_result *r);
  * Restore on GBA: sigil's unit, or any emulator's file as clients uploaded
  * it before sigil, written in the form the request's emulator keeps.
  */
-int sigil_sync_restore_gba(sigil_sync_ctx *x, const uint8_t *unit, size_t len, size_t received_len,
-                           sigil_sync_result *r, char local_identity[33]);
+int sigil_sync_restore_gba(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
+                           char local_identity[33]);
 
 /* ---- the original Xbox's hard drive (sync_xbox.c) ------------------------------ */
 

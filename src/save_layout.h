@@ -46,6 +46,8 @@ typedef struct {
     bool        opt2_default;
     int         form;        /* sigil_volume_form of a file the core creates */
     uint32_t    new_size;    /* collapsed bytes of a file the core creates; 0 for the format's default */
+    const char *new_name;    /* a '*' template's file the core creates when none is listed, spelled in full
+                                from request inputs; NULL when only a file already there names it */
 } sigil_layout_member;
 
 /* One file for every game; reported, never bundled. */

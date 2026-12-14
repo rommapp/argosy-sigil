@@ -49,6 +49,7 @@ __all__ = [
     "SigilUnsupportedFormatError",
     "content_stem",
     "extract",
+    "result_from_id",
     "hash_saves",
     "layout_subdirs",
     "layouts",
@@ -194,9 +195,12 @@ _ERROR_CLASSES = {
     lib.SIGIL_ERR_KEYS_INCOMPATIBLE: SigilKeysIncompatibleError,
 }
 
-_SOURCE_NAMES: dict[int, Literal["binary", "filename"]] = {
+Source = Literal["binary", "filename", "id"]
+
+_SOURCE_NAMES: dict[int, Source] = {
     lib.SIGIL_SOURCE_BINARY: "binary",
     lib.SIGIL_SOURCE_FILENAME: "filename",
+    lib.SIGIL_SOURCE_ID: "id",
 }
 
 _USAGE_NAMES = {
@@ -299,7 +303,7 @@ class SigilResult:
     raw_serial: str
     save_id: str
     platform: str
-    source: Literal["binary", "filename"]
+    source: Source
     usage: str
     experimental: bool
     switch_content_type: Literal["unknown", "application", "patch", "addon"]
@@ -308,6 +312,7 @@ class SigilResult:
     n64_header: str = ""
     n64_md5: str = ""
     n64_md5_n64: str = ""
+    n64_goodname: str = ""  # mupen64plus's goodname for the ROM; extract leaves it "" (see persisted)
 
     @property
     def has_rtc(self) -> bool:
@@ -316,11 +321,15 @@ class SigilResult:
 
     @classmethod
     def persisted(cls, platform: str, title_id: str, save_id: str, features: int, raw_serial: str = "",
-                  n64_header: str = "", n64_md5: str = "", n64_md5_n64: str = "") -> SigilResult:
+                  n64_header: str = "", n64_md5: str = "", n64_md5_n64: str = "",
+                  n64_goodname: str = "") -> SigilResult:
         """A result rebuilt from stored columns, or built for a platform that has no title id.
 
         ``raw_serial`` names pcsx_rearmed's per-disc cards, which follow the boot file as written.
-        The ``n64_*`` fields name the standalone N64 emulators' saves.
+        The ``n64_*`` fields name the standalone N64 emulators' saves. ``n64_goodname`` is the ROM's
+        goodname as mupen64plus-core holds it: the GoodName from mupen64plus.ini, or for a ROM the
+        database lacks the header name followed by " (unknown rom)". With it, restore names a
+        mupen64plus save no file is there for yet.
         """
         return cls(
             title_id=title_id,
@@ -336,6 +345,7 @@ class SigilResult:
             n64_header=n64_header,
             n64_md5=n64_md5,
             n64_md5_n64=n64_md5_n64,
+            n64_goodname=n64_goodname,
         )
 
 
@@ -589,7 +599,25 @@ def extract(
     )
     if rc != lib.SIGIL_OK:
         _raise_error(rc)
+    return _result_of(result)
 
+
+def result_from_id(platform: str, game_id: str) -> SigilResult:
+    """The result for a game whose id is already known, such as a library's stored serial.
+
+    `game_id` is the whole id in the form a file name carries it ("SLUS-20152", "ULUS10064", a
+    16-hex title id). `source` is "id". Raises SigilNotFoundError for an id the platform's
+    pattern doesn't read in full, and SigilUnknownPlatformError for "auto".
+    """
+    result = ffi.new("sigil_result *")
+    result.struct_version = lib.SIGIL_RESULT_V4
+    rc = lib.sigil_result_from_id(platform_from_slug(platform), game_id.encode("utf-8"), result)
+    if rc != lib.SIGIL_OK:
+        _raise_error(rc)
+    return _result_of(result)
+
+
+def _result_of(result) -> SigilResult:
     return SigilResult(
         title_id=ffi.string(result.title_id).decode("utf-8", "replace"),
         raw_serial=ffi.string(result.raw_serial).decode("utf-8", "replace"),
@@ -779,6 +807,8 @@ def _fill_save_request(req, keepalive: list[object], game: SigilResult, core: st
     req.content_path = c_str(_path_bytes(content_path))
     req.result = result
     req.features = game.features
+    if game.n64_goodname:
+        req.n64_goodname = c_str(game.n64_goodname)
 
     option_array = ffi.new("sigil_save_option[]", max(len(option_items), 1))
     for i, (key, value) in enumerate(option_items):

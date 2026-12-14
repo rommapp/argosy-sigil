@@ -155,9 +155,11 @@ typedef enum {
 #define SIGIL_FEATURE_GB_SCRATCH_GOLD_SILVER (1u << 7)
 #define SIGIL_FEATURE_GB_SCRATCH_CRYSTAL     (1u << 8)
 
+/* ID: the caller supplied the id to sigil_result_from_id; sigil read no file. */
 typedef enum {
     SIGIL_SOURCE_BINARY = 0,
-    SIGIL_SOURCE_FILENAME = 1
+    SIGIL_SOURCE_FILENAME = 1,
+    SIGIL_SOURCE_ID = 2
 } sigil_source;
 
 /* EXACT vs PREFIX is load-bearing — PREFIX platforms have multiple save
@@ -266,6 +268,18 @@ SIGIL_API int sigil_extract_from_io(const sigil_io *io,
                                     sigil_platform hint,
                                     const sigil_options *opts,
                                     sigil_result *out);
+
+/* The result for a game whose id the caller already holds (a library's
+ * stored serial), for when its file can't be read. `id` is the whole id in
+ * the form the filename fallback reads inside brackets: SLUS-20152 (PSX,
+ * PS2), ULUS10064 (PSP, PS3, Vita), a 16-hex title id (Switch, 3DS, Wii U),
+ * an 8-hex low half (3DS, Wii U) or a 4-character game id (Wii, GameCube);
+ * letters in any case. The result is what the filename fallback gives for
+ * that id, with `source` SIGIL_SOURCE_ID, and save_id stays empty where the
+ * id alone names no save location (a 3DS low half). `platform` must be
+ * named: SIGIL_ERR_UNKNOWN_PLATFORM for AUTO, SIGIL_ERR_NOT_FOUND for a
+ * platform with no id pattern or an id that isn't wholly one. */
+SIGIL_API int sigil_result_from_id(sigil_platform platform, const char *id, sigil_result *out);
 
 /* Returns SIGIL_PLATFORM_AUTO for unknown / NULL slugs. */
 SIGIL_API sigil_platform sigil_platform_from_slug(const char *slug);
@@ -385,6 +399,12 @@ typedef struct {
                                                    listed profile ignoring case. One that names none and that the
                                                    emulator could never list (Xenia: anything but 16 uppercase
                                                    hex digits, or the all-zero XUID) is SIGIL_ERR_INVALID_ARG */
+    const char               *n64_goodname;     /* mupen64plus_standalone: the ROM's goodname as mupen64plus-core
+                                                   holds it (src/main/rom.c), the GoodName from mupen64plus.ini,
+                                                   or for a ROM the database lacks the header name followed by
+                                                   " (unknown rom)". With it a save no file is there for yet is
+                                                   named as mupen64plus names it; NULL or "" leaves those saves
+                                                   to the game's files already there */
 } sigil_save_request;
 
 typedef struct {
@@ -467,8 +487,9 @@ typedef struct {
     char   region_option[64];        /* the option that picks a shared file by the disc's region, or "" */
     int    profiles;                 /* 1 when an account save needs a user profile */
     int    needs_existing;           /* 1 when restore can name a new file only after one of the game's
-                                        files already there (names from a database sigil lacks), or the
-                                        emulator's save index */
+                                        files already there (names from a database sigil lacks, unless
+                                        the request carries them: n64_goodname), or the emulator's save
+                                        index */
 } sigil_layout_info;
 
 /* The layout rows for `platform` (a slug, aliases accepted), or every row

@@ -1104,6 +1104,69 @@ static void expect_n64(const char *what, const char *layout, uint32_t version, c
     sigil_save_unit_free(u);
 }
 
+/* The files mupen64plus would create for 1080 Snowboarding when none is
+ * listed, given `goodname` as mupen64plus-core holds it. */
+static void expect_m64p_new(const char *what, const char *goodname, const char *const *listing, size_t listing_count,
+                            const char *want_base) {
+    sigil_result result;
+    memset(&result, 0, sizeof(result));
+    result.struct_version = SIGIL_RESULT_V4;
+    result.platform = SIGIL_PLATFORM_N64;
+    snprintf(result.n64_header, sizeof(result.n64_header), "1080 SNOWBOARDING");
+    snprintf(result.n64_md5, sizeof(result.n64_md5), "%s", N64_MD5);
+    sigil_save_request req;
+    memset(&req, 0, sizeof(req));
+    req.struct_version = SIGIL_SAVE_REQUEST_V1;
+    req.layout = "mupen64plus_standalone";
+    req.platform = "n64";
+    req.content_path = "1080 Snowboarding (Japan, USA) (En,Ja).z64";
+    req.result = &result;
+    static const char *const NOTHING_LISTED[1] = { NULL };
+    req.listing = listing ? listing : NOTHING_LISTED;
+    req.listing_count = listing_count;
+    req.n64_goodname = goodname;
+    sigil_save_unit *u = NULL;
+    if (sigil_save_resolve(&req, &u) != SIGIL_OK || !u) {
+        fail(what, "resolve failed");
+        return;
+    }
+    static const char *const EXTS[] = { ".eep", ".sra", ".fla", ".mpk" };
+    size_t want_count = want_base ? 4 - listing_count : 0;
+    bool same = u->expected_count == want_count;
+    char want[SIGIL_SAVE_PATH_MAX];
+    for (size_t i = 0, e = 0; same && want_base && i < 4; i++) {
+        snprintf(want, sizeof(want), "%s%s", want_base, EXTS[i]);
+        bool listed = false;
+        for (size_t l = 0; l < listing_count; l++) listed = listed || sigil_ends_with_nocase(listing[l], EXTS[i]);
+        if (listed) continue;
+        same = strcmp(u->expected[e].path, want) == 0 && strcmp(u->expected[e].entry, want) == 0;
+        e++;
+    }
+    if (!same) {
+        for (size_t i = 0; i < u->expected_count; i++) fprintf(stderr, "  expected %s\n", u->expected[i].path);
+        fail(what, "expected files differ from the names mupen64plus would create");
+    }
+    sigil_save_unit_free(u);
+}
+
+static void test_m64p_new_files(void) {
+    expect_m64p_new("mupen64plus names a new save from the goodname", "1080 Snowboarding (JU) [!]", NULL, 0,
+                    "1080 Snowboarding (JU) [!]-FA27089C");
+    expect_m64p_new("mupen64plus cuts the goodname at 32", "Legend of Zelda, The - Ocarina of Time (U) (V1.2) [!]",
+                    NULL, 0, "Legend of Zelda, The - Ocarina o-FA27089C");
+    expect_m64p_new("mupen64plus makes the characters a file name can't hold _", "Pokemon Stadium 2: \"Gold/Silver\"?",
+                    NULL, 0, "Pokemon Stadium 2_ _Gold_Silver_-FA27089C");
+    expect_m64p_new("mupen64plus names a rom its database lacks from the header", "1080 SNOWBOARDING (unknown rom)",
+                    NULL, 0, "1080 SNOWBOARDING-FA27089C");
+    const char *eep[] = { "Old Name-FA27089C.eep" };
+    expect_m64p_new("a save already there keeps its own name", "1080 Snowboarding (JU) [!]", eep, 1,
+                    "1080 Snowboarding (JU) [!]-FA27089C");
+    expect_m64p_new("no goodname names no new save", NULL, NULL, 0, NULL);
+    expect_m64p_new("an empty goodname names no new save", "", NULL, 0, NULL);
+    expect_m64p_new("a rom with no header name is left unnamed", " (unknown rom)", NULL, 0, NULL);
+    expect_m64p_new("the mark inside the goodname is left unnamed", "Game (unknown rom) (U)", NULL, 0, NULL);
+}
+
 static void test_n64_standalone(void) {
     const char *mupen[] = {
         "1080 Snowboarding (JU) [!]-FA27089C.eep", "1080 SNOWBOARDING-FA27089C.mpk", "Other Game-12345678.eep",
@@ -1262,6 +1325,7 @@ int main(void) {
     test_fds_patch();
     test_bsnes_files();
     test_n64_standalone();
+    test_m64p_new_files();
 
     if (g_fails) {
         fprintf(stderr, "%d failure(s)\n", g_fails);

@@ -243,12 +243,14 @@ func PlatformFromSlug(slug string) Platform {
 	return Platform(C.sigil_platform_from_slug(cs))
 }
 
-// Source distinguishes binary-extracted IDs from filename-pattern matches.
+// Source says where a result's id came from: the file's contents, its name,
+// or the caller (ResultFromID).
 type Source int
 
 const (
 	SourceBinary   Source = C.SIGIL_SOURCE_BINARY
 	SourceFilename Source = C.SIGIL_SOURCE_FILENAME
+	SourceID       Source = C.SIGIL_SOURCE_ID
 )
 
 func (s Source) String() string {
@@ -257,6 +259,8 @@ func (s Source) String() string {
 		return "binary"
 	case SourceFilename:
 		return "filename"
+	case SourceID:
+		return "id"
 	default:
 		return fmt.Sprintf("Source(%d)", int(s))
 	}
@@ -333,6 +337,11 @@ type Result struct {
 	N64Header string
 	N64MD5    string
 	N64MD5N64 string
+	// N64GoodName is the ROM's goodname as mupen64plus-core holds it: the
+	// GoodName from mupen64plus.ini, or for a ROM the database lacks the
+	// header name followed by " (unknown rom)". Extract leaves it empty; set
+	// it to let restore name a mupen64plus save no file is there for yet.
+	N64GoodName string
 }
 
 // HasRTC reports whether the cart carries a real-time clock.
@@ -519,7 +528,27 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 	if err := errFromCode(rc); err != nil {
 		return nil, err
 	}
+	return resultOf(&cresult), nil
+}
 
+// ResultFromID gives the result for a game whose id is already known, such
+// as a library's stored serial. gameID is the whole id in the form a file
+// name carries it (SLUS-20152, ULUS10064, a 16-hex title id). The result's
+// Source is SourceID. ErrNotFound for an id the platform's pattern doesn't
+// read in full, ErrUnknownPlatform for PlatformAuto.
+func ResultFromID(platform Platform, gameID string) (*Result, error) {
+	cid := C.CString(gameID)
+	defer C.free(unsafe.Pointer(cid))
+
+	var cresult C.sigil_result
+	cresult.struct_version = C.SIGIL_RESULT_V4
+	if err := errFromCode(C.sigil_result_from_id(C.sigil_platform(platform), cid, &cresult)); err != nil {
+		return nil, err
+	}
+	return resultOf(&cresult), nil
+}
+
+func resultOf(cresult *C.sigil_result) *Result {
 	return &Result{
 		TitleID:           C.GoString(&cresult.title_id[0]),
 		RawSerial:         C.GoString(&cresult.raw_serial[0]),
@@ -535,7 +564,7 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 		N64Header:         C.GoString(&cresult.n64_header[0]),
 		N64MD5:            C.GoString(&cresult.n64_md5[0]),
 		N64MD5N64:         C.GoString(&cresult.n64_md5_n64[0]),
-	}, nil
+	}
 }
 
 // SaveShape is the archive shape a save unit travels in; see docs/save-units.md.
@@ -1028,6 +1057,9 @@ func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core,
 	creq.content_path = a.str(contentPath)
 	creq.result = cresult
 	creq.features = C.uint32_t(game.Features)
+	if game.N64GoodName != "" {
+		creq.n64_goodname = a.str(game.N64GoodName)
+	}
 
 	keys := make([]string, 0, len(options))
 	for k := range options {

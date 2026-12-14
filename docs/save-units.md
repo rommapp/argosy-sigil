@@ -26,6 +26,7 @@ units.
 | `listing` | relative paths under the root, `/` separated |
 | `root_path` | the root's own path, or `NULL`. Layouts with profiles read where the root sits from it (see [Profiles](#profiles)) |
 | `profile` | layouts with profiles: the profile whose saves to take, or `NULL` |
+| `n64_goodname` | `mupen64plus_standalone`: the ROM's goodname as mupen64plus-core holds it, or `NULL`; see `{m64p_save_name}` below |
 
 ## Unit
 
@@ -57,15 +58,20 @@ from inside a zip saves under the entry name, not the archive name. An
 
 ## Hash
 
-The server hashes with MD5 (RomM `assets_handler.compute_content_hash`).
-A raw file hashes as its bytes. A zip hashes as the MD5 of the lines
-`<entry name>:<entry md5>`, one per file entry sorted by byte order,
-joined with `\n` and no trailing newline, directories excluded
-(`_compute_zip_hash`). Whether a
-file is a zip is decided the way Python's `zipfile.is_zipfile` decides
-it: an end-of-central-directory record inside the comment window at the
-tail. Entry names are part of the hash, which is why the archive shape
-is fixed per layout. A `.pure.zip` is one raw member and hashes as a
+The server hashes with MD5 (RomM `assets_handler.compute_content_hash`
+at `d9ebfed`). A raw file hashes as its bytes. A zip hashes as the MD5 of
+the lines `<entry name>:<entry md5>`, one per file entry sorted by byte
+order, joined with `\n` and no trailing newline, directories excluded
+(`zip_archive_hash`). A file counts as a zip when Python's `zipfile`
+reads it as one and its first entry starts at its first byte
+(`open_zip_archive`); a raw save whose tail happens to hold an
+end-of-central-directory record, or a zip behind other bytes, hashes as
+its bytes. A card or volume restore and `sigil_save_hash` apply this rule
+to the bytes they are given, Argosy's hardcore marker included;
+`bindings/python/test_content_hash.py` checks every collect and restore
+path against RomM's own function. Entry
+names are part of the hash, which is why the archive shape is fixed per
+layout. A `.pure.zip` is one raw member and hashes as a
 zip because the server does the same.
 
 `identity_hash` is `content_hash` computed as if the rtc members were
@@ -96,12 +102,13 @@ into. Template variables: `{stem}`, `{romset}` (same as the stem),
 `{title_id}`, `{save_id}`, `{cart_size}`, `{nvram_version}`,
 `{left_index}`, `{right_index}`, `{pcsx2_slot1}`, `{pcsx2_slot2}`, `{xemu_hdd}`, `{x1box_hdd}`, `{dc_vmu_id}`, `{disc_id}`,
 `{pcsx_serial}`, `{gc_region}`, `{n64_header}`, `{n64_md5_8}`,
-`{n64_md5}`, `{n64_md5_n64}`. A template ending in `/` names a folder
+`{n64_md5}`, `{n64_md5_n64}`, `{m64p_save_name}`. A template ending in `/` names a folder
 whose whole subtree is the member. A `*` in a template stands for any run
 of characters within one path segment, never a `/`, for a name sigil can
-only partly spell: every listed file that fits is a member, and a member
-that isn't listed is not expected, since sigil can't name the file to
-create. A template with an option key applies
+only partly spell: every listed file that fits is a member. When none is
+listed, the member is expected under the full name the row gives for a
+new file, if the request's inputs spell it, and not expected otherwise,
+since sigil can't name the file to create. A template with an option key applies
 only while that core option holds the given value (a value of `yes` or
 `no` is a flycast bool: `yes`, `true`, `on` and `1` in any case hold `yes`,
 anything else holds `no`); the row's default
@@ -146,6 +153,19 @@ The `{n64_*}` variables come from the result's N64 fields:
 `n64_md5`, uppercase, as M64Plus FZ names a game's folder, and
 `{n64_md5_n64}` is `n64_md5_n64` as Project64 names one. A result older
 than `SIGIL_RESULT_V4` has none of them.
+`{m64p_save_name}` is the name mupen64plus-core gives a save under its
+default `SaveFilenameFormat` (`src/main/main.c` `get_save_filename` at
+`eb40331`), from the request's `n64_goodname` and `{n64_md5_8}`: the
+goodname's first 32 characters, a dash and the eight digits. For a
+goodname ending in ` (unknown rom)`, which `src/main/rom.c` builds for a
+ROM `mupen64plus.ini` lacks, the header name in front of that mark takes
+the goodname's place. Each of `:<>"/\|?*` becomes `_`. It has no value
+without a goodname, or when the header name in front of the mark is
+empty: mupen64plus then writes `unknown-<md5>` for a ROM with no header
+name, and a header of spaces, which sigil can't tell apart from none,
+gives `-<md5>`. `mupen64plus_standalone` names a new `.eep`, `.sra`,
+`.fla` or `.mpk` from it, so restore can write a game's first save
+there.
 
 Every row but `vita_pops` was read from the core's source or its libretro
 docs page; the names are the core's literals. The PSP and Vita firmware

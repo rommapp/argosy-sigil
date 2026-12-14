@@ -7,12 +7,19 @@ sigil reads the disc's serial, finds the memory cards for the layouts below, and
 
 | Slug | Inputs | `title_id` example | `usage` |
 |---|---|---|---|
-| `ps2` | `.iso`, `.chd`, `.bin`, `.cue`, `.cso` / `.ciso`, `.zso` | `SLUS-20675` | folder-prefix |
+| `ps2` | `.iso`, `.chd`, `.bin`, `.cue`, `.cso` / `.ciso`, `.zso`, `.gz` | `SLUS-20675` | folder-prefix |
 
 `.cso` and `.zso` share PCSX2's v1 header and block index. CSO blocks are raw
 deflate and ZSO blocks are LZ4, and a block with the index's high bit set is
 stored as is. `.cso` sniffs as PSP, so a PS2 `.cso` needs `--platform=ps2`;
 `.zso` sniffs as PS2, since PPSSPP does not load it.
+
+PCSX2 opens a `.gz` image as one gzip or zlib stream, picked by the extension
+(`pcsx2/CDVD/InputIsoFile.cpp` `GetFileReader` and `pcsx2/CDVD/zlib_indexed.h`
+`build_index`, at `edef2c6`). Sigil inflates it in place without writing the
+image anywhere. The inner image is named by the file's name without `.gz`, so
+`Game.iso.gz` needs `--platform=ps2` as `Game.iso` does. See
+[containers.md](../containers.md#gzip-gz-streaming-with-an-emulated-seek).
 
 BIN inputs may contain cooked 2048-byte sectors or raw 2352-byte MODE1/MODE2
 sectors. A `.cue` is read through the first `MODE` track it lists, resolved

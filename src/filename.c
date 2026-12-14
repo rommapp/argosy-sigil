@@ -258,16 +258,7 @@ static int try_gameid_bracket(const char *stem, size_t len,
     return SIGIL_ERR_NOT_FOUND;
 }
 
-int sigil_filename_fallback(const char *filename_hint,
-                            sigil_platform platform,
-                            sigil_result *out) {
-    if (!filename_hint || !out) return SIGIL_ERR_INVALID_ARG;
-
-    char stem[256];
-    stem_of(filename_hint, stem);
-    size_t len = strlen(stem);
-    if (len == 0) return SIGIL_ERR_NOT_FOUND;
-
+static int parse_stem(const char *stem, size_t len, sigil_platform platform, sigil_result *out) {
     sigil_result_init(out);
     out->platform = platform;
     out->source = SIGIL_SOURCE_FILENAME;
@@ -354,4 +345,49 @@ int sigil_filename_fallback(const char *filename_hint,
     }
 
     return rc;
+}
+
+int sigil_filename_fallback(const char *filename_hint,
+                            sigil_platform platform,
+                            sigil_result *out) {
+    if (!filename_hint || !out) return SIGIL_ERR_INVALID_ARG;
+
+    char stem[256];
+    stem_of(filename_hint, stem);
+    size_t len = strlen(stem);
+    if (len == 0) return SIGIL_ERR_NOT_FOUND;
+    return parse_stem(stem, len, platform, out);
+}
+
+/* The id goes through the same patterns as a bracketed id in a file name, and
+ * counts only when the pattern read all of it: raw_serial is the id as the
+ * pattern found it, so a longer id that merely contains one is refused. */
+int sigil_result_from_id(sigil_platform platform, const char *id, sigil_result *out) {
+    if (!id || !out) return SIGIL_ERR_INVALID_ARG;
+    if (platform == SIGIL_PLATFORM_AUTO) return SIGIL_ERR_UNKNOWN_PLATFORM;
+
+    size_t len = strlen(id);
+    if (len == 0 || len >= sizeof(out->raw_serial)) return SIGIL_ERR_NOT_FOUND;
+
+    char upper[sizeof(out->raw_serial)];
+    for (size_t i = 0; i < len; i++) {
+        if (!sigil_is_upper(sigil_to_upper(id[i])) && !sigil_is_dig(id[i]) && id[i] != '-') {
+            return SIGIL_ERR_NOT_FOUND;
+        }
+        upper[i] = sigil_to_upper(id[i]);
+    }
+    upper[len] = '\0';
+
+    char stem[sizeof(upper) + 2];
+    snprintf(stem, sizeof(stem), "[%s]", upper);
+
+    sigil_result r;
+    int rc = parse_stem(stem, len + 2, platform, &r);
+    if (rc != SIGIL_OK) return rc;
+    if (strcmp(r.raw_serial, upper) != 0) return SIGIL_ERR_NOT_FOUND;
+
+    r.source = SIGIL_SOURCE_ID;
+    sigil_default_save_id(&r);
+    *out = r;
+    return SIGIL_OK;
 }

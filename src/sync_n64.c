@@ -181,15 +181,13 @@ static int take_member(void *ctx, const sigil_zip_member *m) {
 }
 
 /* The save a unit carries: the neutral zip, a zip of an emulator's files,
- * a libretro .srm, or a lone EEPROM file. Sets RomM's content hash: over
- * the members for a zip, over the `received_len` bytes as they came otherwise. */
-static int read_unit(const uint8_t *unit, size_t len, size_t received_len, n64_save *s, sigil_sync_result *r) {
+ * a libretro .srm, or a lone EEPROM file. */
+static int read_unit(const uint8_t *unit, size_t len, n64_save *s, sigil_sync_result *r) {
     memset(s, 0, sizeof(*s));
     s->eeprom_len = N64_EEPROM_4K;
     if (len >= 4 && sigil_read_le32(unit) == 0x04034b50u) {
         return sigil_sync_cart_read_zip(unit, len, N64_MAX_FILE, take_member, s, r);
     }
-    sigil_md5_of(unit, received_len, r->content_hash);
     if (len >= N64_BLOB_SIZE) n64_take_blob(s, unit, len);
     else if (len == N64_EEPROM_4K || len == N64_EEPROM_MAX) n64_take(s, N64_EEPROM, unit, len);
     else return SIGIL_ERR_UNSUPPORTED_FORMAT;
@@ -330,12 +328,12 @@ static int apply(const sigil_sync_request *req, const n64_writes *w) {
     return rc;
 }
 
-int sigil_sync_restore_n64(sigil_sync_ctx *x, const uint8_t *unit, size_t len, size_t received_len,
-                           sigil_sync_result *r, char local_identity[33]) {
+int sigil_sync_restore_n64(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
+                           char local_identity[33]) {
     n64_save *in = (n64_save *)calloc(1, sizeof(*in)), *local = (n64_save *)calloc(1, sizeof(*local));
     n64_files f;
     n64_writes w = { 0 };
-    int rc = in && local ? read_unit(unit, len, received_len, in, r) : SIGIL_ERR_OOM;
+    int rc = in && local ? read_unit(unit, len, in, r) : SIGIL_ERR_OOM;
     sigil_zip_member members[N64_REGION_COUNT];
     if (rc == SIGIL_OK && !neutral_members(in, members, r->identity_hash, NULL)) rc = SIGIL_ERR_NOT_FOUND;
     if (rc == SIGIL_OK) {

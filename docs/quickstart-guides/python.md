@@ -66,7 +66,20 @@ sigil.SigilResult.persisted(
     n64_header: str = "",  # optional. The stored N64 fields; the standalone N64 emulators'
     n64_md5: str = "",     #   saves are named from them.
     n64_md5_n64: str = "",
+    n64_goodname: str = "",  # optional. mupen64plus's goodname for the ROM; restore then names its
+                             #   first save. See save-units.md, {m64p_save_name}.
 ) -> SigilResult
+```
+
+When the file can't be read but the game's serial is known (RomM's
+`title_id`), build the result from the serial; `source` is `"id"`. See
+[identification.md](../identification.md#known-ids) for the forms it reads:
+
+```python
+sigil.result_from_id(
+    platform: str,   # required. Slug from identification.md; not "auto".
+    game_id: str,    # required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id.
+) -> SigilResult     # raises SigilNotFoundError when the platform's pattern doesn't read all of it
 ```
 
 ## 2. Locate the saves

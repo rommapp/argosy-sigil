@@ -131,13 +131,12 @@ int sigil_sync_collect_nds(sigil_sync_ctx *x, sigil_sync_result *r) {
     return rc;
 }
 
-int sigil_sync_restore_nds(sigil_sync_ctx *x, const uint8_t *unit, size_t len, size_t received_len,
-                           sigil_sync_result *r, char local_identity[33]) {
+int sigil_sync_restore_nds(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
+                           char local_identity[33]) {
     size_t save_len = raw_len(unit, len);
     if (!save_len) return SIGIL_ERR_NOT_FOUND;
     if (save_len > NDS_MAX_SAVE) return SIGIL_ERR_UNSUPPORTED_FORMAT;
     sigil_md5_of(unit, save_len, r->identity_hash);
-    sigil_md5_of(unit, received_len, r->content_hash);
     r->shape = SIGIL_SAVE_SHAPE_SINGLE;
     sigil_sync_cart_artifact(x->req, ".srm", r);
 

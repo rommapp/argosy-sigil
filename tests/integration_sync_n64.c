@@ -282,6 +282,27 @@ static void check_restore_forms(void) {
     }
     sigil_sync_result_free(w);
 
+    /* With the goodname, restore spells mupen64plus's name and the save collects back. */
+    mem_root named = {0};
+    game g;
+    make_game(&g, &named, "mupen64plus_standalone", "GAME", "NXXE");
+    g.req.save.n64_goodname = "Cruis'n USA (U) [!]";
+    g.req.overwrite_local = 1;
+    w = NULL;
+    rc = sigil_restore(&g.req, unit->data, unit->len, &w);
+    eep = root_find(&named, "Cruis'n USA (U) [!]-ABCDEF01.eep");
+    mpk = root_find(&named, "Cruis'n USA (U) [!]-ABCDEF01.mpk");
+    sigil_sync_result_free(w);
+    refresh(&g, &named);
+    w = NULL;
+    int crc = sigil_collect(&g.req, &w);
+    if (rc != SIGIL_OK || !eep || memcmp(eep->data, blob, N64_EEPROM_MAX) != 0 || !mpk || crc != SIGIL_OK || !w ||
+        strcmp(w->identity_hash, unit->identity_hash) != 0) {
+        fail("restore mupen64plus by goodname", "the .eep and .mpk under mupen64plus's name, collecting back the unit");
+    }
+    sigil_sync_result_free(w);
+    root_free(&named);
+
     root_free(&none);
     root_free(&pj64);
     root_free(&mupen);

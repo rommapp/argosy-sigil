@@ -145,6 +145,42 @@ static void check_n64_case(void) {
     }
 }
 
+/* mupen64plus with none of the game's files there: restore names the save
+ * from the goodname the request carries, and without one has nowhere to
+ * write it. */
+static void check_m64p_first_save(void) {
+    static const char *const NAMES[1] = { "GAME.EEP" };
+    uint8_t eep[0x200];
+    memset(eep, 0x33, sizeof(eep));
+    uint8_t *data[1] = { eep };
+    size_t lens[1] = { sizeof(eep) };
+    size_t zip_len = 0;
+    uint8_t *zip = legacy_zip(NAMES, data, lens, 1, &zip_len);
+    static const struct { const char *goodname; int rc; const char *file; } CASES[] = {
+        { "Game (U) [!]", SIGIL_OK, "Game (U) [!]-ABCDEF01.eep" },
+        { "GAME (unknown rom)", SIGIL_OK, "GAME-ABCDEF01.eep" },
+        { NULL, SIGIL_ERR_NO_TARGET, NULL },
+    };
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        mem_root root = {0};
+        game g;
+        make_game(&g, &root, "n64", "mupen64plus_standalone", "Game (USA).z64", 0);
+        snprintf(g.result.n64_md5, sizeof(g.result.n64_md5), "%s", "ABCDEF0123456789ABCDEF0123456789");
+        g.req.save.n64_goodname = CASES[i].goodname;
+        sigil_sync_result *w = NULL;
+        int rc = sigil_restore(&g.req, zip, zip_len, &w);
+        mem_file *f = CASES[i].file ? root_find(&root, CASES[i].file) : NULL;
+        bool written = f && f->len >= sizeof(eep) && memcmp(f->data, eep, sizeof(eep)) == 0;
+        if (rc != CASES[i].rc || (CASES[i].file ? !written || root.count != 1 : root.writes != 0)) {
+            fail(CASES[i].goodname ? CASES[i].goodname : "no goodname",
+                 CASES[i].file ? "the eeprom goes in the file mupen64plus names" : "SIGIL_ERR_NO_TARGET, nothing written");
+        }
+        sigil_sync_result_free(w);
+        root_free(&root);
+    }
+    free(zip);
+}
+
 /* The file is the row's primary member, never a sidecar: on the fbneo row,
  * which has no platform and so serves these carts too, collect takes no save
  * from fbneo/{romset}.nv alone, and restore writes fbneo/{romset}.fs. */
@@ -203,10 +239,10 @@ static int take(void *ctx, const sigil_zip_member *m) {
 
 /* GB, N64 and GBA read a zipped unit through sigil_sync_cart_read_zip: each
  * member reaches the converter in the zip's order; a refusal stops the read
- * and names its member in problem; on success the content hash is RomM's
- * over every member (RomM's rule, computed with Python's hashlib: the MD5 of
- * "clock.rtc:d41d8cd98f00b204e9800998ecf8427e\nsave.sram:900150983cd24fb0d6963f7d28e17f72");
- * the shape stays the caller's. */
+ * and names its member in problem; the shape stays the caller's. The unit's
+ * content hash is RomM's over every member (RomM's rule, computed with
+ * Python's hashlib: the MD5 of
+ * "clock.rtc:d41d8cd98f00b204e9800998ecf8427e\nsave.sram:900150983cd24fb0d6963f7d28e17f72"). */
 static void check_read_zip(void) {
     static const char *const NAMES[] = { "save.sram", "clock.rtc", "notes.txt" };
     uint8_t *data[3] = { (uint8_t *)"abc", (uint8_t *)"", (uint8_t *)"x" };
@@ -222,8 +258,11 @@ static void check_read_zip(void) {
         t.lens[0] != 3 || t.lens[1] != 0) {
         fail("zipped unit", "every member reaches the converter in order");
     }
-    if (strcmp(r.content_hash, "6d731c07bd8148601064e4434951f803") != 0 || r.problem[0] || r.shape != 77) {
-        fail("zipped unit", "RomM's content hash over every member, no problem, the caller's shape");
+    if (r.problem[0] || r.shape != 77) fail("zipped unit", "no problem, the caller's shape");
+    char hash[33] = "";
+    if (!zip || sigil_content_hash_mem(zip, zip_len, hash) != SIGIL_OK ||
+        strcmp(hash, "6d731c07bd8148601064e4434951f803") != 0) {
+        fail("zipped unit", "RomM's content hash over every member");
     }
     free(zip);
 
@@ -249,6 +288,7 @@ int main(void) {
     check_names();
     check_empty();
     check_n64_case();
+    check_m64p_first_save();
     check_primary_member();
     check_suffixes();
     check_read_zip();

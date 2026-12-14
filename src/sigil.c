@@ -125,6 +125,27 @@ static bool path_is_archive(const char *filename) {
     return strcmp(ext, "zip") == 0 || strcmp(ext, "7z") == 0;
 }
 
+/* PCSX2 picks its gzip reader by the `.gz` extension alone
+ * (pcsx2/CDVD/InputIsoFile.cpp GetFileReader, at edef2c6). */
+static bool path_is_gzip(const char *filename) {
+    char ext[16];
+    sigil_lower_ext(filename, ext);
+    return strcmp(ext, "gz") == 0;
+}
+
+/* Opens the image inside a zip or a gzip file and names it in `inner`. A gzip
+ * file holds one unnamed image, so its name is the file's without `.gz`. */
+static sigil_io *open_container(const char *path, char *inner, size_t cap) {
+    const char *name = path_basename(path);
+    if (path_is_archive(name)) return sigil_io_open_zip(path, inner, cap);
+    if (!path_is_gzip(name)) return NULL;
+    size_t n = strlen(name) - strlen(".gz");
+    if (n >= cap) return NULL;
+    memcpy(inner, name, n);
+    inner[n] = '\0';
+    return sigil_io_open_gz(path);
+}
+
 static sigil_platform sniff_from_extension(const char *filename) {
     char ext[16];
     sigil_lower_ext(filename, ext);
@@ -371,7 +392,7 @@ static int dispatch(const sigil_io *io, const char *filename_hint,
  * and a flat title id is not one, so backfilling would turn "no save
  * location was resolved" into a wrong directory name. There save_id stays
  * empty, which the header documents as unknown. */
-static void default_save_id(sigil_result *out) {
+void sigil_default_save_id(sigil_result *out) {
     if (out->save_id[0] != '\0' || out->usage == SIGIL_USAGE_FOLDER_SPLIT) return;
     size_t len = strlen(out->title_id);
     if (len < sizeof(out->save_id)) {
@@ -390,7 +411,7 @@ static int from_filename(const char *name, sigil_platform p,
     if (!allowed || !name || sigil_filename_fallback(name, p, &fb) != SIGIL_OK) {
         return failed;
     }
-    default_save_id(&fb);
+    sigil_default_save_id(&fb);
     *out = fb;
     return SIGIL_OK;
 }
@@ -410,7 +431,7 @@ int sigil_extract_from_io(const sigil_io *io,
 
     int rc = dispatch(io, filename_hint, hint, named, opts, out);
     if (rc != SIGIL_OK) return from_filename(filename_hint, hint, opts, rc, out);
-    default_save_id(out);
+    sigil_default_save_id(out);
     return rc;
 }
 
@@ -423,19 +444,20 @@ int sigil_extract_from_path(const char *path, sigil_platform hint,
         resolved = sniff_from_extension(path_basename(path));
     }
 
-    /* An archive extension names the container, never the console, so the
-     * platform has to be resolved a second time from the member inside it.
+    /* An archive or gzip extension names the container, never the console, so
+     * the platform has to be resolved a second time from the image inside it.
      * That also makes this branch platform-agnostic: a zipped .nsp or .wbfs
-     * takes the same route as a zipped Xbox image.
+     * takes the same route as a zipped Xbox image, and a gzipped PS2 .iso the
+     * same as a zipped one.
      *
      * PS Vita is excluded because its id is in one member, addressed by path
      * below, rather than in the member the container reader picks.
      * Every other failure falls through rather than returning, leaving the
      * filename scanner its chance at an archive sigil cannot read. */
-    if (resolved != SIGIL_PLATFORM_PSVITA && path_is_archive(path_basename(path))) {
+    if (resolved != SIGIL_PLATFORM_PSVITA) {
         char inner[512];
         inner[0] = '\0';
-        sigil_io *aio = sigil_io_open_zip(path, inner, sizeof(inner));
+        sigil_io *aio = open_container(path, inner, sizeof(inner));
         if (aio) {
             sigil_platform inner_p = (hint != SIGIL_PLATFORM_AUTO)
                                    ? hint : sniff_from_extension(inner);

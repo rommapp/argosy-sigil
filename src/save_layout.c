@@ -578,14 +578,18 @@ static const sigil_layout_profiles XENDROID_PROFILES = XENIA_PROFILES(XENIA_AGGR
 static const char *const XENIA_SUBDIRS[] = { "content" };
 
 /* mupen64plus 2.6+, RMG and simple64 (mupen64plus-core src/main/main.c
- * get_save_filename): {goodname[:32]}-{MD5[:8]} from mupen64plus.ini, or the
- * header name for a ROM the database lacks, so the hash suffix is what sigil
- * can match. One .mpk holds all four controller paks. */
+ * get_save_filename at eb40331): {goodname[:32]}-{MD5[:8]} from
+ * mupen64plus.ini, or the header name for a ROM the database lacks, so the
+ * hash suffix is what sigil can match. A new file is named in full when the
+ * request carries the goodname ({m64p_save_name}). One .mpk holds all four
+ * controller paks. */
+#define M_M64P(ext, r) \
+    { .template_ = "*-{n64_md5_8}" ext, .role = SIGIL_SAVE_ROLE_##r, .new_name = "{m64p_save_name}" ext }
 static const sigil_layout_member MUPEN64PLUS_MEMBERS[] = {
-    M("*-{n64_md5_8}.eep", PRIMARY),
-    M("*-{n64_md5_8}.sra", PRIMARY),
-    M("*-{n64_md5_8}.fla", PRIMARY),
-    M("*-{n64_md5_8}.mpk", SIDECAR),
+    M_M64P(".eep", PRIMARY),
+    M_M64P(".sra", PRIMARY),
+    M_M64P(".fla", PRIMARY),
+    M_M64P(".mpk", SIDECAR),
 };
 
 /* M64Plus FZ (mupen64plus-ae GamePrefs.java getGameDataPath, setGameDirs;

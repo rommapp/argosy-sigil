@@ -74,7 +74,20 @@ sigil.PersistedResult(
 
 Then set `RawSerial` and the `N64*` fields on the returned result:
 pcsx_rearmed's serial cards are named from `RawSerial`, and the
-standalone N64 emulators' saves from the `N64*` fields.
+standalone N64 emulators' saves from the `N64*` fields. `N64GoodName`,
+mupen64plus's goodname for the ROM, lets restore name its first save
+(save-units.md, `{m64p_save_name}`).
+
+When the file can't be read but the game's serial is known (RomM's
+`title_id`), build the result from the serial; `Source` is `SourceID`. See
+[identification.md](../identification.md#known-ids) for the forms it reads:
+
+```go
+sigil.ResultFromID(
+    platform Platform,  // required. Not PlatformAuto.
+    gameID string,      // required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id.
+) (*Result, error)      // ErrNotFound when the platform's pattern doesn't read all of it
+```
 
 ## 2. Locate the saves
 

@@ -33,6 +33,7 @@ static int read_all(const sigil_io *io, uint64_t off, void *buf, size_t len) {
 typedef struct {
     uint64_t central_off;
     uint64_t central_size;
+    uint64_t prefix;        /* bytes before the archive: where the end record sits less where it says it does */
 } dir_loc;
 
 static int find_central_dir(const sigil_io *io, dir_loc *out) {
@@ -53,6 +54,8 @@ static int find_central_dir(const sigil_io *io, dir_loc *out) {
 
     out->central_size = sigil_read_le32(buf + eocd + 12);
     out->central_off  = sigil_read_le32(buf + eocd + 16);
+    uint64_t eocd_at = window_off + (uint64_t)eocd;
+    out->prefix = eocd_at >= out->central_off + out->central_size ? eocd_at - out->central_off - out->central_size : 0;
 
     if (out->central_off == ZE_U32_MAX || out->central_size == ZE_U32_MAX) {
         int64_t loc = eocd - ZE_EOCD64_LOCATOR_SIZE;
@@ -90,12 +93,6 @@ static void apply_zip64_extra(const uint8_t *extra, size_t extra_len,
         }
         p += 4 + size;
     }
-}
-
-bool sigil_io_is_zip(const sigil_io *io) {
-    if (!io || !io->read) return false;
-    dir_loc loc;
-    return find_central_dir(io, &loc) == SIGIL_OK;
 }
 
 static int hash_stored(const sigil_io *io, uint64_t off, uint64_t len, sigil_md5 *m, uint8_t *buf) {
@@ -137,27 +134,49 @@ static int hash_deflated(const sigil_io *io, uint64_t off, uint64_t comp_len,
     return rc;
 }
 
-int sigil_zip_hash_entries(const sigil_io *io,
-                           int (*on_entry)(void *ctx, const char *name, const char *md5_hex),
-                           void *ctx) {
-    if (!io || !io->read || !on_entry) return SIGIL_ERR_INVALID_ARG;
-
-    dir_loc loc;
-    int rc = find_central_dir(io, &loc);
+/* The archive's central directory, read whole into `*dir`. */
+static int load_central_dir(const sigil_io *io, dir_loc *loc, uint8_t **dir) {
+    *dir = NULL;
+    int rc = find_central_dir(io, loc);
     if (rc != SIGIL_OK) return rc;
-    if (loc.central_size > ZE_MAX_CENTRAL_DIR) return SIGIL_ERR_UNSUPPORTED_FORMAT;
-
-    uint8_t *dir = (uint8_t *)malloc((size_t)loc.central_size);
-    uint8_t *in  = (uint8_t *)malloc(ZE_BUF);
-    uint8_t *out = (uint8_t *)malloc(ZE_BUF);
-    if (!dir || !in || !out) { free(dir); free(in); free(out); return SIGIL_ERR_OOM; }
-    if (read_all(io, loc.central_off, dir, (size_t)loc.central_size) != SIGIL_OK) {
-        free(dir); free(in); free(out);
+    if (loc->central_size > ZE_MAX_CENTRAL_DIR) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    *dir = (uint8_t *)malloc(loc->central_size ? (size_t)loc->central_size : 1);
+    if (!*dir) return SIGIL_ERR_OOM;
+    if (read_all(io, loc->central_off, *dir, (size_t)loc->central_size) != SIGIL_OK) {
+        free(*dir);
+        *dir = NULL;
         return SIGIL_ERR_IO;
     }
+    return SIGIL_OK;
+}
 
+/* Python's ZipFile.infolist() starts at the archive's first byte: its lowest
+ * header_offset (the stored offset plus the bytes before the archive) is 0,
+ * or with no entries the central directory is. */
+static bool starts_at_first_byte(const dir_loc *loc, const uint8_t *dir) {
+    uint64_t first = loc->central_off;
+    for (size_t p = 0; p + ZE_CENTRAL_HEADER <= loc->central_size && sigil_read_le32(dir + p) == ZE_CENTRAL_SIG;) {
+        uint16_t name_len = rd16(dir + p + 28), extra_len = rd16(dir + p + 30), cmt_len = rd16(dir + p + 32);
+        uint64_t uncomp = sigil_read_le32(dir + p + 24), comp = sigil_read_le32(dir + p + 20);
+        uint64_t local_off = sigil_read_le32(dir + p + 42);
+        size_t rec = ZE_CENTRAL_HEADER + name_len + extra_len + cmt_len;
+        if (p + rec > loc->central_size) break;
+        apply_zip64_extra(dir + p + ZE_CENTRAL_HEADER + name_len, extra_len, &uncomp, &comp, &local_off);
+        if (local_off < first) first = local_off;
+        p += rec;
+    }
+    return first + loc->prefix == 0;
+}
+
+static int hash_entries(const sigil_io *io, const dir_loc *loc, const uint8_t *dir,
+                        int (*on_entry)(void *ctx, const char *name, const char *md5_hex), void *ctx) {
+    uint8_t *in  = (uint8_t *)malloc(ZE_BUF);
+    uint8_t *out = (uint8_t *)malloc(ZE_BUF);
+    if (!in || !out) { free(in); free(out); return SIGIL_ERR_OOM; }
+
+    int rc = SIGIL_OK;
     size_t p = 0;
-    while (rc == SIGIL_OK && p + ZE_CENTRAL_HEADER <= loc.central_size) {
+    while (rc == SIGIL_OK && p + ZE_CENTRAL_HEADER <= loc->central_size) {
         if (sigil_read_le32(dir + p) != ZE_CENTRAL_SIG) break;
         uint16_t method    = rd16(dir + p + 10);
         uint64_t comp      = sigil_read_le32(dir + p + 20);
@@ -167,7 +186,7 @@ int sigil_zip_hash_entries(const sigil_io *io,
         uint16_t cmt_len   = rd16(dir + p + 32);
         uint64_t local_off = sigil_read_le32(dir + p + 42);
         size_t rec = ZE_CENTRAL_HEADER + name_len + extra_len + cmt_len;
-        if (p + rec > loc.central_size || name_len == 0 || name_len >= ZE_MAX_NAME) break;
+        if (p + rec > loc->central_size || name_len == 0 || name_len >= ZE_MAX_NAME) break;
 
         char name[ZE_MAX_NAME];
         memcpy(name, dir + p + ZE_CENTRAL_HEADER, name_len);
@@ -196,6 +215,85 @@ int sigil_zip_hash_entries(const sigil_io *io,
         rc = on_entry(ctx, name, hex);
     }
 
-    free(dir); free(in); free(out);
+    free(in); free(out);
     return rc;
+}
+
+typedef struct {
+    sigil_named_md5 *items;
+    size_t           count, cap;
+} named_list;
+
+static int add_named(void *ctx, const char *name, const char *md5_hex) {
+    named_list *l = (named_list *)ctx;
+    if (l->count == l->cap) {
+        size_t cap = l->cap ? l->cap * 2 : 16;
+        sigil_named_md5 *n = (sigil_named_md5 *)realloc(l->items, cap * sizeof(*n));
+        if (!n) return SIGIL_ERR_OOM;
+        l->items = n;
+        l->cap = cap;
+    }
+    snprintf(l->items[l->count].name, sizeof(l->items[l->count].name), "%s", name);
+    memcpy(l->items[l->count].md5, md5_hex, 33);
+    l->count++;
+    return SIGIL_OK;
+}
+
+int sigil_md5_of_io(const sigil_io *io, char out[33]) {
+    uint8_t *buf = (uint8_t *)malloc(ZE_BUF);
+    if (!buf) return SIGIL_ERR_OOM;
+    sigil_md5 m;
+    sigil_md5_init(&m);
+    uint64_t off = 0;
+    for (;;) {
+        int got = io->read(io->ctx, off, buf, ZE_BUF);
+        if (got < 0) { free(buf); return SIGIL_ERR_IO; }
+        if (got == 0) break;
+        sigil_md5_update(&m, buf, (size_t)got);
+        off += (uint64_t)got;
+    }
+    free(buf);
+    uint8_t digest[16];
+    sigil_md5_final(&m, digest);
+    sigil_md5_hex(digest, out);
+    return SIGIL_OK;
+}
+
+int sigil_content_hash_io(const sigil_io *io, char out[33]) {
+    if (!io || !io->read || !out) return SIGIL_ERR_INVALID_ARG;
+    dir_loc loc;
+    uint8_t *dir = NULL;
+    int rc = load_central_dir(io, &loc, &dir);
+    if (rc == SIGIL_ERR_OOM) return rc;
+    if (rc != SIGIL_OK || !starts_at_first_byte(&loc, dir)) {
+        free(dir);
+        return sigil_md5_of_io(io, out);
+    }
+    named_list l = { NULL, 0, 0 };
+    rc = hash_entries(io, &loc, dir, add_named, &l);
+    if (rc == SIGIL_OK) sigil_named_hash(l.items, l.count, out);
+    free(l.items);
+    free(dir);
+    return rc;
+}
+
+typedef struct {
+    const uint8_t *data;
+    size_t         len;
+} mem_bytes;
+
+static int mem_bytes_read(void *ctx, uint64_t off, void *buf, size_t len) {
+    const mem_bytes *m = (const mem_bytes *)ctx;
+    if (off >= m->len) return 0;
+    size_t n = m->len - (size_t)off < len ? m->len - (size_t)off : len;
+    memcpy(buf, m->data + off, n);
+    return (int)n;
+}
+
+static int64_t mem_bytes_size(void *ctx) { return (int64_t)((const mem_bytes *)ctx)->len; }
+
+int sigil_content_hash_mem(const uint8_t *data, size_t len, char out[33]) {
+    mem_bytes m = { data, len };
+    sigil_io io = { mem_bytes_read, mem_bytes_size, NULL, &m };
+    return sigil_content_hash_io(&io, out);
 }

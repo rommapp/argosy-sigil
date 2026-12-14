@@ -28,7 +28,7 @@ cmake -B ..\..\build-python -S ..\.. -DSIGIL_BUILD_CLI=OFF -DSIGIL_BUILD_TESTS=O
 cmake --build ..\..\build-python --config Release --target sigil
 set SIGIL_LIB_DIR=..\..\build-python\Release
 python build_sigil.py
-python -m pytest test_sigil.py
+python -m pytest test_sigil.py test_content_hash.py
 ```
 
 ## Usage

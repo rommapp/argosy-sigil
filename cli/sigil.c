@@ -38,7 +38,12 @@ static const char *usage_to_str(sigil_usage u) {
 }
 
 static const char *source_to_str(sigil_source s) {
-    return s == SIGIL_SOURCE_BINARY ? "binary" : "filename";
+    switch (s) {
+    case SIGIL_SOURCE_BINARY:   return "binary";
+    case SIGIL_SOURCE_FILENAME: return "filename";
+    case SIGIL_SOURCE_ID:       return "id";
+    default:                    return "?";
+    }
 }
 
 static const char *content_type_to_str(int t) {

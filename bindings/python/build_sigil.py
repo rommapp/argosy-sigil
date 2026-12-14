@@ -86,6 +86,7 @@ typedef enum {
 typedef enum {
     SIGIL_SOURCE_BINARY,
     SIGIL_SOURCE_FILENAME,
+    SIGIL_SOURCE_ID,
     ...
 } sigil_source;
 
@@ -141,6 +142,8 @@ int sigil_extract_from_path(const char *path,
                             sigil_platform hint,
                             const sigil_options *opts,
                             sigil_result *out);
+
+int sigil_result_from_id(sigil_platform platform, const char *id, sigil_result *out);
 
 sigil_platform sigil_platform_from_slug(const char *slug);
 const char *sigil_platform_to_slug(sigil_platform p);
@@ -225,6 +228,7 @@ typedef struct {
     void                     *open_ctx;
     const char               *root_path;
     const char               *profile;
+    const char               *n64_goodname;
 } sigil_save_request;
 
 typedef struct {

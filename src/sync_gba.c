@@ -260,11 +260,9 @@ static int take_zip_member(void *ctx, const sigil_zip_member *m) {
 
 /* The save a unit carries: sigil's own, any emulator's file as clients
  * uploaded it before sigil, or a zip of one emulator file. */
-static int read_unit(uint32_t features, const uint8_t *unit, size_t len, size_t received_len, gba_save *s,
-                     sigil_sync_result *r) {
+static int read_unit(uint32_t features, const uint8_t *unit, size_t len, gba_save *s, sigil_sync_result *r) {
     memset(s, 0, sizeof(*s));
     if (len < 4 || sigil_read_le32(unit) != 0x04034b50u) {
-        sigil_md5_of(unit, received_len, r->content_hash);
         r->shape = SIGIL_SAVE_SHAPE_SINGLE;
         return len ? take_save(features, unit, len, s) : SIGIL_ERR_NOT_FOUND;
     }
@@ -316,13 +314,13 @@ static int save_file(const sigil_sync_request *req, const gba_save *in, const gb
     return SIGIL_OK;
 }
 
-int sigil_sync_restore_gba(sigil_sync_ctx *x, const uint8_t *unit, size_t len, size_t received_len,
-                           sigil_sync_result *r, char local_identity[33]) {
+int sigil_sync_restore_gba(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
+                           char local_identity[33]) {
     gba_save in, local;
     sigil_sync_cart_file f;
     memset(&local, 0, sizeof(local));
     memset(&f, 0, sizeof(f));
-    int rc = read_unit(features_of(x->req), unit, len, received_len, &in, r);
+    int rc = read_unit(features_of(x->req), unit, len, &in, r);
     if (rc == SIGIL_OK) {
         sigil_sync_cart_artifact(x->req, r->shape == SIGIL_SAVE_SHAPE_MULTI ? ".zip" : ".srm", r);
         rc = sigil_sync_cart_file_of(x->req, &f);

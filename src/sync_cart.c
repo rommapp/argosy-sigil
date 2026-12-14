@@ -45,17 +45,10 @@ int sigil_sync_cart_read_zip(const uint8_t *unit, size_t len, size_t max_member,
     sigil_zip_member *members = NULL;
     size_t count = 0;
     int rc = sigil_zip_read_mem(unit, len, max_member, &members, &count);
-    sigil_named_md5 *parts = rc == SIGIL_OK ? (sigil_named_md5 *)calloc(count ? count : 1, sizeof(*parts)) : NULL;
-    if (rc == SIGIL_OK && !parts) rc = SIGIL_ERR_OOM;
     for (size_t i = 0; i < count && rc == SIGIL_OK; i++) {
-        const sigil_zip_member *m = &members[i];
-        snprintf(parts[i].name, sizeof(parts[i].name), "%s", m->name);
-        sigil_md5_of(m->data, m->len, parts[i].md5);
-        rc = take(ctx, m);
-        if (rc != SIGIL_OK) snprintf(r->problem, sizeof(r->problem), "%s", m->name);
+        rc = take(ctx, &members[i]);
+        if (rc != SIGIL_OK) snprintf(r->problem, sizeof(r->problem), "%s", members[i].name);
     }
-    if (rc == SIGIL_OK && count) sigil_named_hash(parts, count, r->content_hash);
-    free(parts);
     if (members) sigil_zip_members_free(members, count);
     return rc;
 }
