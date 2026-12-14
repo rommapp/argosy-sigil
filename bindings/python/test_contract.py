@@ -57,6 +57,7 @@ _JNI_CLASSES = {
     "SigilCompanionResult": "g_companion_result_class",
     "SigilSaveAlternate": "g_alternate_class",
     "SigilException": "g_exception_class",
+    "NativeReadable": "g_native_readable_class",
 }
 
 # One row per operation the C API offers, with the name each binding gives it.

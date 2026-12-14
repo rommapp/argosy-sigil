@@ -356,6 +356,9 @@ class SigilCardRepair(
  * [makerProfile] is, on a layout with profiles, the profile the account saves' own records name as
  * the one they were made under, as Xenia keeps it in a save's header: collect reads the saves,
  * restore the unit. Empty when the records name none, or name different ones.
+ * [unitSize] is, after a collect, the unit's length in bytes: [data]'s, the file's that
+ * [Sigil.collectTo] wrote, or, for a collectTo that hashes only, the length the unit would have.
+ * 0 when the game has no saves. [data] is always null after collectTo.
  */
 class SigilSyncResult(
     val artifact: String,
@@ -374,7 +377,8 @@ class SigilSyncResult(
     val alternates: List<SigilSaveAlternate>,
     val hardcoreMarker: Boolean,
     val unownedChanged: Int,
-    val makerProfile: String
+    val makerProfile: String,
+    val unitSize: Long = 0
 ) {
     val shape: SigilSaveUnit.Shape get() = SigilSaveUnit.Shape.fromCode(shapeCode)
 }
@@ -420,11 +424,58 @@ interface SigilPartFileAccess : SigilFileAccess {
     fun writeAt(root: String, path: String, offset: Long, data: ByteArray): Boolean
 }
 
+/**
+ * A file read at any position, without holding it whole: what [SigilStreamFileAccess.open]
+ * returns, which sigil closes when it is done, and what [SigilStreamFileAccess.writeFrom] is
+ * given, which sigil closes once writeFrom returns, so it can't be read after that.
+ */
+interface SigilReadable : java.io.Closeable {
+    /** The length in bytes. */
+    val size: Long
+
+    /**
+     * Reads up to [length] bytes at byte [position] into [buffer] from [offset], and returns how
+     * many it read, or -1 at the end. Throws, as [SigilFileAccess] does, when it can't read.
+     */
+    fun read(position: Long, buffer: ByteArray, offset: Int, length: Int): Int
+
+    override fun close()
+}
+
+/**
+ * A [SigilFileAccess] that reads and writes files in pieces, so sigil never holds a file whole:
+ * a save folder of a gigabyte collects and restores in a few megabytes of memory. Sigil calls
+ * [open] instead of [SigilFileAccess.read] for every file it reads, and, on a layout with
+ * profiles, [writeFrom] instead of [SigilFileAccess.write] for every unit member it restores.
+ */
+interface SigilStreamFileAccess : SigilFileAccess {
+    /** The file at [path], or null when it can't be opened. */
+    fun open(root: String, path: String): SigilReadable?
+
+    /**
+     * Writes [source], from byte 0 to [SigilReadable.size], as the whole file at [path], making
+     * the folders above it, with [SigilFileAccess.write]'s contract: a write that fails, or a
+     * source that throws part way, leaves the file as it was.
+     */
+    fun writeFrom(root: String, path: String, source: SigilReadable): Boolean
+}
+
 /** One entry of a folder, as [SigilFileAccess.list] returns it. */
 data class SigilFileEntry(val name: String, val isDirectory: Boolean)
 
 /** [SigilFileAccess] through java.io.File, what every call uses unless given another. */
-object PosixFileAccess : SigilPartFileAccess {
+object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess {
+    private const val COPY_CHUNK = 1 shl 20
+
+    private class FileReadable(private val channel: java.nio.channels.FileChannel) : SigilReadable {
+        override val size: Long get() = channel.size()
+
+        override fun read(position: Long, buffer: ByteArray, offset: Int, length: Int): Int =
+            channel.read(java.nio.ByteBuffer.wrap(buffer, offset, length), position)
+
+        override fun close() = channel.close()
+    }
+
     private fun file(root: String, path: String) = if (path.isEmpty()) java.io.File(root) else java.io.File(root, path)
 
     override fun list(root: String, path: String): List<SigilFileEntry>? {
@@ -442,11 +493,40 @@ object PosixFileAccess : SigilPartFileAccess {
 
     override fun read(root: String, path: String): ByteArray? = runCatching { file(root, path).readBytes() }.getOrNull()
 
+    override fun open(root: String, path: String): SigilReadable? = runCatching {
+        val target = file(root, path)
+        if (!target.isFile) return null
+        FileReadable(java.nio.channels.FileChannel.open(target.toPath(), java.nio.file.StandardOpenOption.READ))
+    }.getOrNull()
+
     /**
      * The bytes go to a temporary file beside the target, which is renamed over it, so a write
      * that fails leaves the file as it was. The file keeps its POSIX permissions.
      */
-    override fun write(root: String, path: String, data: ByteArray): Boolean {
+    override fun write(root: String, path: String, data: ByteArray): Boolean = replace(root, path) { channel ->
+        val buffer = java.nio.ByteBuffer.wrap(data)
+        while (buffer.hasRemaining()) channel.write(buffer)
+    }
+
+    /**
+     * As [write]: the bytes go to a temporary file renamed over the target, so a source that
+     * throws or ends before its size leaves the file as it was.
+     */
+    override fun writeFrom(root: String, path: String, source: SigilReadable): Boolean =
+        replace(root, path) { channel ->
+            val chunk = ByteArray(COPY_CHUNK)
+            val size = source.size
+            var position = 0L
+            while (position < size) {
+                val read = source.read(position, chunk, 0, minOf(chunk.size.toLong(), size - position).toInt())
+                if (read <= 0) throw java.io.IOException("source ended at byte $position of $size")
+                val buffer = java.nio.ByteBuffer.wrap(chunk, 0, read)
+                while (buffer.hasRemaining()) channel.write(buffer)
+                position += read
+            }
+        }
+
+    private fun replace(root: String, path: String, fill: (java.nio.channels.FileChannel) -> Unit): Boolean {
         val target = file(root, path).toPath()
         val parent = target.parent ?: return false
         val temp = parent.resolve(".sigil-${java.util.UUID.randomUUID().toString().replace("-", "").take(16)}.tmp")
@@ -457,8 +537,7 @@ object PosixFileAccess : SigilPartFileAccess {
                 java.nio.file.StandardOpenOption.CREATE_NEW,
                 java.nio.file.StandardOpenOption.WRITE
             ).use { channel ->
-                val buffer = java.nio.ByteBuffer.wrap(data)
-                while (buffer.hasRemaining()) channel.write(buffer)
+                fill(channel)
                 channel.force(true)
             }
             if (java.nio.file.Files.exists(target)) {
@@ -591,6 +670,90 @@ object Sigil {
         writesParts: Boolean,
         fileAccess: SigilFileAccess
     ): SigilSyncResult
+
+    @JvmStatic private external fun nativeCollectTo(
+        unitPath: String?,
+        rootPath: String,
+        layout: String,
+        platformSlug: String?,
+        contentPath: String,
+        titleId: String?,
+        rawSerial: String?,
+        saveId: String?,
+        features: Int,
+        n64: Array<String>,
+        optionKeys: Array<String>,
+        optionValues: Array<String>,
+        listing: Array<String>,
+        gameIds: Array<String>,
+        state: ByteArray?,
+        unmanaged: Boolean,
+        overwriteLocal: Boolean,
+        claimed: Array<String>,
+        companionIds: Array<Array<String>>,
+        companionUnits: Array<ByteArray?>,
+        repair: Boolean,
+        profile: String?,
+        writesParts: Boolean,
+        fileAccess: SigilFileAccess
+    ): SigilSyncResult
+
+    @JvmStatic private external fun nativeRestoreFrom(
+        unitPath: String,
+        rootPath: String,
+        layout: String,
+        platformSlug: String?,
+        contentPath: String,
+        titleId: String?,
+        rawSerial: String?,
+        saveId: String?,
+        features: Int,
+        n64: Array<String>,
+        optionKeys: Array<String>,
+        optionValues: Array<String>,
+        listing: Array<String>,
+        gameIds: Array<String>,
+        state: ByteArray?,
+        unmanaged: Boolean,
+        overwriteLocal: Boolean,
+        claimed: Array<String>,
+        companionIds: Array<Array<String>>,
+        companionUnits: Array<ByteArray?>,
+        repair: Boolean,
+        profile: String?,
+        writesParts: Boolean,
+        fileAccess: SigilFileAccess
+    ): SigilSyncResult
+
+    @JvmStatic private external fun nativeStreamRead(
+        handle: Long,
+        position: Long,
+        buffer: ByteArray,
+        offset: Int,
+        length: Int
+    ): Int
+
+    /**
+     * The stream a restore hands [SigilStreamFileAccess.writeFrom]: a native sigil_io at [handle],
+     * valid until the binding closes this once writeFrom returns.
+     */
+    private class NativeReadable(private val handle: Long, private val byteCount: Long) : SigilReadable {
+        @Volatile private var open = true
+
+        override val size: Long get() = byteCount
+
+        override fun read(position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
+            if (!open) throw java.io.IOException("sigil: the stream was read after writeFrom returned")
+            if (offset < 0 || length < 0 || offset > buffer.size - length) throw IndexOutOfBoundsException()
+            require(position >= 0) { "position must not be negative" }
+            return nativeStreamRead(handle, position, buffer, offset, length)
+        }
+
+        override fun close() {
+            open = false
+        }
+    }
+
     @JvmStatic private external fun nativeLayoutSubdirs(layout: String): Array<String>
     @JvmStatic private external fun nativeLayouts(platform: String?): List<SigilLayout>
     @JvmStatic private external fun nativeSaveBase(layout: String, path: String): Array<String>
@@ -757,8 +920,42 @@ object Sigil {
         profile: String? = null,
         fileAccess: SigilFileAccess = PosixFileAccess
     ): SigilSyncResult =
-        sync(null, game, core, contentPath, saveRoot, listing, options, gameIds, state, unmanaged, false, claimed,
-            companions, repair, profile, false, fileAccess)
+        sync(UnitSource.Bytes(null), game, core, contentPath, saveRoot, listing, options, gameIds, state, unmanaged,
+            false, claimed, companions, repair, profile, false, fileAccess)
+
+    /**
+     * [collect], with the unit written to [into] instead of returned: the file is created or
+     * emptied, and holds the unit, synced to storage, once this returns; when this raises, [into]
+     * is deleted. A null [into] reads and hashes the saves and writes nothing. The result's
+     * [SigilSyncResult.data] is null either way, and [SigilSyncResult.unitSize] is the unit's
+     * length. On a layout with profiles, given a [SigilStreamFileAccess], no save file and no unit
+     * is ever held whole in memory. Raises what [collect] raises, and
+     * [SigilException.UNSUPPORTED_FORMAT] for a unit that would reach 4 GiB or hold more than
+     * 65535 files.
+     */
+    fun collectTo(
+        into: java.io.File?,
+        game: SigilResult,
+        core: String,
+        contentPath: String,
+        saveRoot: String,
+        listing: List<String>? = null,
+        options: Map<String, String> = emptyMap(),
+        gameIds: List<String> = emptyList(),
+        state: ByteArray? = null,
+        unmanaged: Boolean = false,
+        claimed: List<String> = emptyList(),
+        companions: List<SigilCompanion> = emptyList(),
+        repair: Boolean = false,
+        profile: String? = null,
+        fileAccess: SigilFileAccess = PosixFileAccess
+    ): SigilSyncResult = try {
+        sync(UnitSource.ToFile(into?.absolutePath), game, core, contentPath, saveRoot, listing, options, gameIds,
+            state, unmanaged, false, claimed, companions, repair, profile, false, fileAccess)
+    } catch (e: Throwable) {
+        into?.delete()
+        throw e
+    }
 
     /**
      * Puts [unit], and each companion's unit given, back under [saveRoot] and reads them back.
@@ -830,12 +1027,50 @@ object Sigil {
         writesParts: Boolean
     ): SigilSyncResult {
         require(!writesParts || fileAccess is SigilPartFileAccess) { "writesParts needs a SigilPartFileAccess" }
-        return sync(unit, game, core, contentPath, saveRoot, listing, options, gameIds, state, unmanaged,
-            overwriteLocal, claimed, companions, repair, profile, writesParts, fileAccess)
+        return sync(UnitSource.Bytes(unit), game, core, contentPath, saveRoot, listing, options, gameIds, state,
+            unmanaged, overwriteLocal, claimed, companions, repair, profile, writesParts, fileAccess)
+    }
+
+    /**
+     * [restore], with the unit read from [unitFile] instead of memory. On a layout with profiles,
+     * given a [SigilStreamFileAccess], each member goes to [SigilStreamFileAccess.writeFrom] as a
+     * stream over the file and is read back in pieces, so no member and no unit is held whole;
+     * other units are read whole, as [restore] reads them. Raises what [restore] raises, and
+     * [SigilException.IO] when [unitFile] won't open. [writesParts] is [restore]'s.
+     */
+    fun restoreFrom(
+        unitFile: java.io.File,
+        game: SigilResult,
+        core: String,
+        contentPath: String,
+        saveRoot: String,
+        listing: List<String>? = null,
+        options: Map<String, String> = emptyMap(),
+        gameIds: List<String> = emptyList(),
+        state: ByteArray? = null,
+        unmanaged: Boolean = false,
+        overwriteLocal: Boolean = false,
+        claimed: List<String> = emptyList(),
+        companions: List<SigilCompanion> = emptyList(),
+        repair: Boolean = false,
+        profile: String? = null,
+        fileAccess: SigilFileAccess = PosixFileAccess,
+        writesParts: Boolean = false
+    ): SigilSyncResult {
+        require(!writesParts || fileAccess is SigilPartFileAccess) { "writesParts needs a SigilPartFileAccess" }
+        return sync(UnitSource.FromFile(unitFile.absolutePath), game, core, contentPath, saveRoot, listing, options,
+            gameIds, state, unmanaged, overwriteLocal, claimed, companions, repair, profile, writesParts, fileAccess)
+    }
+
+    /** Where a sync's unit comes from or goes to: memory, or a file by its path. */
+    private sealed interface UnitSource {
+        class Bytes(val unit: ByteArray?) : UnitSource
+        class ToFile(val path: String?) : UnitSource
+        class FromFile(val path: String) : UnitSource
     }
 
     private fun sync(
-        unit: ByteArray?,
+        source: UnitSource,
         game: SigilResult,
         core: String,
         contentPath: String,
@@ -854,33 +1089,28 @@ object Sigil {
         fileAccess: SigilFileAccess
     ): SigilSyncResult {
         val (root, picked) = rooted(core, saveRoot, profile)
-        val paths = listing ?: listSaveRoot(root, core, fileAccess)
-        return nativeSync(
-            unit,
-            root,
-            core,
-            game.platformSlug,
-            contentPath,
-            game.titleId.ifEmpty { null },
-            game.rawSerial.ifEmpty { null },
-            game.saveId.ifEmpty { null },
-            game.features,
-            game.n64Fields,
-            options.keys.toTypedArray(),
-            options.values.toTypedArray(),
-            paths.toTypedArray(),
-            gameIds.toTypedArray(),
-            state,
-            unmanaged,
-            overwriteLocal,
-            claimed.toTypedArray(),
-            companions.map { it.gameIds.toTypedArray() }.toTypedArray(),
-            companions.map { it.unit }.toTypedArray(),
-            repair,
-            picked,
-            writesParts,
-            fileAccess
-        )
+        val paths = (listing ?: listSaveRoot(root, core, fileAccess)).toTypedArray()
+        val platform = game.platformSlug
+        val titleId = game.titleId.ifEmpty { null }
+        val rawSerial = game.rawSerial.ifEmpty { null }
+        val saveId = game.saveId.ifEmpty { null }
+        val keys = options.keys.toTypedArray()
+        val values = options.values.toTypedArray()
+        val ids = gameIds.toTypedArray()
+        val names = claimed.toTypedArray()
+        val companionIds = companions.map { it.gameIds.toTypedArray() }.toTypedArray()
+        val companionUnits = companions.map { it.unit }.toTypedArray()
+        return when (source) {
+            is UnitSource.Bytes -> nativeSync(source.unit, root, core, platform, contentPath, titleId, rawSerial,
+                saveId, game.features, game.n64Fields, keys, values, paths, ids, state, unmanaged, overwriteLocal,
+                names, companionIds, companionUnits, repair, picked, writesParts, fileAccess)
+            is UnitSource.ToFile -> nativeCollectTo(source.path, root, core, platform, contentPath, titleId, rawSerial,
+                saveId, game.features, game.n64Fields, keys, values, paths, ids, state, unmanaged, overwriteLocal,
+                names, companionIds, companionUnits, repair, picked, writesParts, fileAccess)
+            is UnitSource.FromFile -> nativeRestoreFrom(source.path, root, core, platform, contentPath, titleId,
+                rawSerial, saveId, game.features, game.n64Fields, keys, values, paths, ids, state, unmanaged,
+                overwriteLocal, names, companionIds, companionUnits, repair, picked, writesParts, fileAccess)
+        }
     }
 
     /** The saves on the memory card at [path]. The card format is detected from its content. */

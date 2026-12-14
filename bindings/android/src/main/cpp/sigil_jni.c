@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
+#define _FILE_OFFSET_BITS 64
 #include "sigil.h"
 #include "save_name.h"
 #include "utf16.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <jni.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -229,6 +233,8 @@ static void load_unit_classes(JNIEnv *env) {
         "(Ljava/lang/String;ILjava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)V");
 }
 
+static void unload_stream_classes(JNIEnv *env);
+
 JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
     (void)reserved;
     JNIEnv *env = NULL;
@@ -275,6 +281,7 @@ JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
     if (g_alternate_class) (*env)->DeleteGlobalRef(env, g_alternate_class);
     g_alternate_class = NULL;
     g_alternate_ctor = NULL;
+    unload_stream_classes(env);
 }
 
 JNIEXPORT jstring JNICALL
@@ -406,11 +413,14 @@ Java_com_nendo_sigil_Sigil_nativeExtract(JNIEnv *env, jclass clazz,
 /* ---- save units ------------------------------------------------------------ */
 
 /* The caller's SigilFileAccess and the save root its calls are relative to.
- * Every file sigil opens, writes or removes goes through it. */
+ * Every file sigil opens, writes or removes goes through it. `streams` is set
+ * when the access is a SigilStreamFileAccess, which opens and writes files in
+ * chunks instead of whole. */
 typedef struct {
     JNIEnv *env;
     jobject access;
     jstring root;
+    bool streams;
 } access_ctx;
 
 static jclass g_access_class = NULL;
@@ -470,8 +480,148 @@ static void bytes_close(void *ctx) {
     free(b);
 }
 
+/* SigilStreamFileAccess, SigilReadable and the Sigil.NativeReadable that hands sigil's streams
+ * to writeFrom, looked up only to tell whether an access streams. */
+static jclass g_stream_access_class = NULL;
+static jmethodID g_stream_open = NULL;
+static jmethodID g_stream_write_from = NULL;
+static jclass g_readable_class = NULL;
+static jmethodID g_readable_size = NULL;
+static jmethodID g_readable_read = NULL;
+static jmethodID g_readable_close = NULL;
+static jclass g_native_readable_class = NULL;
+static jmethodID g_native_readable_ctor = NULL;
+
+static bool stream_classes_ready(void) {
+    return g_stream_open && g_stream_write_from && g_readable_size && g_readable_read && g_readable_close &&
+           g_native_readable_ctor;
+}
+
+static bool load_stream_classes(JNIEnv *env) {
+    if (stream_classes_ready()) return true;
+    if (!g_stream_access_class) g_stream_access_class = global_class(env, "com/nendo/sigil/SigilStreamFileAccess");
+    if (!g_readable_class) g_readable_class = global_class(env, "com/nendo/sigil/SigilReadable");
+    if (!g_native_readable_class) g_native_readable_class = global_class(env, "com/nendo/sigil/Sigil$NativeReadable");
+    if (!g_stream_access_class || !g_readable_class || !g_native_readable_class) return false;
+    g_stream_open = find_method(env, g_stream_access_class, "open",
+        "(Ljava/lang/String;Ljava/lang/String;)Lcom/nendo/sigil/SigilReadable;");
+    g_stream_write_from = find_method(env, g_stream_access_class, "writeFrom",
+        "(Ljava/lang/String;Ljava/lang/String;Lcom/nendo/sigil/SigilReadable;)Z");
+    g_readable_size = find_method(env, g_readable_class, "getSize", "()J");
+    g_readable_read = find_method(env, g_readable_class, "read", "(J[BII)I");
+    g_readable_close = find_method(env, g_readable_class, "close", "()V");
+    g_native_readable_ctor = find_method(env, g_native_readable_class, "<init>", "(JJ)V");
+    return stream_classes_ready();
+}
+
+static void unload_stream_classes(JNIEnv *env) {
+    if (g_stream_access_class) (*env)->DeleteGlobalRef(env, g_stream_access_class);
+    if (g_readable_class) (*env)->DeleteGlobalRef(env, g_readable_class);
+    if (g_native_readable_class) (*env)->DeleteGlobalRef(env, g_native_readable_class);
+    g_stream_access_class = NULL;
+    g_readable_class = NULL;
+    g_native_readable_class = NULL;
+    g_stream_open = NULL;
+    g_stream_write_from = NULL;
+    g_readable_size = NULL;
+    g_readable_read = NULL;
+    g_readable_close = NULL;
+    g_native_readable_ctor = NULL;
+}
+
+static access_ctx access_for(JNIEnv *env, jobject access, jstring root) {
+    access_ctx a = { env, access, root, false };
+    a.streams = access && load_stream_classes(env) && (*env)->IsInstanceOf(env, access, g_stream_access_class);
+    return a;
+}
+
+/* Closes a SigilReadable; what close throws is cleared, as the file was read or written already. */
+static void close_readable(JNIEnv *env, jobject readable) {
+    access_threw(env);
+    (*env)->CallVoidMethod(env, readable, g_readable_close);
+    access_threw(env);
+}
+
+/* The largest piece a stream moves between Java and sigil in one call. */
+#define STREAM_CHUNK (1 << 20)
+
+/* A SigilReadable as a sigil_io: each read calls SigilReadable.read through one reused array. */
+typedef struct {
+    JNIEnv *env;
+    jobject readable;
+    jbyteArray chunk;
+    jsize chunk_len;
+    int64_t size;
+} readable_io;
+
+static int readable_read(void *ctx, uint64_t off, void *buf, size_t len) {
+    readable_io *r = (readable_io *)ctx;
+    JNIEnv *env = r->env;
+    if (len > (size_t)INT32_MAX) len = (size_t)INT32_MAX;
+    size_t done = 0;
+    while (done < len) {
+        jsize want = len - done < (size_t)r->chunk_len ? (jsize)(len - done) : r->chunk_len;
+        jint got = (*env)->CallIntMethod(env, r->readable, g_readable_read, (jlong)(off + done), r->chunk, (jint)0,
+                                         (jint)want);
+        if (access_threw(env) || got > want) return -1;
+        if (got <= 0) break;
+        (*env)->GetByteArrayRegion(env, r->chunk, 0, got, (jbyte *)buf + done);
+        done += (size_t)got;
+    }
+    return (int)done;
+}
+
+static int64_t readable_size(void *ctx) { return ((readable_io *)ctx)->size; }
+
+static void readable_close(void *ctx) {
+    readable_io *r = (readable_io *)ctx;
+    JNIEnv *env = r->env;
+    close_readable(env, r->readable);
+    (*env)->DeleteGlobalRef(env, r->readable);
+    (*env)->DeleteGlobalRef(env, r->chunk);
+    free(r);
+}
+
+static sigil_io *open_member_stream(access_ctx *a, const char *relative_path) {
+    JNIEnv *env = a->env;
+    jstring jpath = jni_string(env, relative_path);
+    jobject readable = jpath ? (*env)->CallObjectMethod(env, a->access, g_stream_open, a->root, jpath) : NULL;
+    if (jpath) (*env)->DeleteLocalRef(env, jpath);
+    if (access_threw(env) || !readable) return NULL;
+    jlong size = (*env)->CallLongMethod(env, readable, g_readable_size);
+    bool sized = !access_threw(env) && size >= 0;
+    jsize chunk_len = size > 0 && size < STREAM_CHUNK ? (jsize)size : size > 0 ? STREAM_CHUNK : 1;
+    jbyteArray chunk = sized ? (*env)->NewByteArray(env, chunk_len) : NULL;
+    readable_io *r = chunk ? (readable_io *)calloc(1, sizeof(*r)) : NULL;
+    sigil_io *io = r ? (sigil_io *)calloc(1, sizeof(*io)) : NULL;
+    jobject global_readable = io ? (*env)->NewGlobalRef(env, readable) : NULL;
+    jobject global_chunk = global_readable ? (*env)->NewGlobalRef(env, chunk) : NULL;
+    if (access_threw(env) || !global_chunk) {
+        if (global_readable) (*env)->DeleteGlobalRef(env, global_readable);
+        close_readable(env, readable);
+        if (chunk) (*env)->DeleteLocalRef(env, chunk);
+        (*env)->DeleteLocalRef(env, readable);
+        free(r);
+        free(io);
+        return NULL;
+    }
+    (*env)->DeleteLocalRef(env, chunk);
+    (*env)->DeleteLocalRef(env, readable);
+    r->env = env;
+    r->readable = global_readable;
+    r->chunk = (jbyteArray)global_chunk;
+    r->chunk_len = chunk_len;
+    r->size = (int64_t)size;
+    io->read = readable_read;
+    io->size = readable_size;
+    io->close = readable_close;
+    io->ctx = r;
+    return io;
+}
+
 static sigil_io *open_member(void *ctx, const char *relative_path) {
     access_ctx *a = (access_ctx *)ctx;
+    if (a->streams) return open_member_stream(a, relative_path);
     JNIEnv *env = a->env;
     jstring jpath = jni_string(env, relative_path);
     jbyteArray data = jpath ? (jbyteArray)(*env)->CallObjectMethod(env, a->access, g_access_read, a->root, jpath) : NULL;
@@ -650,7 +800,7 @@ Java_com_nendo_sigil_Sigil_nativeLocateSaves(JNIEnv *env, jclass clazz,
     req.listing_count = (size_t)listing_count;
     req.root_path = root;
     req.profile = profile;
-    access_ctx actx = { env, jaccess, jroot };
+    access_ctx actx = access_for(env, jaccess, jroot);
     if (root && sigil_save_layout_top(layout)) {
         req.open = open_member;
         req.open_ctx = &actx;
@@ -740,7 +890,7 @@ Java_com_nendo_sigil_Sigil_nativeHashSaves(JNIEnv *env, jclass clazz,
                 unit.members[i].present = 1;
             }
             unit.member_count = (size_t)path_count;
-            access_ctx actx = { env, jaccess, jroot };
+            access_ctx actx = access_for(env, jaccess, jroot);
             rc = sigil_save_hash(&unit, open_member, &actx);
         }
     }
@@ -820,7 +970,7 @@ Java_com_nendo_sigil_Sigil_nativeListCard(JNIEnv *env, jclass clazz, jstring jro
     if (!jroot || !jname || !jaccess) { throw_sigil(env, SIGIL_ERR_INVALID_ARG); return NULL; }
     if (!load_access_class(env)) { throw_binding_broken(env, "SigilFileAccess"); return NULL; }
     const char *name = jni_utf8(env, jname);
-    access_ctx actx = { env, jaccess, jroot };
+    access_ctx actx = access_for(env, jaccess, jroot);
     sigil_io *io = name ? open_member(&actx, name) : NULL;
     if (name) jni_free(name);
     if (!io) { throw_sigil(env, SIGIL_ERR_IO); return NULL; }
@@ -916,7 +1066,7 @@ Java_com_nendo_sigil_Sigil_nativeRepairCard(JNIEnv *env, jclass clazz, jstring j
     load_repair_classes(env);
     if (!repair_classes_ready()) { throw_binding_broken(env, "SigilCardRepair or SigilCardRepairEntry"); return NULL; }
     const char *name = jni_utf8(env, jname);
-    access_ctx actx = { env, jaccess, jroot };
+    access_ctx actx = access_for(env, jaccess, jroot);
     sigil_io *io = name ? open_member(&actx, name) : NULL;
     if (name) jni_free(name);
     if (!io) { throw_sigil(env, SIGIL_ERR_IO); return NULL; }
@@ -944,9 +1094,9 @@ static void load_sync_result_class(JNIEnv *env) {
     if (!g_sync_result_class || !g_companion_result_class || !g_array_list_class) return;
     /* SigilSyncResult(artifact, shapeCode, data, contentHash, identityHash, changed, state,
      *                 holding, unowned, restoreAgain, companions, profiles, profile, alternates, hardcoreMarker,
-     *                 unownedChanged, makerProfile) */
+     *                 unownedChanged, makerProfile, unitSize) */
     g_sync_result_ctor = find_method(env, g_sync_result_class, "<init>",
-        "(Ljava/lang/String;I[BLjava/lang/String;Ljava/lang/String;Z[B[BLjava/util/List;ZLjava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/util/List;ZILjava/lang/String;)V");
+        "(Ljava/lang/String;I[BLjava/lang/String;Ljava/lang/String;Z[B[BLjava/util/List;ZLjava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/util/List;ZILjava/lang/String;J)V");
     /* SigilCompanionResult(data, contentHash, identityHash, changed) */
     g_companion_result_ctor = find_method(env, g_companion_result_class, "<init>",
         "([BLjava/lang/String;Ljava/lang/String;Z)V");
@@ -1007,6 +1157,71 @@ static int remove_member(void *ctx, const char *relative_path) {
     jboolean ok = jpath ? (*env)->CallBooleanMethod(env, a->access, g_access_remove, a->root, jpath) : JNI_FALSE;
     if (jpath) (*env)->DeleteLocalRef(env, jpath);
     return !access_threw(env) && ok ? 0 : -1;
+}
+
+/* Hands `src` to SigilStreamFileAccess.writeFrom as a Sigil.NativeReadable, closed once writeFrom
+ * returns, since `src` is valid only for this call. */
+static int write_member_from(void *ctx, const char *relative_path, const sigil_io *src) {
+    access_ctx *a = (access_ctx *)ctx;
+    JNIEnv *env = a->env;
+    int64_t size = src->size ? src->size(src->ctx) : -1;
+    if (size < 0) return -1;
+    jstring jpath = jni_string(env, relative_path);
+    jobject readable = NULL;
+    if (jpath) {
+        readable = (*env)->NewObject(env, g_native_readable_class, g_native_readable_ctor, (jlong)(intptr_t)src,
+                                     (jlong)size);
+    }
+    jboolean ok = readable ? (*env)->CallBooleanMethod(env, a->access, g_stream_write_from, a->root, jpath, readable)
+                           : JNI_FALSE;
+    bool threw = access_threw(env);
+    if (readable) {
+        close_readable(env, readable);
+        (*env)->DeleteLocalRef(env, readable);
+    }
+    if (jpath) (*env)->DeleteLocalRef(env, jpath);
+    return !threw && ok ? 0 : -1;
+}
+
+/* Reads up to `length` bytes at `position` of the sigil_io at `handle` into `buffer` from `offset`, for
+ * Sigil.NativeReadable, which checks the range and that the stream is still open. */
+JNIEXPORT jint JNICALL
+Java_com_nendo_sigil_Sigil_nativeStreamRead(JNIEnv *env, jclass clazz, jlong handle, jlong position, jbyteArray buffer,
+                                            jint offset, jint length) {
+    (void)clazz;
+    const sigil_io *io = (const sigil_io *)(intptr_t)handle;
+    if (length <= 0) return 0;
+    size_t want = length < STREAM_CHUNK ? (size_t)length : (size_t)STREAM_CHUNK;
+    uint8_t *chunk = (uint8_t *)malloc(want);
+    if (!chunk) {
+        jclass oom = find_class(env, "java/lang/OutOfMemoryError");
+        if (oom) (*env)->ThrowNew(env, oom, "sigil: no memory for a stream read");
+        return -1;
+    }
+    int got = io->read(io->ctx, (uint64_t)position, chunk, want);
+    if (got > 0) (*env)->SetByteArrayRegion(env, buffer, offset, (jsize)got, (const jbyte *)chunk);
+    free(chunk);
+    if (got < 0) {
+        jclass io_error = find_class(env, "java/io/IOException");
+        if (io_error) (*env)->ThrowNew(env, io_error, "sigil: the stream failed to read");
+        return -1;
+    }
+    return got == 0 ? -1 : (jint)got;
+}
+
+/* The unit file nativeCollectTo writes, through sigil_unit_sink. */
+static int unit_file_write_at(void *ctx, uint64_t offset, const void *data, size_t len) {
+    int fd = *(const int *)ctx;
+    const uint8_t *at = (const uint8_t *)data;
+    while (len > 0) {
+        ssize_t n = pwrite(fd, at, len, (off_t)offset);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return -1;
+        at += n;
+        offset += (uint64_t)n;
+        len -= (size_t)n;
+    }
+    return 0;
 }
 
 typedef struct {
@@ -1078,117 +1293,146 @@ static jobject companion_list(JNIEnv *env, const sigil_sync_companion_result *it
     return list;
 }
 
-JNIEXPORT jobject JNICALL
-Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
-                                       jbyteArray junit, jstring jroot, jstring jlayout,
-                                       jstring jplatform, jstring jcontent, jstring jtitle_id,
-                                       jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jn64,
-                                       jobjectArray jopt_keys, jobjectArray jopt_values,
-                                       jobjectArray jlisting, jobjectArray jgame_ids,
-                                       jbyteArray jstate, jboolean unmanaged, jboolean overwrite_local,
-                                       jobjectArray jclaimed, jobjectArray jcompanion_ids,
-                                       jobjectArray jcompanion_units, jboolean repair, jstring jprofile,
-                                       jboolean writes_parts, jobject jaccess) {
-    (void)clazz;
-    if (!jroot || !jlayout || !jcontent || !jaccess) { throw_sigil(env, SIGIL_ERR_INVALID_ARG); return NULL; }
-    if (!load_access_class(env)) { throw_binding_broken(env, "SigilFileAccess"); return NULL; }
-    /* Sigil.restore lets writes_parts through only with a SigilPartFileAccess. */
-    if (writes_parts && !load_part_access_class(env)) { throw_binding_broken(env, "SigilPartFileAccess"); return NULL; }
+/* The parameters every sync native takes after its unit, in the order Sigil.kt passes them. */
+typedef struct {
+    jstring root, layout, platform, content, title_id, raw_serial, save_id, profile;
+    jint features;
+    jobjectArray n64, opt_keys, opt_values, listing, game_ids, claimed, companion_ids, companion_units;
+    jbyteArray state;
+    jboolean unmanaged, overwrite_local, repair, writes_parts;
+    jobject access;
+} sync_args;
 
-    const char *root     = jni_utf8(env, jroot);
-    const char *profile  = jprofile ? jni_utf8(env, jprofile) : NULL;
-    const char *layout   = jni_utf8(env, jlayout);
-    const char *platform = jplatform ? jni_utf8(env, jplatform) : NULL;
-    const char *content  = jni_utf8(env, jcontent);
-    const char *title_id = jtitle_id ? jni_utf8(env, jtitle_id) : NULL;
-    const char *raw_serial = jraw_serial ? jni_utf8(env, jraw_serial) : NULL;
-    const char *save_id  = jsave_id ? jni_utf8(env, jsave_id) : NULL;
+/* A sync native's parameters as sync_args; every sync native names them alike. */
+#define SYNC_ARGS                                                                                                  \
+    {                                                                                                              \
+        .root = jroot, .layout = jlayout, .platform = jplatform, .content = jcontent, .title_id = jtitle_id,        \
+        .raw_serial = jraw_serial, .save_id = jsave_id, .profile = jprofile, .features = features, .n64 = jn64,    \
+        .opt_keys = jopt_keys, .opt_values = jopt_values, .listing = jlisting, .game_ids = jgame_ids,              \
+        .claimed = jclaimed, .companion_ids = jcompanion_ids, .companion_units = jcompanion_units,                 \
+        .state = jstate, .unmanaged = unmanaged, .overwrite_local = overwrite_local, .repair = repair,             \
+        .writes_parts = writes_parts, .access = jaccess                                                            \
+    }
 
-    jsize key_count = 0, value_count = 0, listing_count = 0, id_count = 0, claimed_count = 0;
-    const char **keys    = borrow_strings(env, jopt_keys, &key_count);
-    const char **values  = borrow_strings(env, jopt_values, &value_count);
-    const char **listing = borrow_strings(env, jlisting, &listing_count);
-    const char **ids     = borrow_strings(env, jgame_ids, &id_count);
-    const char **claimed = borrow_strings(env, jclaimed, &claimed_count);
-    jbyte *state = jstate ? (*env)->GetByteArrayElements(env, jstate, NULL) : NULL;
-    jsize state_len = jstate ? (*env)->GetArrayLength(env, jstate) : 0;
-    jbyte *unit = junit ? (*env)->GetByteArrayElements(env, junit, NULL) : NULL;
-    jsize unit_len = junit ? (*env)->GetArrayLength(env, junit) : 0;
+/* A sync request and everything it borrows from Java; sync_finish releases it. */
+typedef struct {
+    access_ctx actx;
+    const char *root, *profile, *layout, *platform, *content, *title_id, *raw_serial, *save_id;
+    const char **keys, **values, **listing, **ids, **claimed, **claim_names;
+    jsize key_count, value_count, listing_count, id_count, claimed_count, borrowed_count;
+    jbyteArray jstate;
+    jbyte *state;
+    sigil_save_option *options;
+    char (*claim_bytes)[SIGIL_CARD_NAME_MAX];
+    borrowed_companion *borrowed;
+    sigil_sync_companion *companions;
+    bool valid;
+    sigil_result result;
+    sigil_sync_request req;
+} sync_call;
 
-    sigil_save_option *options = NULL;
+/* Builds the request `a` describes into `c`, a SIGIL_SYNC_REQUEST_V3 whose write_from streams when
+ * the access is a SigilStreamFileAccess, and whose write_at writes a drive image's changed parts
+ * alone when `a` asks for part writes (Sigil.restore allows that only with a SigilPartFileAccess).
+ * Returns false with an exception thrown, and nothing borrowed, for a missing argument or class.
+ * c->valid is false when the claimed names or the companions don't hold together. */
+static bool sync_begin(JNIEnv *env, const sync_args *a, sync_call *c) {
+    memset(c, 0, sizeof(*c));
+    if (!a->root || !a->layout || !a->content || !a->access) { throw_sigil(env, SIGIL_ERR_INVALID_ARG); return false; }
+    if (!load_access_class(env)) { throw_binding_broken(env, "SigilFileAccess"); return false; }
+    if (a->writes_parts && !load_part_access_class(env)) {
+        throw_binding_broken(env, "SigilPartFileAccess");
+        return false;
+    }
+
+    c->root       = jni_utf8(env, a->root);
+    c->profile    = a->profile ? jni_utf8(env, a->profile) : NULL;
+    c->layout     = jni_utf8(env, a->layout);
+    c->platform   = a->platform ? jni_utf8(env, a->platform) : NULL;
+    c->content    = jni_utf8(env, a->content);
+    c->title_id   = a->title_id ? jni_utf8(env, a->title_id) : NULL;
+    c->raw_serial = a->raw_serial ? jni_utf8(env, a->raw_serial) : NULL;
+    c->save_id    = a->save_id ? jni_utf8(env, a->save_id) : NULL;
+
+    c->keys    = borrow_strings(env, a->opt_keys, &c->key_count);
+    c->values  = borrow_strings(env, a->opt_values, &c->value_count);
+    c->listing = borrow_strings(env, a->listing, &c->listing_count);
+    c->ids     = borrow_strings(env, a->game_ids, &c->id_count);
+    c->claimed = borrow_strings(env, a->claimed, &c->claimed_count);
+    c->jstate = a->state;
+    c->state = a->state ? (*env)->GetByteArrayElements(env, a->state, NULL) : NULL;
+    jsize state_len = c->state ? (*env)->GetArrayLength(env, a->state) : 0;
+
     size_t option_count = 0;
-    if (keys && values && key_count == value_count && key_count > 0) {
-        options = (sigil_save_option *)calloc((size_t)key_count, sizeof(*options));
-        if (options) {
-            for (jsize i = 0; i < key_count; i++) {
-                options[i].key = keys[i];
-                options[i].value = values[i];
+    if (c->keys && c->values && c->key_count == c->value_count && c->key_count > 0) {
+        c->options = (sigil_save_option *)calloc((size_t)c->key_count, sizeof(*c->options));
+        if (c->options) {
+            for (jsize i = 0; i < c->key_count; i++) {
+                c->options[i].key = c->keys[i];
+                c->options[i].value = c->values[i];
             }
-            option_count = (size_t)key_count;
+            option_count = (size_t)c->key_count;
         }
     }
 
-    sigil_result result;
-    memset(&result, 0, sizeof(result));
-    result.struct_version = SIGIL_RESULT_V4;
-    result.features = (uint32_t)features;
-    result.platform = sigil_platform_from_slug(platform);
-    if (title_id) strncpy(result.title_id, title_id, sizeof(result.title_id) - 1);
-    if (raw_serial) strncpy(result.raw_serial, raw_serial, sizeof(result.raw_serial) - 1);
-    if (save_id)  strncpy(result.save_id, save_id, sizeof(result.save_id) - 1);
-    copy_n64_fields(env, jn64, &result);
+    sigil_result *result = &c->result;
+    result->struct_version = SIGIL_RESULT_V4;
+    result->features = (uint32_t)a->features;
+    result->platform = sigil_platform_from_slug(c->platform);
+    if (c->title_id) strncpy(result->title_id, c->title_id, sizeof(result->title_id) - 1);
+    if (c->raw_serial) strncpy(result->raw_serial, c->raw_serial, sizeof(result->raw_serial) - 1);
+    if (c->save_id) strncpy(result->save_id, c->save_id, sizeof(result->save_id) - 1);
+    copy_n64_fields(env, a->n64, result);
 
-    access_ctx actx = { env, jaccess, jroot };
-    sigil_sync_request req;
-    memset(&req, 0, sizeof(req));
-    req.struct_version = SIGIL_SYNC_REQUEST_V2;
-    req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
-    req.save.layout = layout;
-    req.save.platform = platform;
-    req.save.content_path = content;
-    req.save.result = &result;
-    req.save.features = (uint32_t)features;
-    req.save.options = options;
-    req.save.option_count = option_count;
-    req.save.listing = listing;
-    req.save.listing_count = (size_t)listing_count;
-    req.save.open = open_member;
-    req.save.open_ctx = &actx;
-    req.save.root_path = root;
-    req.save.profile = profile;
-    req.game_ids = ids;
-    req.game_id_count = (size_t)id_count;
-    char (*claim_bytes)[SIGIL_CARD_NAME_MAX] = calloc((size_t)claimed_count + 1, SIGIL_CARD_NAME_MAX);
-    const char **claim_names = (const char **)calloc((size_t)claimed_count + 1, sizeof(char *));
-    bool claims_valid = claim_bytes && claim_names;
-    for (jsize i = 0; i < claimed_count && claims_valid; i++) {
-        claims_valid = claimed[i] && sigil_save_name_unescape(claimed[i], claim_bytes[i], SIGIL_CARD_NAME_MAX);
-        claim_names[i] = claim_bytes[i];
+    c->actx = access_for(env, a->access, a->root);
+    sigil_sync_request *req = &c->req;
+    req->struct_version = SIGIL_SYNC_REQUEST_V3;
+    req->save.struct_version = SIGIL_SAVE_REQUEST_V1;
+    req->save.layout = c->layout;
+    req->save.platform = c->platform;
+    req->save.content_path = c->content;
+    req->save.result = result;
+    req->save.features = (uint32_t)a->features;
+    req->save.options = c->options;
+    req->save.option_count = option_count;
+    req->save.listing = c->listing;
+    req->save.listing_count = (size_t)c->listing_count;
+    req->save.open = open_member;
+    req->save.open_ctx = &c->actx;
+    req->save.root_path = c->root;
+    req->save.profile = c->profile;
+    req->game_ids = c->ids;
+    req->game_id_count = (size_t)c->id_count;
+
+    c->claim_bytes = calloc((size_t)c->claimed_count + 1, SIGIL_CARD_NAME_MAX);
+    c->claim_names = (const char **)calloc((size_t)c->claimed_count + 1, sizeof(char *));
+    bool claims_valid = c->claim_bytes && c->claim_names;
+    for (jsize i = 0; i < c->claimed_count && claims_valid; i++) {
+        claims_valid = c->claimed[i] && sigil_save_name_unescape(c->claimed[i], c->claim_bytes[i], SIGIL_CARD_NAME_MAX);
+        c->claim_names[i] = c->claim_bytes[i];
     }
-    req.claimed = claim_names;
-    req.claimed_count = (size_t)claimed_count;
-    borrowed_companion *borrowed = NULL;
-    jsize borrowed_count = 0;
-    sigil_sync_companion *companions = borrow_companions(env, jcompanion_ids, jcompanion_units,
-                                                         &borrowed, &borrowed_count);
-    bool companions_valid = companions != NULL;
-    req.companions = companions;
-    req.companion_count = companions ? (size_t)borrowed_count : 0;
-    req.mode = unmanaged ? SIGIL_SYNC_UNMANAGED : SIGIL_SYNC_MANAGED;
-    req.state = (const uint8_t *)state;
-    req.state_len = (size_t)state_len;
-    req.overwrite_local = overwrite_local ? 1 : 0;
-    req.repair = repair ? 1 : 0;
-    req.write = write_member;
-    req.remove = remove_member;
-    req.write_ctx = &actx;
-    /* A restore that asks for part writes gets a drive image's changed parts alone. */
-    req.write_at = writes_parts ? write_member_at : NULL;
+    req->claimed = c->claim_names;
+    req->claimed_count = (size_t)c->claimed_count;
+    c->companions = borrow_companions(env, a->companion_ids, a->companion_units, &c->borrowed, &c->borrowed_count);
+    req->companions = c->companions;
+    req->companion_count = c->companions ? (size_t)c->borrowed_count : 0;
+    req->mode = a->unmanaged ? SIGIL_SYNC_UNMANAGED : SIGIL_SYNC_MANAGED;
+    req->state = (const uint8_t *)c->state;
+    req->state_len = (size_t)state_len;
+    req->overwrite_local = a->overwrite_local ? 1 : 0;
+    req->repair = a->repair ? 1 : 0;
+    req->write = write_member;
+    req->remove = remove_member;
+    req->write_ctx = &c->actx;
+    req->write_at = a->writes_parts ? write_member_at : NULL;
+    req->write_from = c->actx.streams ? write_member_from : NULL;
+    c->valid = claims_valid && c->companions != NULL;
+    return true;
+}
 
-    sigil_sync_result *r = NULL;
-    int rc = !claims_valid || !companions_valid ? SIGIL_ERR_INVALID_ARG
-           : unit ? sigil_restore(&req, (const uint8_t *)unit, (size_t)unit_len, &r) : sigil_collect(&req, &r);
-
+/* The SigilSyncResult for `rc` and `r`, or NULL with an exception thrown. Frees `r` and everything
+ * `c` borrowed. */
+static jobject sync_finish(JNIEnv *env, sync_call *c, int rc, sigil_sync_result *r) {
     jobject out = NULL;
     bool binding_broken = false;
     if (rc == SIGIL_OK && r) {
@@ -1216,7 +1460,7 @@ Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
                                         jheld, junowned, r->restore_again ? JNI_TRUE : JNI_FALSE, jcompanions,
                                         jprofiles, jprofile_id, jalternates,
                                         r->hardcore_marker ? JNI_TRUE : JNI_FALSE, (jint)r->unowned_changed,
-                                        jmaker);
+                                        jmaker, (jlong)r->unit_size);
             }
         }
     }
@@ -1233,27 +1477,25 @@ Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
         r->profiles = NULL;
     }
     sigil_sync_result_free(r);
-    release_companions(env, borrowed, borrowed_count);
-    free(companions);
-
-    free(options);
-    if (unit)  (*env)->ReleaseByteArrayElements(env, junit, unit, JNI_ABORT);
-    if (state) (*env)->ReleaseByteArrayElements(env, jstate, state, JNI_ABORT);
-    release_strings(keys, key_count);
-    release_strings(values, value_count);
-    release_strings(listing, listing_count);
-    release_strings(ids, id_count);
-    release_strings(claimed, claimed_count);
-    free(claim_bytes);
-    free(claim_names);
-    jni_free(root);
-    if (profile) jni_free(profile);
-    jni_free(layout);
-    if (platform) jni_free(platform);
-    jni_free(content);
-    if (title_id) jni_free(title_id);
-    if (raw_serial) jni_free(raw_serial);
-    if (save_id)  jni_free(save_id);
+    release_companions(env, c->borrowed, c->borrowed_count);
+    free(c->companions);
+    free(c->options);
+    if (c->state) (*env)->ReleaseByteArrayElements(env, c->jstate, c->state, JNI_ABORT);
+    release_strings(c->keys, c->key_count);
+    release_strings(c->values, c->value_count);
+    release_strings(c->listing, c->listing_count);
+    release_strings(c->ids, c->id_count);
+    release_strings(c->claimed, c->claimed_count);
+    free(c->claim_bytes);
+    free(c->claim_names);
+    jni_free(c->root);
+    jni_free(c->profile);
+    jni_free(c->layout);
+    jni_free(c->platform);
+    jni_free(c->content);
+    jni_free(c->title_id);
+    jni_free(c->raw_serial);
+    jni_free(c->save_id);
 
     if (rc != SIGIL_OK) throw_sigil_problem(env, rc, problem, blocks_short, profiles, profile_count);
     free(profiles);
@@ -1262,6 +1504,96 @@ Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
     else if (!out && !(*env)->ExceptionCheck(env)) throw_sigil(env, SIGIL_ERR_OOM);
     else if (!out) oom_as_sigil(env);
     return out;
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
+                                       jbyteArray junit, jstring jroot, jstring jlayout,
+                                       jstring jplatform, jstring jcontent, jstring jtitle_id,
+                                       jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jn64,
+                                       jobjectArray jopt_keys, jobjectArray jopt_values,
+                                       jobjectArray jlisting, jobjectArray jgame_ids,
+                                       jbyteArray jstate, jboolean unmanaged, jboolean overwrite_local,
+                                       jobjectArray jclaimed, jobjectArray jcompanion_ids,
+                                       jobjectArray jcompanion_units, jboolean repair, jstring jprofile,
+                                       jboolean writes_parts, jobject jaccess) {
+    (void)clazz;
+    sync_args args = SYNC_ARGS;
+    sync_call call;
+    if (!sync_begin(env, &args, &call)) return NULL;
+    jbyte *unit = junit ? (*env)->GetByteArrayElements(env, junit, NULL) : NULL;
+    jsize unit_len = unit ? (*env)->GetArrayLength(env, junit) : 0;
+    sigil_sync_result *r = NULL;
+    int rc = !call.valid    ? SIGIL_ERR_INVALID_ARG
+           : junit && !unit ? SIGIL_ERR_OOM
+           : unit           ? sigil_restore(&call.req, (const uint8_t *)unit, (size_t)unit_len, &r)
+                            : sigil_collect(&call.req, &r);
+    if (unit) (*env)->ReleaseByteArrayElements(env, junit, unit, JNI_ABORT);
+    return sync_finish(env, &call, rc, r);
+}
+
+/* sigil_collect_to with the unit written to the file at `junit_path`, created or emptied first and
+ * synced before the call returns; a null path collects hashes alone. */
+JNIEXPORT jobject JNICALL
+Java_com_nendo_sigil_Sigil_nativeCollectTo(JNIEnv *env, jclass clazz,
+                                            jstring junit_path, jstring jroot, jstring jlayout,
+                                            jstring jplatform, jstring jcontent, jstring jtitle_id,
+                                            jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jn64,
+                                            jobjectArray jopt_keys, jobjectArray jopt_values,
+                                            jobjectArray jlisting, jobjectArray jgame_ids,
+                                            jbyteArray jstate, jboolean unmanaged, jboolean overwrite_local,
+                                            jobjectArray jclaimed, jobjectArray jcompanion_ids,
+                                            jobjectArray jcompanion_units, jboolean repair, jstring jprofile,
+                                            jboolean writes_parts, jobject jaccess) {
+    (void)clazz;
+    sync_args args = SYNC_ARGS;
+    sync_call call;
+    if (!sync_begin(env, &args, &call)) return NULL;
+    const char *unit_path = junit_path ? jni_utf8(env, junit_path) : NULL;
+    bool path_lost = junit_path && !unit_path;
+    int fd = unit_path ? open(unit_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666) : -1;
+    jni_free(unit_path);
+    sigil_unit_sink sink = { .struct_version = SIGIL_UNIT_SINK_V1, .write_at = unit_file_write_at, .ctx = &fd };
+    sigil_sync_result *r = NULL;
+    int rc = !call.valid           ? SIGIL_ERR_INVALID_ARG
+           : path_lost             ? SIGIL_ERR_OOM
+           : junit_path && fd < 0 ? SIGIL_ERR_IO
+                                  : sigil_collect_to(&call.req, junit_path ? &sink : NULL, &r);
+    if (fd >= 0) {
+        if (rc == SIGIL_OK && fsync(fd) != 0) rc = SIGIL_ERR_IO;
+        if (close(fd) != 0 && rc == SIGIL_OK) rc = SIGIL_ERR_IO;
+    }
+    return sync_finish(env, &call, rc, r);
+}
+
+/* sigil_restore_from with the unit read from the file at `junit_path`. */
+JNIEXPORT jobject JNICALL
+Java_com_nendo_sigil_Sigil_nativeRestoreFrom(JNIEnv *env, jclass clazz,
+                                              jstring junit_path, jstring jroot, jstring jlayout,
+                                              jstring jplatform, jstring jcontent, jstring jtitle_id,
+                                              jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jn64,
+                                              jobjectArray jopt_keys, jobjectArray jopt_values,
+                                              jobjectArray jlisting, jobjectArray jgame_ids,
+                                              jbyteArray jstate, jboolean unmanaged, jboolean overwrite_local,
+                                              jobjectArray jclaimed, jobjectArray jcompanion_ids,
+                                              jobjectArray jcompanion_units, jboolean repair, jstring jprofile,
+                                              jboolean writes_parts, jobject jaccess) {
+    (void)clazz;
+    if (!junit_path) { throw_sigil(env, SIGIL_ERR_INVALID_ARG); return NULL; }
+    sync_args args = SYNC_ARGS;
+    sync_call call;
+    if (!sync_begin(env, &args, &call)) return NULL;
+    const char *unit_path = jni_utf8(env, junit_path);
+    bool path_lost = !unit_path;
+    sigil_io *unit = unit_path ? sigil_io_open_file(unit_path) : NULL;
+    jni_free(unit_path);
+    sigil_sync_result *r = NULL;
+    int rc = !call.valid ? SIGIL_ERR_INVALID_ARG
+           : path_lost   ? SIGIL_ERR_OOM
+           : !unit       ? SIGIL_ERR_IO
+                         : sigil_restore_from(&call.req, unit, &r);
+    sigil_io_close(unit);
+    return sync_finish(env, &call, rc, r);
 }
 
 JNIEXPORT jobjectArray JNICALL
@@ -1299,7 +1631,7 @@ Java_com_nendo_sigil_Sigil_nativeListProfiles(JNIEnv *env, jclass clazz, jstring
     jsize listing_count = 0;
     const char **listing = borrow_strings(env, jlisting, &listing_count);
 
-    access_ctx actx = { env, jaccess, jroot };
+    access_ctx actx = access_for(env, jaccess, jroot);
     sigil_save_request req;
     memset(&req, 0, sizeof(req));
     req.struct_version = SIGIL_SAVE_REQUEST_V1;
