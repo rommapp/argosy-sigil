@@ -5,7 +5,7 @@
 
 static sigil_sync_result *new_result(void) {
     sigil_sync_result *r = (sigil_sync_result *)calloc(1, sizeof(*r));
-    if (r) r->struct_version = SIGIL_SYNC_RESULT_V2;
+    if (r) r->struct_version = SIGIL_SYNC_RESULT_V3;
     return r;
 }
 
@@ -22,12 +22,16 @@ static int hand_back(sigil_sync_result *r, int rc, sigil_sync_result **out) {
 }
 
 static bool request_valid(const sigil_sync_request *req) {
-    return req && (req->struct_version == SIGIL_SYNC_REQUEST_V1 || req->struct_version == SIGIL_SYNC_REQUEST_V2) &&
+    return req && req->struct_version >= SIGIL_SYNC_REQUEST_V1 && req->struct_version <= SIGIL_SYNC_REQUEST_V3 &&
            req->save.open && req->save.content_path && req->save.listing;
 }
 
 sigil_save_write_at_fn sigil_sync_write_at(const sigil_sync_request *req) {
     return req->struct_version >= SIGIL_SYNC_REQUEST_V2 ? req->write_at : NULL;
+}
+
+sigil_save_write_from_fn sigil_sync_write_from(const sigil_sync_request *req) {
+    return req->struct_version >= SIGIL_SYNC_REQUEST_V3 ? req->write_from : NULL;
 }
 
 /* ---- collect ------------------------------------------------------------------ */
@@ -235,7 +239,23 @@ static int options_given(const sigil_sync_request *req, sigil_sync_result *r) {
     return SIGIL_ERR_INVALID_ARG;
 }
 
-int sigil_collect(const sigil_sync_request *req, sigil_sync_result **out) {
+/* A unit a path built whole in r->data goes where x->unit_to says; a unit
+ * the path already wrote (a layout with profiles, through a sink or for
+ * hashes only) left data NULL and set unit_size itself. */
+static int place_unit(const sigil_sync_ctx *x, sigil_sync_result *r) {
+    if (!r->data) return SIGIL_OK;
+    r->unit_size = r->len;
+    if (x->unit_to == SYNC_UNIT_RESULT) return SIGIL_OK;
+    int rc = SIGIL_OK;
+    if (x->unit_to == SYNC_UNIT_SINK && x->sink->write_at(x->sink->ctx, 0, r->data, r->len) != 0) rc = SIGIL_ERR_IO;
+    free(r->data);
+    r->data = NULL;
+    r->len = 0;
+    return rc;
+}
+
+static int collect_unit(const sigil_sync_request *req, int unit_to, const sigil_unit_sink *sink,
+                        sigil_sync_result **out) {
     if (!out) return SIGIL_ERR_INVALID_ARG;
     *out = NULL;
     if (!request_valid(req)) return SIGIL_ERR_INVALID_ARG;
@@ -245,6 +265,9 @@ int sigil_collect(const sigil_sync_request *req, sigil_sync_result **out) {
     if (!kind) return plain_files(req, layout) ? SIGIL_ERR_INVALID_ARG : SIGIL_ERR_UNSUPPORTED_FORMAT;
     sigil_sync_ctx x;
     int rc = sigil_sync_ctx_open(&x, req, kind);
+    x.unit_to = unit_to;
+    x.sink = sink;
+    x.streaming = unit_to != SYNC_UNIT_RESULT;
     sigil_sync_result *r = rc == SIGIL_OK ? new_result() : NULL;
     if (rc == SIGIL_OK && !r) rc = SIGIL_ERR_OOM;
     if (rc == SIGIL_OK) rc = options_given(req, r);
@@ -259,9 +282,22 @@ int sigil_collect(const sigil_sync_request *req, sigil_sync_result **out) {
            : cart_platform(req) ? sigil_sync_collect_gb(&x, r)
                               : collect_any(&x, r);
     }
+    if (rc == SIGIL_OK) rc = place_unit(&x, r);
     if (rc == SIGIL_OK) rc = finish(&x, r, true);
     sigil_sync_ctx_close(&x);
     return hand_back(r, rc, out);
+}
+
+int sigil_collect(const sigil_sync_request *req, sigil_sync_result **out) {
+    return collect_unit(req, SYNC_UNIT_RESULT, NULL, out);
+}
+
+int sigil_collect_to(const sigil_sync_request *req, const sigil_unit_sink *sink, sigil_sync_result **out) {
+    if (sink && (sink->struct_version != SIGIL_UNIT_SINK_V1 || !sink->write_at)) {
+        if (out) *out = NULL;
+        return SIGIL_ERR_INVALID_ARG;
+    }
+    return collect_unit(req, sink ? SYNC_UNIT_SINK : SYNC_UNIT_NONE, sink, out);
 }
 
 /* ---- restore ------------------------------------------------------------------ */
@@ -364,23 +400,44 @@ static void restored_artifact(const sigil_sync_ctx *x, const sigil_sync_saves *i
 }
 
 #define MARKER_JSON_MAX 1024u
+#define MARKER_MAGIC_LEN 8u
+#define MARKER_TAIL (MARKER_MAGIC_LEN + 4u)
+#define MARKER_MAX (MARKER_JSON_MAX + MARKER_TAIL)
 
-size_t sigil_sync_unmarked_len(const uint8_t *unit, size_t len, bool *marked) {
-    static const uint8_t MAGIC[] = { 'A', 'R', 'G', 'O', 'S', 'Y', 0x01, 0x00 };
+/* The bytes of the hardcore marker that ends `tail`, the last `len` bytes of
+ * a unit, or of the whole unit when shorter; 0 when it ends in none. A marker
+ * is at most MARKER_MAX bytes, so the last MARKER_MAX bytes settle it. */
+static size_t marker_bytes(const uint8_t *tail, size_t len) {
+    static const uint8_t MAGIC[MARKER_MAGIC_LEN] = { 'A', 'R', 'G', 'O', 'S', 'Y', 0x01, 0x00 };
     static const char HARDCORE[] = "\"h\":true";
-    *marked = false;
-    size_t tail = sizeof(MAGIC) + 4;
-    if (len < tail || memcmp(unit + len - sizeof(MAGIC), MAGIC, sizeof(MAGIC)) != 0) return len;
-    uint32_t json = sigil_read_le32(unit + len - tail);
-    if (json > MARKER_JSON_MAX || json > len - tail) return len;
-    const uint8_t *start = unit + len - tail - json;
+    if (len < MARKER_TAIL || memcmp(tail + len - MARKER_MAGIC_LEN, MAGIC, MARKER_MAGIC_LEN) != 0) return 0;
+    uint32_t json = sigil_read_le32(tail + len - MARKER_TAIL);
+    if (json > MARKER_JSON_MAX || json > len - MARKER_TAIL) return 0;
+    const uint8_t *start = tail + len - MARKER_TAIL - json;
     bool hardcore = false;
     for (size_t i = 0; i + sizeof(HARDCORE) - 1 <= json && !hardcore; i++) {
         hardcore = memcmp(start + i, HARDCORE, sizeof(HARDCORE) - 1) == 0;
     }
-    if (!hardcore) return len;
-    *marked = true;
-    return len - tail - json;
+    return hardcore ? MARKER_TAIL + json : 0;
+}
+
+size_t sigil_sync_unmarked_len(const uint8_t *unit, size_t len, bool *marked) {
+    size_t window = len < MARKER_MAX ? len : MARKER_MAX;
+    size_t marker = marker_bytes(unit + len - window, window);
+    *marked = marker > 0;
+    return len - marker;
+}
+
+int sigil_sync_unmarked_len_io(const sigil_io *unit, uint64_t len, uint64_t *out, bool *marked) {
+    uint8_t tail[MARKER_MAX];
+    size_t window = len < MARKER_MAX ? (size_t)len : MARKER_MAX;
+    *out = len;
+    *marked = false;
+    if (sigil_io_read_exact(unit, len - window, tail, window) != SIGIL_OK) return SIGIL_ERR_IO;
+    size_t marker = marker_bytes(tail, window);
+    *marked = marker > 0;
+    *out = len - marker;
+    return SIGIL_OK;
 }
 
 /* Restore on a card or volume platform. `received_len` is the unit's length
@@ -406,16 +463,60 @@ static int restore_units(sigil_sync_ctx *x, const uint8_t *unit, size_t unit_len
     return rc;
 }
 
-int sigil_restore(const sigil_sync_request *req, const uint8_t *unit, size_t unit_len, sigil_sync_result **out) {
-    if (!out) return SIGIL_ERR_INVALID_ARG;
+/* All `len` bytes of `io`, malloc'd. */
+static int read_whole(const sigil_io *io, uint64_t len, uint8_t **out) {
     *out = NULL;
-    if (!request_valid(req) || !req->write || !unit) return SIGIL_ERR_INVALID_ARG;
+    if (len >= SIZE_MAX) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    uint8_t *buf = (uint8_t *)malloc(len ? (size_t)len : 1);
+    if (!buf) return SIGIL_ERR_OOM;
+    if (sigil_io_read_exact(io, 0, buf, (size_t)len) != SIGIL_OK) {
+        free(buf);
+        return SIGIL_ERR_IO;
+    }
+    *out = buf;
+    return SIGIL_OK;
+}
+
+/* The unit's saves as the platform's restore takes them: a layout with
+ * profiles reads them through `unit`, every other one from memory, `data`
+ * when the caller gave the unit in memory, else `unit` read whole. */
+static int restore_saves(sigil_sync_ctx *x, const sigil_layout *layout, const sigil_io *unit, uint64_t len,
+                         const uint8_t *data, uint64_t saves_len, sigil_sync_result *r, char local_identity[33]) {
+    const sigil_sync_request *req = x->req;
+    if (layout->profiles) {
+        sigil_range_view view;
+        sigil_io saves;
+        sigil_io_over_range(&saves, &view, unit, 0, saves_len);
+        return sigil_sync_restore_profiles(x, layout->profiles, &saves, r, local_identity);
+    }
+    uint8_t *held = NULL;
+    int rc = data ? SIGIL_OK : read_whole(unit, len, &held);
+    const uint8_t *bytes = data ? data : held;
+    size_t unit_len = (size_t)len, sl = (size_t)saves_len;
+    if (rc == SIGIL_OK) {
+        rc = layout->xbox_drive ? sigil_sync_restore_xbox(x, bytes, sl, r, local_identity)
+           : n64_cart(req)    ? sigil_sync_restore_n64(x, bytes, sl, unit_len, r, local_identity)
+           : nds_cart(req)    ? sigil_sync_restore_nds(x, bytes, sl, unit_len, r, local_identity)
+           : sega_cart(req)   ? sigil_sync_restore_genesis(x, bytes, sl, unit_len, r, local_identity)
+           : gba_cart(req)    ? sigil_sync_restore_gba(x, bytes, sl, unit_len, r, local_identity)
+           : cart_platform(req) ? sigil_sync_restore_gb(x, bytes, sl, unit_len, r, local_identity)
+                              : restore_units(x, bytes, sl, unit_len, r, local_identity);
+    }
+    free(held);
+    return rc;
+}
+
+/* Restore from the `len` bytes of `unit`; `data` holds the same bytes when
+ * the caller gave the unit in memory, else NULL. */
+static int restore_unit(const sigil_sync_request *req, const sigil_io *unit, uint64_t len, const uint8_t *data,
+                        bool streaming, sigil_sync_result **out) {
     const sigil_layout *layout = sigil_layout_find(req->save.layout, req->save.platform);
     sigil_sync_kind files;
     const sigil_sync_kind *kind = kind_for(req, layout, &files);
     if (!kind) return plain_files(req, layout) ? SIGIL_ERR_INVALID_ARG : SIGIL_ERR_UNSUPPORTED_FORMAT;
     sigil_sync_ctx x;
     int rc = sigil_sync_ctx_open(&x, req, kind);
+    x.streaming = streaming;
     sigil_sync_result *r = rc == SIGIL_OK ? new_result() : NULL;
     if (rc == SIGIL_OK && !r) rc = SIGIL_ERR_OOM;
     if (rc == SIGIL_OK) rc = options_given(req, r);
@@ -423,18 +524,15 @@ int sigil_restore(const sigil_sync_request *req, const uint8_t *unit, size_t uni
 
     char local_identity[33] = "";
     bool marked = false;
-    size_t saves_len = sigil_sync_unmarked_len(unit, unit_len, &marked);
-    if (r) r->hardcore_marker = marked;
-    if (rc == SIGIL_OK) {
-        rc = layout->profiles ? sigil_sync_restore_profiles(&x, layout->profiles, unit, saves_len, r, local_identity)
-           : layout->xbox_drive ? sigil_sync_restore_xbox(&x, unit, saves_len, r, local_identity)
-           : n64_cart(req)    ? sigil_sync_restore_n64(&x, unit, saves_len, unit_len, r, local_identity)
-           : nds_cart(req)    ? sigil_sync_restore_nds(&x, unit, saves_len, unit_len, r, local_identity)
-           : sega_cart(req)   ? sigil_sync_restore_genesis(&x, unit, saves_len, unit_len, r, local_identity)
-           : gba_cart(req)    ? sigil_sync_restore_gba(&x, unit, saves_len, unit_len, r, local_identity)
-           : cart_platform(req) ? sigil_sync_restore_gb(&x, unit, saves_len, unit_len, r, local_identity)
-                              : restore_units(&x, unit, saves_len, unit_len, r, local_identity);
+    uint64_t saves_len = len;
+    if (data) {
+        saves_len = sigil_sync_unmarked_len(data, (size_t)len, &marked);
+    } else {
+        int marker_rc = sigil_sync_unmarked_len_io(unit, len, &saves_len, &marked);
+        if (rc == SIGIL_OK) rc = marker_rc;
     }
+    if (r) r->hardcore_marker = marked;
+    if (rc == SIGIL_OK) rc = restore_saves(&x, layout, unit, len, data, saves_len, r, local_identity);
     if (rc == SIGIL_OK && req->mode == SIGIL_SYNC_UNMANAGED) {
         char both[80];
         snprintf(both, sizeof(both), "%s\t%s", r->identity_hash, local_identity);
@@ -444,6 +542,25 @@ int sigil_restore(const sigil_sync_request *req, const uint8_t *unit, size_t uni
     if (rc == SIGIL_OK) r->changed = 0;
     sigil_sync_ctx_close(&x);
     return hand_back(r, rc, out);
+}
+
+int sigil_restore(const sigil_sync_request *req, const uint8_t *unit, size_t unit_len, sigil_sync_result **out) {
+    if (!out) return SIGIL_ERR_INVALID_ARG;
+    *out = NULL;
+    if (!request_valid(req) || !req->write || !unit) return SIGIL_ERR_INVALID_ARG;
+    sigil_mem_view view;
+    sigil_io io;
+    sigil_io_over_mem(&io, &view, unit, unit_len);
+    return restore_unit(req, &io, unit_len, unit, false, out);
+}
+
+int sigil_restore_from(const sigil_sync_request *req, const sigil_io *unit, sigil_sync_result **out) {
+    if (!out) return SIGIL_ERR_INVALID_ARG;
+    *out = NULL;
+    if (!request_valid(req) || !req->write || !unit || !unit->read || !unit->size) return SIGIL_ERR_INVALID_ARG;
+    int64_t size = unit->size(unit->ctx);
+    if (size < 0) return SIGIL_ERR_INVALID_ARG;
+    return restore_unit(req, unit, (uint64_t)size, NULL, true, out);
 }
 
 void sigil_sync_result_free(sigil_sync_result *result) {

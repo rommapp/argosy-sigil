@@ -177,6 +177,7 @@ set(SIGIL_SOURCES
     src/sync_gba.c
     src/sync_xbox360.c
     src/zip_mem.c
+    src/zip_stream.c
     src/save_names.c
     src/disk_image.c
     src/fatx.c

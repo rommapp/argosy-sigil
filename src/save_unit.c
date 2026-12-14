@@ -7,7 +7,6 @@
 
 #define UNIT_MAX_MEMBERS  64
 #define UNIT_MAX_UNKEYED  16
-#define HASH_IO_BUF       (64u * 1024u)
 
 /* ---- base name ---------------------------------------------------------- */
 
@@ -495,23 +494,7 @@ static int collect(const sigil_layout *layout, const sigil_save_request *req,
 /* ---- hashing --------------------------------------------------------------- */
 
 static int md5_stream(const sigil_io *io, char out_hex[33]) {
-    uint8_t *buf = (uint8_t *)malloc(HASH_IO_BUF);
-    if (!buf) return SIGIL_ERR_OOM;
-    sigil_md5 m;
-    sigil_md5_init(&m);
-    uint64_t off = 0;
-    for (;;) {
-        int got = io->read(io->ctx, off, buf, HASH_IO_BUF);
-        if (got < 0) { free(buf); return SIGIL_ERR_IO; }
-        if (got == 0) break;
-        sigil_md5_update(&m, buf, (size_t)got);
-        off += (uint64_t)got;
-    }
-    free(buf);
-    uint8_t digest[16];
-    sigil_md5_final(&m, digest);
-    sigil_md5_hex(digest, out_hex);
-    return SIGIL_OK;
+    return sigil_io_md5(io, UINT64_MAX, out_hex, NULL);
 }
 
 typedef struct {

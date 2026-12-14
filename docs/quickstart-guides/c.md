@@ -333,7 +333,8 @@ files, companions, refusals); each system's page under
 
 ```c
 typedef struct {
-    uint32_t struct_version;          /* SIGIL_SYNC_REQUEST_V2; _V1 for a request without write_at. */
+    uint32_t struct_version;          /* SIGIL_SYNC_REQUEST_V3; _V2 for a request without write_from,
+                                         _V1 for one without write_at. */
     sigil_save_request save;          /* As for sigil_save_resolve. save.open is required. */
     const char *const *game_ids;      /* Every id the game's saves may carry: all discs of a set. */
     size_t game_id_count;
@@ -365,6 +366,9 @@ typedef struct {
                                          once the bytes are stored. An Xbox drive image then gets only the
                                          parts that change, in place, instead of going to `write` whole; see
                                          docs/sync.md, "Writing and removing", for what a stop leaves. */
+    sigil_save_write_from_fn write_from; /* restore, optional, with SIGIL_SYNC_REQUEST_V3: writes one file of
+                                         the save root whole from a stream, under write's contract; a unit
+                                         member never has to sit in memory. docs/sync.md, "Large saves". */
 } sigil_sync_request;
 
 typedef struct {
@@ -378,6 +382,10 @@ typedef struct {
 int sigil_collect(const sigil_sync_request *req, sigil_sync_result **out);
 int sigil_restore(const sigil_sync_request *req, const uint8_t *unit, size_t unit_len,
                   sigil_sync_result **out);
+/* The same calls for a unit too large to hold: collect_to writes the unit through a sink (NULL for
+ * hashes only), restore_from reads it from a sigil_io. docs/sync.md, "Large saves". */
+int sigil_collect_to(const sigil_sync_request *req, const sigil_unit_sink *sink, sigil_sync_result **out);
+int sigil_restore_from(const sigil_sync_request *req, const sigil_io *unit, sigil_sync_result **out);
 void sigil_sync_result_free(sigil_sync_result *result);
 
 typedef struct {
@@ -419,6 +427,8 @@ typedef struct {
                                          saves' own records name as the one they were made under (a
                                          Xenia Canary save's header); "" when they name none or differ.
                                          Collect reads the saves, restore the unit. */
+    uint64_t unit_size;               /* struct_version >= SIGIL_SYNC_RESULT_V3, collect: the unit's length,
+                                         also when it went to a sink or was only hashed. */
 } sigil_sync_result;
 
 typedef struct {

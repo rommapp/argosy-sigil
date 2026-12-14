@@ -37,8 +37,11 @@ extern "C" {
 #define SIGIL_CARD_LISTING_V1 1u
 #define SIGIL_SYNC_REQUEST_V1 1u
 #define SIGIL_SYNC_REQUEST_V2 2u   /* adds write_at */
+#define SIGIL_SYNC_REQUEST_V3 3u   /* adds write_from */
 #define SIGIL_SYNC_RESULT_V1  1u
 #define SIGIL_SYNC_RESULT_V2  2u
+#define SIGIL_SYNC_RESULT_V3  3u   /* adds unit_size */
+#define SIGIL_UNIT_SINK_V1    1u
 #define SIGIL_SUPPORT_V1  1u
 #define SIGIL_OPTIONS_V1  1u
 
@@ -600,6 +603,25 @@ typedef int (*sigil_save_remove_fn)(void *ctx, const char *relative_path);
 typedef int (*sigil_save_write_at_fn)(void *ctx, const char *relative_path, uint64_t offset, const uint8_t *data,
                                       size_t len);
 
+/* Writes one file of the save root, whole, from the stream `src`, reading it
+ * from offset 0 to its end in the chunks the callback picks; returns 0 once
+ * the file is stored. The contract is `write`'s: a write that fails leaves the
+ * file as it was, as a temporary file beside it renamed over it does. `src`
+ * stays valid only for the call. */
+typedef int (*sigil_save_write_from_fn)(void *ctx, const char *relative_path, const sigil_io *src);
+
+/* Where sigil_collect_to puts the unit. write_at stores `len` bytes at byte
+ * `offset` of the unit and returns 0, anything else to stop the collect with
+ * SIGIL_ERR_IO. Collect writes the unit front to back, except that it writes
+ * a member's CRC and sizes again, 12 bytes inside the member's local header,
+ * once the member's bytes are through; the unit is whole only once collect
+ * returns SIGIL_OK, and on any other return what the sink holds is not a unit. */
+typedef struct {
+    uint32_t struct_version;   /* SIGIL_UNIT_SINK_V1 */
+    int    (*write_at)(void *ctx, uint64_t offset, const void *data, size_t len);
+    void    *ctx;
+} sigil_unit_sink;
+
 typedef enum {
     SIGIL_SYNC_MANAGED = 0,   /* the caller launches the game and calls collect after it closes */
     SIGIL_SYNC_UNMANAGED      /* the game runs outside the caller, which syncs on its own schedule */
@@ -624,7 +646,8 @@ typedef struct {
 } sigil_sync_companion_result;
 
 typedef struct {
-    uint32_t              struct_version;   /* SIGIL_SYNC_REQUEST_V2, or _V1 for a request that ends before write_at */
+    uint32_t              struct_version;   /* SIGIL_SYNC_REQUEST_V3; _V2 for a request that ends before write_from,
+                                               _V1 for one that ends before write_at */
     sigil_save_request    save;             /* the emulator, content, options and save root; save.open is required */
     const char *const    *game_ids;         /* every id the game's saves may carry, as disc identification reports
                                                them: all discs of a set, and PCSX2's memcardFilters for PS2 */
@@ -662,13 +685,21 @@ typedef struct {
                                                game's save folders on it either as it was or as the unit has it; space
                                                nothing refers to is all it can leave behind (docs/platforms/xbox.md,
                                                "Writing in parts") */
+    sigil_save_write_from_fn write_from;    /* restore, optional, read when struct_version is SIGIL_SYNC_REQUEST_V3 or
+                                               later: writes a file of the save root from a stream, called with
+                                               write_ctx. On a layout with profiles, restore hands each unit member
+                                               to it as a stream over the unit, so no member is held whole in
+                                               memory, and reads the file back in chunks to check its length and
+                                               MD5. NULL, or an older request, has restore read each member whole
+                                               and hand it to `write` */
 } sigil_sync_request;
 
 typedef struct {
-    uint32_t  struct_version;                  /* SIGIL_SYNC_RESULT_V2 */
+    uint32_t  struct_version;                  /* SIGIL_SYNC_RESULT_V3 */
     char      artifact[SIGIL_SAVE_ENTRY_MAX];  /* the file name the unit travels under */
     int       shape;                           /* sigil_save_shape */
-    uint8_t  *data;                            /* collect: the unit to upload; NULL when the game has no saves */
+    uint8_t  *data;                            /* sigil_collect: the unit to upload; NULL when the game has no saves.
+                                                  sigil_collect_to: always NULL, the unit went to the sink */
     size_t    len;
     char      content_hash[33];                /* RomM content_hash of the unit */
     char      identity_hash[33];               /* hash over the saves themselves, unmoved by timestamps and placement */
@@ -714,6 +745,9 @@ typedef struct {
                                                   were made under, as Xenia keeps it in a save's header; collect
                                                   reads the saves on disk, restore the unit. Empty when the
                                                   records name none, or name different ones */
+    uint64_t  unit_size;                       /* struct_version >= SIGIL_SYNC_RESULT_V3, collect: the unit's length
+                                                  in bytes, as `len` gives it, as the sink got it, or, with no
+                                                  sink, as it would be; 0 when the game has no saves */
 } sigil_sync_result;
 
 /* Gathers the game's saves into one unit. Returns SIGIL_ERR_DAMAGED as restore does,
@@ -721,6 +755,19 @@ typedef struct {
  * SIGIL_ERR_INVALID_ARG naming an option the request lacks as restore does; *out then names
  * the file, files or option in `problem`. */
 SIGIL_API int  sigil_collect(const sigil_sync_request *req, sigil_sync_result **out);
+/* sigil_collect, with the unit written to `sink` instead of returned in `data`, which stays NULL.
+ * On a layout with profiles the unit goes out member by member, each read from save.open in
+ * chunks, so sigil never holds a member or the unit whole; other units are built whole as
+ * sigil_collect builds them, then written. Companion units and `holding` still come back in the
+ * result. A NULL sink is a hash-only collect: every member is read and hashed, nothing is
+ * written, and the result is what sigil_collect gives apart from `data` and `len` (NULL, 0);
+ * `unit_size` says how long the unit would be. Refusals are sigil_collect's, and also:
+ *   SIGIL_ERR_UNSUPPORTED_FORMAT  the unit would reach 4 GiB or hold more than 65535 files, past
+ *                                 what a zip without zip64 holds; nothing past that point is written.
+ *   SIGIL_ERR_IO                  a file read through save.open gives more or fewer bytes than its
+ *                                 stream's size says, or the sink's write_at fails.
+ * A sink with another struct_version or no write_at is SIGIL_ERR_INVALID_ARG. */
+SIGIL_API int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_sink *sink, sigil_sync_result **out);
 /* Puts the unit `unit` back into the save root through req->write, then reads it back to verify.
  * Each of these refusals writes nothing:
  *   SIGIL_ERR_CONFLICT     the saves on disk changed since the last sync and req->overwrite_local is 0.
@@ -760,6 +807,14 @@ SIGIL_API int  sigil_collect(const sigil_sync_request *req, sigil_sync_result **
  * With these, *out is set as well; free it as usual. */
 SIGIL_API int  sigil_restore(const sigil_sync_request *req, const uint8_t *unit, size_t unit_len,
                              sigil_sync_result **out);
+/* sigil_restore, reading the unit through `unit`, whose size must be known. On a layout with
+ * profiles sigil reads the unit's central directory and each member in chunks (a stored member
+ * as a range of `unit`, a deflated one inflated as it is read), hashes the files on disk in
+ * chunks, and writes each member through req->write_from (SIGIL_SYNC_REQUEST_V3), or `write`
+ * with that one member read whole; Argosy's hardcore marker is found by reading the unit's last
+ * bytes. Other units are read whole, then restored as sigil_restore restores them. Refusals are
+ * sigil_restore's; a stream that won't read is SIGIL_ERR_IO. */
+SIGIL_API int  sigil_restore_from(const sigil_sync_request *req, const sigil_io *unit, sigil_sync_result **out);
 SIGIL_API void sigil_sync_result_free(sigil_sync_result *result);
 /* Writes to `out` the identity_hash that collect and restore give `unit`, a unit as RomM stores it,
  * for a game on `platform` (a slug) whose ROM has the SIGIL_FEATURE_* bits `features`. Only gb and

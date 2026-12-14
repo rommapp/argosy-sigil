@@ -464,6 +464,8 @@ typedef struct {
 /**
  * A zip of `members` in the given order, stored uncompressed with fixed
  * times, so the same members always give the same bytes. `*out` is malloc'd.
+ * SIGIL_ERR_UNSUPPORTED_FORMAT, before anything is allocated, for a zip that
+ * would pass SIGIL_ZIP32_MAX bytes or SIGIL_ZIP32_FILES files.
  */
 int sigil_zip_store(const sigil_zip_member *members, size_t count, uint8_t **out, size_t *len);
 
@@ -492,6 +494,127 @@ int sigil_zip_set_stamps(uint8_t *zip, size_t len, const sigil_zip_stamp *stamps
 
 /** The time and date of each file entry of `zip`, in the order sigil_zip_read_mem gives the files; `*out` is malloc'd. */
 int sigil_zip_get_stamps(const uint8_t *zip, size_t len, sigil_zip_stamp **out, size_t *count);
+
+/* ---- units as streams (zip_stream.c) ---------------------------------------- */
+
+/** The bytes a stream is read and written in. */
+#define SIGIL_STREAM_CHUNK (1024u * 1024u)
+
+/** The longest zip without zip64: up to this length every offset and size in it stays below 0xFFFFFFFF,
+ *  the value that marks a zip64 field. */
+#define SIGIL_ZIP32_MAX 0xFFFFFFFFull
+
+/** The most files a zip without zip64 lists. */
+#define SIGIL_ZIP32_FILES 0xFFFFu
+
+/** What a sigil_io over memory reads; it stays alive as long as the stream. */
+typedef struct {
+    const uint8_t *data;
+    size_t         len;
+} sigil_mem_view;
+
+/** Makes `io` a stream over `len` bytes at `data`, through `view`; it has no close. */
+void sigil_io_over_mem(sigil_io *io, sigil_mem_view *view, const uint8_t *data, size_t len);
+
+/** What a sigil_io over part of another reads; it stays alive as long as the stream. */
+typedef struct {
+    const sigil_io *base;
+    uint64_t        off;
+    uint64_t        len;
+} sigil_range_view;
+
+/** Makes `io` a stream over the `len` bytes of `base` from `off`, through `view`; it has no close. */
+void sigil_io_over_range(sigil_io *io, sigil_range_view *view, const sigil_io *base, uint64_t off, uint64_t len);
+
+/**
+ * The MD5 of all of `io`'s bytes, read in chunks, and how many there were in
+ * `*len` when given. SIGIL_ERR_UNSUPPORTED_FORMAT when the stream says or
+ * turns out to be longer than `cap` bytes, SIGIL_ERR_IO when a read fails.
+ */
+int sigil_io_md5(const sigil_io *io, uint64_t cap, char out[33], uint64_t *len);
+
+/** A unit_sink over memory: a fixed buffer, or one grown to fit when `fixed` is NULL. */
+typedef struct {
+    uint8_t *data;
+    size_t   len;    /* bytes up to the furthest written */
+    size_t   cap;
+    bool     grows;
+    bool     oom;    /* a write failed for want of memory */
+} sigil_mem_sink;
+
+/** Makes `sink` write into `mem`: over `fixed_len` bytes at `fixed`, or a buffer it grows when `fixed` is NULL. */
+void sigil_mem_sink_init(sigil_mem_sink *mem, sigil_unit_sink *sink, uint8_t *fixed, size_t fixed_len);
+
+/** One file a sigil_zip_writer has written. */
+typedef struct {
+    char     name[SIGIL_SAVE_ENTRY_MAX];
+    uint32_t crc;
+    uint32_t size;
+    uint32_t offset;
+} sigil_zip_written;
+
+/**
+ * A stored zip written file by file into a sink, in sigil_zip_store's form
+ * byte for byte: local header, bytes, then the central directory and its end.
+ * With no sink it only counts the bytes the zip would take.
+ */
+typedef struct {
+    const sigil_unit_sink *sink;
+    uint64_t               at;           /* bytes of the zip so far */
+    uint64_t               member_cap;   /* the most bytes one file may hold */
+    uint8_t               *chunk;
+    sigil_zip_written     *files;
+    size_t                 count;
+    size_t                 room;
+} sigil_zip_writer;
+
+int sigil_zip_writer_open(sigil_zip_writer *w, const sigil_unit_sink *sink, uint64_t member_cap);
+/**
+ * Writes file `name` from `src`, read in chunks: the local header with the
+ * size `src` states, the bytes, then the CRC and sizes written again into the
+ * header. `md5` gets the MD5 of the bytes when given.
+ * SIGIL_ERR_INVALID_ARG for an empty or overlong name; SIGIL_ERR_UNSUPPORTED_FORMAT
+ * when the file is longer than member_cap, the zip would pass SIGIL_ZIP32_MAX
+ * or list more than SIGIL_ZIP32_FILES files; SIGIL_ERR_IO when `src` gives
+ * more or fewer bytes than its size states, a read fails, or the sink refuses.
+ */
+int sigil_zip_writer_add(sigil_zip_writer *w, const char *name, const sigil_io *src, char md5[33]);
+/** Writes the central directory and its end; w->at is then the zip's length. */
+int sigil_zip_writer_finish(sigil_zip_writer *w);
+void sigil_zip_writer_close(sigil_zip_writer *w);
+
+/** One file of a zip read through a sigil_io. */
+typedef struct {
+    char     name[SIGIL_SAVE_ENTRY_MAX];
+    uint16_t method;     /* 0 stored, 8 deflated */
+    uint32_t crc;
+    uint64_t comp;       /* bytes in the zip */
+    uint64_t size;       /* bytes once inflated */
+    uint64_t data_off;   /* where the bytes start in the zip */
+} sigil_zip_entry;
+
+/**
+ * The files of the zip `io` holds, in central-directory order, folder entries
+ * left out; `*out` is malloc'd. It checks what sigil_zip_read_mem checks
+ * before it reads a file's bytes, and refuses the same way:
+ * SIGIL_ERR_UNSUPPORTED_FORMAT when it isn't a zip, a file is encrypted, uses
+ * another method or is larger than `max_member`. SIGIL_ERR_IO when `io`
+ * won't read.
+ */
+int sigil_zip_index(const sigil_io *io, uint64_t max_member, sigil_zip_entry **out, size_t *count);
+/**
+ * Reads entry `e` of `zip` through in chunks into `md5`.
+ * SIGIL_ERR_UNSUPPORTED_FORMAT when it doesn't inflate to exactly its size or
+ * fails its CRC, as sigil_zip_read_mem refuses it; SIGIL_ERR_IO when `zip`
+ * won't read.
+ */
+int sigil_zip_entry_md5(const sigil_io *zip, const sigil_zip_entry *e, char md5[33]);
+/**
+ * A stream of entry `e`'s bytes: a range of `zip` when stored, inflated as it
+ * is read when deflated (a read behind the last one starts inflating again
+ * from the entry's first byte). `zip` outlives it. Close with sigil_io_close.
+ */
+int sigil_zip_entry_open(const sigil_io *zip, const sigil_zip_entry *e, sigil_io **out);
 
 /** The one file holding a backup RAM device for the request's game. */
 typedef struct {
