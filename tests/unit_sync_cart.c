@@ -172,6 +172,8 @@ static void check_m64p_first_save(void) {
         mem_file *f = CASES[i].file ? root_find(&root, CASES[i].file) : NULL;
         bool written = f && f->len >= sizeof(eep) && memcmp(f->data, eep, sizeof(eep)) == 0;
         if (rc != CASES[i].rc || (CASES[i].file ? !written || root.count != 1 : root.writes != 0)) {
+            fprintf(stderr, "  rc %d, problem '%s', %zu files:\n", rc, w ? w->problem : "", root.count);
+            for (size_t k = 0; k < root.count; k++) fprintf(stderr, "    %s (%zu bytes)\n", root.files[k].path, root.files[k].len);
             fail(CASES[i].goodname ? CASES[i].goodname : "no goodname",
                  CASES[i].file ? "the eeprom goes in the file mupen64plus names" : "SIGIL_ERR_NO_TARGET, nothing written");
         }
