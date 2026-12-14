@@ -105,6 +105,7 @@ GBA_FLASH_RTC = sigil.SigilResult.persisted("gba", "", "", sigil.FEATURE_GBA_FLA
 NDS = sigil.SigilResult.persisted("nds", "", "", 0)
 MEGA_DRIVE = sigil.SigilResult.persisted("genesis", "", "", 0)
 N64 = sigil.SigilResult.persisted("n64", "NTEA", "NTEA", 0, n64_header="1080 SNOWBOARDING")
+CDI = sigil.SigilResult.persisted("cdi", "", "", 0)
 
 _GB_RAM = bytes((i * 7) & 0xFF for i in range(0x8000))
 _GB_CLOCK = bytes(range(48))
@@ -113,6 +114,7 @@ _GBA_CLOCK = bytes(range(1, 17))
 _NDS_SAVE = bytes(range(256)) * 32
 _MD_SAVE = bytes(i % 255 + 1 for i in range(0x400))
 _N64_EEPROM = bytes((i * 3) & 0xFF for i in range(0x200))
+_CDI_NVRAM = bytes((i * 11) & 0xFF for i in range(0x2000))
 
 
 def _n64_blob() -> bytes:
@@ -183,6 +185,10 @@ CART_CASES = {
     "n64 collect neutral zip": _collected(N64, "mupen64plus_next", "1080.z64", {"1080.srm": _n64_blob()}),
     "n64 restore neutral zip": _restored(N64, "mupen64plus_next", "1080.z64", _N64_ZIP),
     "n64 restore raw eeprom": _restored(N64, "mupen64plus_next", "1080.z64", _N64_EEPROM),
+    "cdi collect raw": _collected(CDI, "opencdi", "Game.cue", {"Game.srm": _CDI_NVRAM}),
+    "cdi restore raw, hardcore marker": _restored(CDI, "opencdi", "Game.cue", _marked(_CDI_NVRAM)),
+    "cdi restore folder zip": _restored(CDI, "same_cdi", "Game.cue",
+                                        _stored_zip({"Game/cdimono1/mk48t08": _CDI_NVRAM})),
 }
 
 

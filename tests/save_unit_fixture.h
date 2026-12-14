@@ -53,7 +53,5 @@ static const uint8_t DEFLATED_ZIP[] = {
 #define RAW_HELLO_HASH        "5d41402abc4b2a76b9719d911017c592"
 /* Crystal.srm="AAAA", Crystal.rtc="BBBB" as a flat zip */
 #define MULTI_CRYSTAL_HASH    "7640a10b802d94ba9644ff4caa20c845"
-/* ULUS10064DATA00/PARAM.SFO="sfo", ULUS10064DATA00/DATA.BIN="data" */
-#define FOLDER_PSP_HASH       "40382d4f86536c9a4fbdbc2d9eb99e91"
 
 #endif

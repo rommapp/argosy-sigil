@@ -192,6 +192,7 @@ set(SIGIL_SOURCES
     src/scratch_gb.c
     src/sync_nds.c
     src/sync_genesis.c
+    src/sync_cdi.c
     src/sync_gba.c
     src/sync_xbox360.c
     src/zip_mem.c

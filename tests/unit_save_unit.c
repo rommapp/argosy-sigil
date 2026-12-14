@@ -828,13 +828,24 @@ static void test_arcade(void) {
     expect_members("mame2003 flat", u, SIGIL_SAVE_SHAPE_MULTI, want4, 2);
     sigil_save_unit_free(u);
 
-    const char *cdi_listing[] = { "same_cdi/nvram/Hotel Mario/cdi_nvram", "same_cdi/nvram/Hotel Mario/x.bin",
-                                  "same_cdi/nvram/Other/cdi_nvram" };
-    u = resolve("same_cdi folder", "same_cdi", "cdi", "Hotel Mario.chd", 0, NULL, 0, cdi_listing, 3, NULL);
+    const char *cdi_listing[] = { "same_cdi/nvram/Hotel Mario/cdimono1/mk48t08", "same_cdi/nvram/Hotel Mario/x.bin",
+                                  "same_cdi/nvram/Other/cdimono1/mk48t08", "Hotel Mario.srm" };
+    u = resolve("same_cdi nvram", "same_cdi", "cdi", "Hotel Mario.chd", 0, NULL, 0, cdi_listing, 4, NULL);
     if (!u) return;
-    const char *want5[] = { "same_cdi/nvram/Hotel Mario/cdi_nvram", "same_cdi/nvram/Hotel Mario/x.bin" };
-    expect_members("same_cdi folder", u, SIGIL_SAVE_SHAPE_FOLDER, want5, 2);
-    expect_str("same_cdi folder", u->members[0].entry, "Hotel Mario/cdi_nvram", "entry");
+    const char *want5[] = { "same_cdi/nvram/Hotel Mario/cdimono1/mk48t08" };
+    expect_members("same_cdi nvram", u, SIGIL_SAVE_SHAPE_SINGLE, want5, 1);
+    sigil_save_unit_free(u);
+
+    u = resolve("opencdi nvram", "opencdi", "philips-cd-i", "Hotel Mario.chd", 0, NULL, 0, cdi_listing, 4, NULL);
+    if (!u) return;
+    const char *want6[] = { "Hotel Mario.srm" };
+    expect_members("opencdi nvram", u, SIGIL_SAVE_SHAPE_SINGLE, want6, 1);
+    sigil_save_unit_free(u);
+
+    sigil_save_option shared[] = { { "opencdi_nvram_mode", "shared" } };
+    u = resolve("opencdi shared", "opencdi", "cdi", "Hotel Mario.chd", 0, shared, 1, cdi_listing, 4, NULL);
+    if (!u) return;
+    expect_members("opencdi shared", u, SIGIL_SAVE_SHAPE_NONE, NULL, 0);
     sigil_save_unit_free(u);
 }
 
@@ -860,8 +871,6 @@ static void test_hashes(void) {
         { "Quake.pure.zip", DEFLATED_ZIP, sizeof(DEFLATED_ZIP) },
         { "Zipped.srm", STORED_ZIP, sizeof(STORED_ZIP) },
         { "Zipped.rtc", bbbb, 4 },
-        { "same_cdi/nvram/ULUS10064DATA00/PARAM.SFO", (const uint8_t *)"sfo", 3 },
-        { "same_cdi/nvram/ULUS10064DATA00/DATA.BIN", (const uint8_t *)"data", 4 },
     };
     fake_root root = { files, sizeof(files) / sizeof(files[0]) };
 
@@ -928,21 +937,11 @@ static void test_hashes(void) {
         sigil_save_unit_free(u);
     }
 
-    const char *folder[] = { "same_cdi/nvram/ULUS10064DATA00/DATA.BIN", "same_cdi/nvram/ULUS10064DATA00/PARAM.SFO" };
-    u = resolve("folder hash", "same_cdi", "cdi", "ULUS10064DATA00.chd", 0, NULL, 0, folder, 2, &root);
-    if (u) {
-        expect_str("folder hash", u->members[0].entry, "ULUS10064DATA00/DATA.BIN", "entry");
-        expect_str("folder hash", u->content_hash, FOLDER_PSP_HASH, "hash");
-        expect_str("folder hash", u->artifact, "ULUS10064DATA00.zip", "artifact");
-        sigil_save_unit_free(u);
-    }
-
     struct { const char *label; const char *layout; const char *platform; const char *content;
              uint32_t features; const char *const *listing; size_t count; } later[] = {
         { "later raw", "mgba", "gb", "Hello.gb", 0, (const char *const[]){ "Hello.srm" }, 1 },
         { "later multi", "mgba", "gbc", "Crystal.gbc", SIGIL_FEATURE_RTC, multi, 2 },
         { "later zip", "dosbox_pure", "dos", "Doom.zip", 0, stored, 1 },
-        { "later folder", "same_cdi", "cdi", "ULUS10064DATA00.chd", 0, folder, 2 },
     };
     for (size_t i = 0; i < sizeof(later) / sizeof(later[0]); i++) {
         sigil_save_unit *named = resolve(later[i].label, later[i].layout, later[i].platform, later[i].content,

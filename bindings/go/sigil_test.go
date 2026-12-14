@@ -1053,27 +1053,19 @@ func TestHashOfAMissingMemberIsAnIOError(t *testing.T) {
 	}
 }
 
-func TestFolderLayoutListsAndHashesTheSubfolder(t *testing.T) {
+func TestALayoutListsAndHashesItsFileInASubfolder(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string][]byte{
-		"same_cdi/nvram/ULUS10064DATA00/PARAM.SFO": []byte("sfo"),
-		"same_cdi/nvram/ULUS10064DATA00/DATA.BIN":  []byte("data"),
+		"same_cdi/nvram/Hotel Mario/cdimono1/mk48t08": []byte("nvram"),
 	})
 
-	unit := locateAndHash(t, PersistedResult("cdi", "", "", 0), "same_cdi", "ULUS10064DATA00.chd", root)
-	if unit.Shape != SaveShapeFolder || unit.Artifact != "ULUS10064DATA00.zip" {
+	unit := locateAndHash(t, PersistedResult("cdi", "", "", 0), "same_cdi", "Hotel Mario.chd", root)
+	if unit.Shape != SaveShapeSingle || len(unit.Members) != 1 ||
+		unit.Members[0].Path != "same_cdi/nvram/Hotel Mario/cdimono1/mk48t08" {
 		t.Errorf("unit = %+v", unit)
 	}
-	entries := []string{}
-	for _, m := range unit.Members {
-		entries = append(entries, m.Entry)
-	}
-	sort.Strings(entries)
-	if !reflect.DeepEqual(entries, []string{"ULUS10064DATA00/DATA.BIN", "ULUS10064DATA00/PARAM.SFO"}) {
-		t.Errorf("entries = %v", entries)
-	}
-	want := rommZipHash(map[string][]byte{"ULUS10064DATA00/DATA.BIN": []byte("data"), "ULUS10064DATA00/PARAM.SFO": []byte("sfo")})
-	if unit.ContentHash != want {
+	sum := md5.Sum([]byte("nvram"))
+	if want := hex.EncodeToString(sum[:]); unit.ContentHash != want {
 		t.Errorf("ContentHash = %s, want %s", unit.ContentHash, want)
 	}
 }

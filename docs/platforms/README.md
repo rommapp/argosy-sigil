@@ -49,7 +49,7 @@ save folder; sigil never searches the drive.
 | WonderSwan | [wonderswan](wonderswan.md) | | no | located |
 | 3DO | [3do](3do.md) | | no | located |
 | DOS | [dos](dos.md) | | no | located |
-| CD-i | [cdi](cdi.md) | | no | located |
+| CD-i | [cdi](cdi.md) | `cdi` (layout rows) | no | synced |
 
 ## Layouts
 
@@ -122,6 +122,7 @@ section, fails `bindings/python/test_docs.py`.
 | `mame2003_plus` | [arcade](arcade.md) | MAME 2003-Plus | libretro core |
 | `dosbox_pure` | [dos](dos.md) | DOSBox Pure | libretro core |
 | `same_cdi` | [cdi](cdi.md) | SAME CDi | libretro core |
+| `opencdi` | [cdi](cdi.md) | OpenCDi | libretro core |
 | `nestopia` | [fds](fds.md) | Nestopia, FDS disks | libretro core |
 | `mupen64plus_next` | [n64](n64.md) | Mupen64Plus-Next | libretro core |
 | `parallel_n64` | [n64](n64.md) | ParaLLEl N64 | libretro core |
@@ -209,7 +210,9 @@ value, and the default is the first listed.
 | `flycast_standalone` | `{dc_vmu_id}_vmu_save_A1.bin`; other ports `vmu_save_{port}.bin` (shared) | `PerGameVmu=no`: `vmu_save_A1.bin` (shared) | yes for A1; send the container when shared |
 | `melonds` | `{stem}.sav` (DS) | | yes |
 | `desmume` | `{stem}.dsv`: the save padded to DeSmuME's size for it, then its footer (DS) | | yes |
-| `mednafen_ngp`, `opera`, `pokemini`, `handy`, `fbneo`, `mame2003_plus`, `dosbox_pure`, `same_cdi`, `nestopia` | see each platform's page | | located only |
+| `opencdi` | `{stem}.srm`: the 8 KiB NVRAM (CD-i) | `opencdi_nvram_mode=shared`: none | yes |
+| `same_cdi` | `same_cdi/nvram/{stem}/cdimono1/mk48t08`: the 8 KiB NVRAM (CD-i) | `same_cdi_nvram_saves=disabled`: none | yes |
+| `mednafen_ngp`, `opera`, `pokemini`, `handy`, `fbneo`, `mame2003_plus`, `dosbox_pure`, `nestopia` | see each platform's page | | located only |
 | `mupen64plus_next`, `parallel_n64` | `{stem}.srm` | | yes |
 | `mupen64plus_standalone` | `*-{n64_md5_8}.eep`, `.sra`, `.fla`, `.mpk` | | one of the game's files |
 | `m64plus_fz` | `GameData/*{n64_md5}/SramData/*.eep`, `.sra`, `.fla`, `.mpk` | | one of the game's files |

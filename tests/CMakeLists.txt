@@ -77,6 +77,8 @@ sigil_add_test(unit_sync_nds)
 target_include_directories(unit_sync_nds PRIVATE ${PROJECT_SOURCE_DIR}/src)
 sigil_add_test(unit_sync_genesis)
 target_include_directories(unit_sync_genesis PRIVATE ${PROJECT_SOURCE_DIR}/src)
+sigil_add_test(unit_sync_cdi)
+target_include_directories(unit_sync_cdi PRIVATE ${PROJECT_SOURCE_DIR}/src)
 sigil_add_test(unit_sync_cart)
 target_include_directories(unit_sync_cart PRIVATE ${PROJECT_SOURCE_DIR}/src)
 sigil_add_test(unit_gba)
@@ -94,7 +96,7 @@ target_include_directories(unit_rzip PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(unit_rzip PRIVATE sigil_zstd_compress sigil_zlib)
 # Builds a deflated unit and checks CRCs with zlib, and reaches sigil_zip_store.
 sigil_add_test(unit_sync_stream)
-target_include_directories(unit_sync_stream PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(unit_sync_stream PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(unit_sync_stream PRIVATE sigil_zlib)
 sigil_add_test(unit_save_unit)
 sigil_add_test(unit_utf8_paths)
@@ -122,6 +124,7 @@ foreach(t integration_card_ps1 integration_card_ps2 integration_card_gamecube
           integration_sync_volumes integration_sync_dreamcast integration_sync_gamecube
           integration_sync_companions integration_sync_profiles integration_sync_n64 integration_sync_gb
           integration_sync_nds integration_sync_genesis integration_sync_gba integration_sync_xbox
+          integration_sync_cdi
           integration_ps3)
     sigil_add_test(${t})
     target_include_directories(${t} PRIVATE ${PROJECT_SOURCE_DIR}/src)

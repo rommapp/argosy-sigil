@@ -315,6 +315,17 @@ int sigil_sync_collect_gba(sigil_sync_ctx *x, sigil_sync_result *r);
 int sigil_sync_restore_gba(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
                            char local_identity[33]);
 
+/* ---- the Philips CD-i's NVRAM (sync_cdi.c) ------------------------------------ */
+
+/** Collect on CD-i: the player's 8 KiB NVRAM, from OpenCDi's or SAME CDi's file. */
+int sigil_sync_collect_cdi(sigil_sync_ctx *x, sigil_sync_result *r);
+/**
+ * Restore on CD-i: the raw NVRAM, or SAME CDi's NVRAM folder zipped as
+ * clients uploaded it before sigil, written to the request's emulator's file.
+ */
+int sigil_sync_restore_cdi(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
+                           char local_identity[33]);
+
 /* ---- the original Xbox's hard drive (sync_xbox.c) ------------------------------ */
 
 /** Collect on Xbox: a zip of the game's UDATA and TDATA folders off the drive image's E:. */

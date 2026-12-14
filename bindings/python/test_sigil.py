@@ -854,6 +854,41 @@ def test_a_game_gear_save_restores_for_picodrive_at_its_32_kib(tmp_path):
     assert unit.artifact == "Game.srm"
 
 
+CDI = sigil.SigilResult.persisted("cdi", "", "", 0)
+SAME_CDI_NVRAM = "same_cdi/nvram/Game/cdimono1/mk48t08"
+
+
+def test_a_cdi_save_crosses_between_opencdi_and_same_cdi(tmp_path):
+    opencdi, same, back = tmp_path / "opencdi", tmp_path / "same", tmp_path / "back"
+    for folder in (opencdi, same, back):
+        folder.mkdir()
+    nvram = bytes(range(256)) * 32
+    (opencdi / "Game.srm").write_bytes(nvram)
+
+    unit = sigil.collect(CDI, "opencdi", "Game.chd", opencdi)
+    assert (unit.data, unit.artifact, unit.shape) == (nvram, "Game.srm", "single")
+
+    sigil.restore(unit.data, CDI, "same_cdi", "Game.chd", same)
+    assert (same / SAME_CDI_NVRAM).read_bytes() == nvram
+
+    again = sigil.collect(CDI, "same_cdi", "Game.chd", same)
+    assert again.identity_hash == unit.identity_hash
+    sigil.restore(again.data, CDI, "opencdi", "Game.chd", back)
+    assert (back / "Game.srm").read_bytes() == nvram
+
+
+def test_a_cdi_clock_tick_changes_content_but_not_identity(tmp_path):
+    nvram = bytearray(range(256)) * 32
+    (tmp_path / "Game.srm").write_bytes(nvram)
+    before = sigil.collect(CDI, "opencdi", "Game.chd", tmp_path)
+    nvram[0x1FF9] ^= 0x01
+    (tmp_path / "Game.srm").write_bytes(nvram)
+    after = sigil.collect(CDI, "opencdi", "Game.chd", tmp_path)
+
+    assert before.content_hash != after.content_hash
+    assert before.identity_hash == after.identity_hash
+
+
 def test_missing_rtc_is_expected_only_when_the_cart_has_a_clock():
     plain = sigil.locate_saves(GB, "gambatte", "game.gbc", listing=["game.srm"])
     clocked = sigil.locate_saves(GB_RTC, "gambatte", "game.gbc", listing=["game.srm"])
@@ -938,21 +973,17 @@ def test_option_gated_sidecar_and_shared_files():
     assert per_game.unkeyed == ()
 
 
-def test_folder_layout_lists_and_hashes_the_subfolder(tmp_path):
-    folder = tmp_path / "same_cdi" / "nvram" / "ULUS10064DATA00"
+def test_a_layout_lists_and_hashes_its_file_in_a_subfolder(tmp_path):
+    folder = tmp_path / "same_cdi" / "nvram" / "Hotel Mario" / "cdimono1"
     folder.mkdir(parents=True)
-    (folder / "PARAM.SFO").write_bytes(b"sfo")
-    (folder / "DATA.BIN").write_bytes(b"data")
+    (folder / "mk48t08").write_bytes(b"nvram")
     cdi = sigil.SigilResult.persisted("cdi", "", "", 0)
 
-    saves = sigil.hash_saves(sigil.locate_saves(cdi, "same_cdi", "ULUS10064DATA00.chd", save_root=tmp_path), tmp_path)
+    saves = sigil.hash_saves(sigil.locate_saves(cdi, "same_cdi", "Hotel Mario.chd", save_root=tmp_path), tmp_path)
 
-    assert saves.shape == "folder"
-    assert saves.artifact == "ULUS10064DATA00.zip"
-    assert sorted(m.entry for m in saves.members) == ["ULUS10064DATA00/DATA.BIN", "ULUS10064DATA00/PARAM.SFO"]
-    assert saves.content_hash == _romm_zip_hash(
-        {"ULUS10064DATA00/DATA.BIN": b"data", "ULUS10064DATA00/PARAM.SFO": b"sfo"}
-    )
+    assert saves.shape == "single"
+    assert [m.path for m in saves.members] == ["same_cdi/nvram/Hotel Mario/cdimono1/mk48t08"]
+    assert saves.content_hash == hashlib.md5(b"nvram").hexdigest()
 
 
 _SWITCH_DIR = Path(__file__).resolve().parents[2] / "tests/fixtures/saves/switch/files"

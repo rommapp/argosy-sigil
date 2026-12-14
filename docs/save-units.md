@@ -45,9 +45,6 @@ units.
 Roles: `PRIMARY` is the member that names the unit, `SIDECAR` is a
 core-owned companion file, `RTC` is `RETRO_MEMORY_RTC`.
 
-Folder members are archived from the folder's parent, so the zip holds
-`<folder>/<file>` the way a zipped save folder does.
-
 ## Stem
 
 `sigil_content_stem()` applies RetroArch's `runloop_path_set_basename`
@@ -102,8 +99,7 @@ into. Template variables: `{stem}`, `{romset}` (same as the stem),
 `{title_id}`, `{save_id}`, `{cart_size}`, `{nvram_version}`,
 `{left_index}`, `{right_index}`, `{pcsx2_slot1}`, `{pcsx2_slot2}`, `{xemu_hdd}`, `{x1box_hdd}`, `{dc_vmu_id}`, `{disc_id}`,
 `{pcsx_serial}`, `{gc_region}`, `{n64_header}`, `{n64_md5_8}`,
-`{n64_md5}`, `{n64_md5_n64}`, `{m64p_save_name}`. A template ending in `/` names a folder
-whose whole subtree is the member. A `*` in a template stands for any run
+`{n64_md5}`, `{n64_md5_n64}`, `{m64p_save_name}`. A `*` in a template stands for any run
 of characters within one path segment, never a `/`, for a name sigil can
 only partly spell: every listed file that fits is a member. When none is
 listed, the member is expected under the full name the row gives for a

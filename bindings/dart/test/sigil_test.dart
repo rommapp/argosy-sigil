@@ -649,24 +649,16 @@ void main() {
     expect(() => hashSaves(located, tempDir().path), throwsSigil<SigilIoException>());
   });
 
-  test('a folder layout lists and hashes the subfolder', () {
+  test('a layout lists and hashes its file in a subfolder', () {
     final root = tempDir().path;
     writeFiles(root, {
-      'same_cdi/nvram/ULUS10064DATA00/PARAM.SFO': utf8.encode('sfo'),
-      'same_cdi/nvram/ULUS10064DATA00/DATA.BIN': utf8.encode('data'),
+      'same_cdi/nvram/Hotel Mario/cdimono1/mk48t08': utf8.encode('nvram'),
     });
     final cdi = SigilResult.persisted(platformSlug: 'cdi', titleId: '', saveId: '', features: 0);
-    final unit = locateAndHash(cdi, 'same_cdi', 'ULUS10064DATA00.chd', root);
-    expect((unit.shape, unit.artifact), (SigilSaveShape.folder, 'ULUS10064DATA00.zip'));
-    expect(
-        unit.members.map((m) => m.entry).toList()..sort(), ['ULUS10064DATA00/DATA.BIN', 'ULUS10064DATA00/PARAM.SFO']);
-    expect(
-      unit.contentHash,
-      rommZipHash({
-        'ULUS10064DATA00/DATA.BIN': utf8.encode('data'),
-        'ULUS10064DATA00/PARAM.SFO': utf8.encode('sfo'),
-      }),
-    );
+    final unit = locateAndHash(cdi, 'same_cdi', 'Hotel Mario.chd', root);
+    expect(unit.shape, SigilSaveShape.single);
+    expect(unit.members.map((m) => m.path).toList(), ['same_cdi/nvram/Hotel Mario/cdimono1/mk48t08']);
+    expect(unit.contentHash, md5hex(utf8.encode('nvram')));
   });
 
   test('an option gates a sidecar and the shared files', () {
