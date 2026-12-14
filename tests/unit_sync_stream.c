@@ -517,10 +517,10 @@ static uint8_t *deflated_zip(const char *const *names, uint8_t *const *datas, co
 static void check_deflated(const char *dir) {
     uint8_t *big = pattern(3u * 1024u * 1024u, 7);
     for (size_t i = 0; big && i < 3u * 1024u * 1024u; i += 2) big[i] = 0;
-    uint8_t small[] = "small file";
+    uint8_t little[] = "small file";
     const char *const names[] = { TITLE "/NX6400000-GAME/STGDAT01.BIN", TITLE "/small.bin" };
-    uint8_t *const datas[] = { big, small };
-    const size_t lens[] = { 3u * 1024u * 1024u, sizeof(small) - 1 };
+    uint8_t *const datas[] = { big, little };
+    const size_t lens[] = { 3u * 1024u * 1024u, sizeof(little) - 1 };
     size_t len = 0;
     uint8_t *zip = big ? deflated_zip(names, datas, lens, 2, &len) : NULL;
     char path[1024];
