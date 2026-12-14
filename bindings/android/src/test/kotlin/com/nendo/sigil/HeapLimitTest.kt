@@ -34,7 +34,10 @@ class HeapLimitTest {
         private const val FOLDER = "PSP/SAVEDATA/ULUS10064DATA00"
     }
 
-    /** A PSP save folder of [MEMBER_COUNT] one-megabyte files, made on each read and never kept. */
+    /**
+     * A PSP save folder of [MEMBER_COUNT] one-megabyte files of noise, which deflate cannot
+     * shrink, made on each read and never kept.
+     */
     private class GeneratedSaveFolder : SigilFileAccess {
         private val names = (0 until MEMBER_COUNT).map { "PART$it.BIN" }
 
@@ -49,7 +52,7 @@ class HeapLimitTest {
         override fun read(root: String, path: String): ByteArray? {
             val name = path.removePrefix("$FOLDER/")
             val index = names.indexOf(name).takeIf { it >= 0 } ?: return null
-            return ByteArray(MEMBER_BYTES) { (it + index).toByte() }
+            return ByteArray(MEMBER_BYTES).also { java.util.Random(index.toLong()).nextBytes(it) }
         }
 
         override fun write(root: String, path: String, data: ByteArray): Boolean = false

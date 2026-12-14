@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-/* Units as streams. A stored zip goes out file by file into a sink, each
- * file read in chunks, so neither a file nor the zip is ever held whole;
+/* Units as streams. A zip goes out file by file into a sink, each file read
+ * in chunks and deflated, so neither a file nor the zip is ever held whole;
  * sigil_zip_store (zip_mem.c) writes through the same writer into memory,
  * so both give the same bytes. A zip's files come back through a sigil_io:
  * a stored file as a range of it, a deflated one inflated as it is read. */
@@ -147,11 +147,13 @@ int sigil_zip_writer_open(sigil_zip_writer *w, const sigil_unit_sink *sink, uint
     w->sink = sink;
     w->member_cap = member_cap;
     w->chunk = (uint8_t *)malloc(SIGIL_STREAM_CHUNK);
-    return w->chunk ? SIGIL_OK : SIGIL_ERR_OOM;
+    if (sink) w->packed = (uint8_t *)malloc(SIGIL_STREAM_CHUNK);
+    return w->chunk && (!sink || w->packed) ? SIGIL_OK : SIGIL_ERR_OOM;
 }
 
 void sigil_zip_writer_close(sigil_zip_writer *w) {
     free(w->chunk);
+    free(w->packed);
     free(w->files);
     memset(w, 0, sizeof(*w));
 }
@@ -161,17 +163,17 @@ static int emit(const sigil_zip_writer *w, uint64_t at, const void *data, size_t
     return w->sink->write_at(w->sink->ctx, at, data, len) == 0 ? SIGIL_OK : SIGIL_ERR_IO;
 }
 
-static void local_header(uint8_t h[LOCAL_SIZE], uint32_t size, uint16_t name) {
+static void local_header(uint8_t h[LOCAL_SIZE], uint16_t method, uint16_t name) {
     memset(h, 0, LOCAL_SIZE);
     sigil_write_le32(h, LOCAL_SIG);
     sigil_write_le16(h + 4, VERSION_20);
+    sigil_write_le16(h + 8, method);
     sigil_write_le16(h + 12, DOS_DATE_1980_01_01);
-    sigil_write_le32(h + 18, size);
-    sigil_write_le32(h + 22, size);
     sigil_write_le16(h + 26, name);
 }
 
-static int note_file(sigil_zip_writer *w, const char *name, uint32_t crc, uint32_t size, uint32_t offset) {
+static int note_file(sigil_zip_writer *w, const char *name, uint16_t method, uint32_t crc, uint32_t comp,
+                     uint32_t size, uint32_t offset) {
     if (w->count == w->room) {
         size_t room = w->room ? w->room * 2 : 16;
         sigil_zip_written *grown = (sigil_zip_written *)realloc(w->files, room * sizeof(*grown));
@@ -181,30 +183,75 @@ static int note_file(sigil_zip_writer *w, const char *name, uint32_t crc, uint32
     }
     sigil_zip_written *f = &w->files[w->count++];
     snprintf(f->name, sizeof(f->name), "%s", name);
+    f->method = method;
     f->crc = crc;
+    f->comp = comp;
     f->size = size;
     f->offset = offset;
     return SIGIL_OK;
 }
 
-/* Copies `src` into the zip from `data_at`, in chunks: `*got` gets the bytes,
- * `*crc` their CRC when the zip goes to a sink. */
+/* Hands what deflate has made of the input so far to the sink at
+ * `data_at + *packed`, until deflate stops filling its output; `flush`
+ * Z_FINISH ends the stream. */
+static int drain(sigil_zip_writer *w, z_stream *z, int flush, uint64_t data_at, uint64_t *packed) {
+    int zrc;
+    do {
+        z->next_out = w->packed;
+        z->avail_out = SIGIL_STREAM_CHUNK;
+        zrc = deflate(z, flush);
+        if (zrc == Z_STREAM_ERROR) return SIGIL_ERR_IO;
+        size_t made = SIGIL_STREAM_CHUNK - z->avail_out;
+        if ((uint64_t)made > SIGIL_ZIP32_MAX - data_at - *packed) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+        int rc = emit(w, data_at + *packed, w->packed, made);
+        if (rc != SIGIL_OK) return rc;
+        *packed += made;
+    } while (z->avail_out == 0 || (flush == Z_FINISH && zrc != Z_STREAM_END));
+    return SIGIL_OK;
+}
+
+/* Reads `src` in chunks into the zip from `data_at`: deflated into the sink,
+ * or only counted with no sink. `*got` gets the file's length, `*packed` its
+ * length in the zip, `*crc` the CRC of its bytes when there is a sink. */
 static int copy_file(sigil_zip_writer *w, const sigil_io *src, int64_t stated, uint64_t limit, uint64_t data_at,
-                     sigil_md5 *md5, uint32_t *crc, uint64_t *got) {
+                     sigil_md5 *md5, uint32_t *crc, uint64_t *got, uint64_t *packed) {
     uLong sum = crc32(0L, Z_NULL, 0);
     uint64_t have = 0;
+    *packed = 0;
+    z_stream z;
+    memset(&z, 0, sizeof(z));
+    if (w->sink && deflateInit2(&z, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
+        return SIGIL_ERR_OOM;
+    }
     int rc = SIGIL_OK;
     while (rc == SIGIL_OK) {
         int n = src->read(src->ctx, have, w->chunk, SIGIL_STREAM_CHUNK);
-        if (n < 0) return SIGIL_ERR_IO;
+        if (n < 0) {
+            rc = SIGIL_ERR_IO;
+            break;
+        }
         if (n == 0) break;
-        if (stated >= 0 && (uint64_t)n > (uint64_t)stated - have) return SIGIL_ERR_IO;
-        if ((uint64_t)n > limit - have) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+        if (stated >= 0 && (uint64_t)n > (uint64_t)stated - have) {
+            rc = SIGIL_ERR_IO;
+            break;
+        }
+        if ((uint64_t)n > limit - have) {
+            rc = SIGIL_ERR_UNSUPPORTED_FORMAT;
+            break;
+        }
         if (md5) sigil_md5_update(md5, w->chunk, (size_t)n);
-        if (w->sink) sum = crc32(sum, w->chunk, (uInt)n);
-        rc = emit(w, data_at + have, w->chunk, (size_t)n);
+        if (w->sink) {
+            sum = crc32(sum, w->chunk, (uInt)n);
+            z.next_in = w->chunk;
+            z.avail_in = (uInt)n;
+            rc = drain(w, &z, Z_NO_FLUSH, data_at, packed);
+        } else {
+            *packed += (uint64_t)n;
+        }
         have += (uint64_t)n;
     }
+    if (rc == SIGIL_OK && w->sink) rc = drain(w, &z, Z_FINISH, data_at, packed);
+    if (w->sink) deflateEnd(&z);
     if (rc == SIGIL_OK && stated >= 0 && have != (uint64_t)stated) rc = SIGIL_ERR_IO;
     *crc = (uint32_t)sum;
     *got = have;
@@ -218,28 +265,30 @@ int sigil_zip_writer_add(sigil_zip_writer *w, const char *name, const sigil_io *
     int64_t stated = src->size ? src->size(src->ctx) : -1;
     uint64_t start = w->at, data_at = start + LOCAL_SIZE + name_len;
     if (data_at > SIGIL_ZIP32_MAX) return SIGIL_ERR_UNSUPPORTED_FORMAT;
-    uint64_t limit = SIGIL_ZIP32_MAX - data_at < w->member_cap ? SIGIL_ZIP32_MAX - data_at : w->member_cap;
+    uint64_t room = w->sink ? SIGIL_ZIP32_MAX : SIGIL_ZIP32_MAX - data_at;
+    uint64_t limit = room < w->member_cap ? room : w->member_cap;
     if (stated > 0 && (uint64_t)stated > limit) return SIGIL_ERR_UNSUPPORTED_FORMAT;
 
+    uint16_t method = w->sink ? METHOD_DEFLATE : METHOD_STORED;
     uint8_t h[LOCAL_SIZE];
-    local_header(h, stated > 0 ? (uint32_t)stated : 0, (uint16_t)name_len);
+    local_header(h, method, (uint16_t)name_len);
     int rc = emit(w, start, h, sizeof(h));
     if (rc == SIGIL_OK) rc = emit(w, start + LOCAL_SIZE, name, name_len);
     sigil_md5 m;
     sigil_md5_init(&m);
     uint32_t crc = 0;
-    uint64_t got = 0;
-    if (rc == SIGIL_OK) rc = copy_file(w, src, stated, limit, data_at, md5 ? &m : NULL, &crc, &got);
+    uint64_t got = 0, packed = 0;
+    if (rc == SIGIL_OK) rc = copy_file(w, src, stated, limit, data_at, md5 ? &m : NULL, &crc, &got, &packed);
     if (rc == SIGIL_OK) {
         uint8_t sums[12];
         sigil_write_le32(sums, crc);
-        sigil_write_le32(sums + 4, (uint32_t)got);
+        sigil_write_le32(sums + 4, (uint32_t)packed);
         sigil_write_le32(sums + 8, (uint32_t)got);
         rc = emit(w, start + LOCAL_CRC_AT, sums, sizeof(sums));
     }
-    if (rc == SIGIL_OK) rc = note_file(w, name, crc, (uint32_t)got, (uint32_t)start);
+    if (rc == SIGIL_OK) rc = note_file(w, name, method, crc, (uint32_t)packed, (uint32_t)got, (uint32_t)start);
     if (rc != SIGIL_OK) return rc;
-    w->at = data_at + got;
+    w->at = data_at + packed;
     if (md5) {
         uint8_t digest[16];
         sigil_md5_final(&m, digest);
@@ -261,9 +310,10 @@ int sigil_zip_writer_finish(sigil_zip_writer *w) {
         sigil_write_le32(h, CENTRAL_SIG);
         sigil_write_le16(h + 4, VERSION_20);
         sigil_write_le16(h + 6, VERSION_20);
+        sigil_write_le16(h + 10, f->method);
         sigil_write_le16(h + 14, DOS_DATE_1980_01_01);
         sigil_write_le32(h + 16, f->crc);
-        sigil_write_le32(h + 20, f->size);
+        sigil_write_le32(h + 20, f->comp);
         sigil_write_le32(h + 24, f->size);
         sigil_write_le16(h + 28, (uint16_t)name);
         sigil_write_le32(h + 42, f->offset);

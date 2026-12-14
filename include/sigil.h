@@ -767,8 +767,9 @@ typedef struct {
                                                   reads the saves on disk, restore the unit. Empty when the
                                                   records name none, or name different ones */
     uint64_t  unit_size;                       /* struct_version >= SIGIL_SYNC_RESULT_V3, collect: the unit's length
-                                                  in bytes, as `len` gives it, as the sink got it, or, with no
-                                                  sink, as it would be; 0 when the game has no saves */
+                                                  in bytes, as `len` gives it or as the sink got it; with no
+                                                  sink, the length it would have with every file stored
+                                                  uncompressed; 0 when the game has no saves */
 } sigil_sync_result;
 
 /* Gathers the game's saves into one unit. Returns SIGIL_ERR_DAMAGED as restore does,
@@ -782,9 +783,11 @@ SIGIL_API int  sigil_collect(const sigil_sync_request *req, sigil_sync_result **
  * sigil_collect builds them, then written. Companion units and `holding` still come back in the
  * result. A NULL sink is a hash-only collect: every member is read and hashed, nothing is
  * written, and the result is what sigil_collect gives apart from `data` and `len` (NULL, 0);
- * `unit_size` says how long the unit would be. Refusals are sigil_collect's, and also:
+ * `unit_size` is the unit's length with every file stored, as nothing is compressed. Refusals are
+ * sigil_collect's, and also:
  *   SIGIL_ERR_UNSUPPORTED_FORMAT  the unit would reach 4 GiB or hold more than 65535 files, past
- *                                 what a zip without zip64 holds; nothing past that point is written.
+ *                                 what a zip without zip64 holds (a file of 4 GiB or more, and with
+ *                                 no sink the files stored); nothing past that point is written.
  *   SIGIL_ERR_IO                  a file read through save.open gives more or fewer bytes than its
  *                                 stream's size says, or the sink's write_at fails.
  * A sink with another struct_version or no write_at is SIGIL_ERR_INVALID_ARG. */

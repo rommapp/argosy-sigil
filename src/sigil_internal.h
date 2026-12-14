@@ -484,8 +484,8 @@ typedef struct {
 } sigil_zip_member;
 
 /**
- * A zip of `members` in the given order, stored uncompressed with fixed
- * times, so the same members always give the same bytes. `*out` is malloc'd.
+ * A zip of `members` in the given order, deflated with fixed times, so the
+ * same members always give the same bytes. `*out` is malloc'd.
  * SIGIL_ERR_UNSUPPORTED_FORMAT, before anything is allocated, for a zip that
  * would pass SIGIL_ZIP32_MAX bytes or SIGIL_ZIP32_FILES files.
  */
@@ -570,21 +570,25 @@ void sigil_mem_sink_init(sigil_mem_sink *mem, sigil_unit_sink *sink, uint8_t *fi
 /** One file a sigil_zip_writer has written. */
 typedef struct {
     char     name[SIGIL_SAVE_ENTRY_MAX];
+    uint16_t method;
     uint32_t crc;
+    uint32_t comp;
     uint32_t size;
     uint32_t offset;
 } sigil_zip_written;
 
 /**
- * A stored zip written file by file into a sink, in sigil_zip_store's form
- * byte for byte: local header, bytes, then the central directory and its end.
- * With no sink it only counts the bytes the zip would take.
+ * A zip written file by file into a sink, in sigil_zip_store's form byte for
+ * byte: local header, deflated bytes, then the central directory and its end.
+ * With no sink it only counts the bytes the zip would take with every file
+ * stored, without compressing anything.
  */
 typedef struct {
     const sigil_unit_sink *sink;
     uint64_t               at;           /* bytes of the zip so far */
     uint64_t               member_cap;   /* the most bytes one file may hold */
     uint8_t               *chunk;
+    uint8_t               *packed;       /* deflate's output, when there is a sink */
     sigil_zip_written     *files;
     size_t                 count;
     size_t                 room;
@@ -592,9 +596,9 @@ typedef struct {
 
 int sigil_zip_writer_open(sigil_zip_writer *w, const sigil_unit_sink *sink, uint64_t member_cap);
 /**
- * Writes file `name` from `src`, read in chunks: the local header with the
- * size `src` states, the bytes, then the CRC and sizes written again into the
- * header. `md5` gets the MD5 of the bytes when given.
+ * Writes file `name` from `src`, read in chunks: the local header, the bytes
+ * deflated, then the CRC and sizes written again into the header. `md5` gets
+ * the MD5 of the file's own bytes when given.
  * SIGIL_ERR_INVALID_ARG for an empty or overlong name; SIGIL_ERR_UNSUPPORTED_FORMAT
  * when the file is longer than member_cap, the zip would pass SIGIL_ZIP32_MAX
  * or list more than SIGIL_ZIP32_FILES files; SIGIL_ERR_IO when `src` gives

@@ -129,8 +129,7 @@ static int hash_deflated(const sigil_io *io, uint64_t off, uint64_t comp_len,
     int rc = SIGIL_OK;
     int zrc = Z_OK;
     while (zrc != Z_STREAM_END) {
-        if (z.avail_in == 0) {
-            if (comp_len == 0) { rc = SIGIL_ERR_UNSUPPORTED_FORMAT; break; }
+        if (z.avail_in == 0 && comp_len > 0) {
             size_t want = comp_len < ZE_BUF ? (size_t)comp_len : ZE_BUF;
             if (read_all(io, off, in, want) != SIGIL_OK) { rc = SIGIL_ERR_IO; break; }
             off += want;

@@ -9,6 +9,7 @@
  * longer than they say, and a sigil_zip_store past 4 GiB are refused. */
 #include "mem_root.h"
 #include "sigil_internal.h"
+#include "sync_internal.h"
 #include "test_fs.h"
 #include <zlib.h>
 
@@ -159,10 +160,32 @@ static sigil_unit_sink sink_of(test_sink *s) {
     return sink;
 }
 
+/* The CRC of `comp` deflated bytes at `in` once inflated, or -1 when they
+ * don't inflate to exactly `size` bytes. */
+static int64_t inflated_crc(const uint8_t *in, uint32_t comp, uint32_t size) {
+    uint8_t *out = (uint8_t *)malloc(size ? size : 1);
+    if (!out) return -1;
+    z_stream z;
+    memset(&z, 0, sizeof(z));
+    int64_t crc = -1;
+    if (inflateInit2(&z, -MAX_WBITS) == Z_OK) {
+        z.next_in = (Bytef *)in;
+        z.avail_in = comp;
+        z.next_out = out;
+        z.avail_out = size;
+        if (inflate(&z, Z_FINISH) == Z_STREAM_END && z.total_out == size && z.avail_in == 0) {
+            crc = (int64_t)(uint32_t)crc32(0L, out, (uInt)size);
+        }
+        inflateEnd(&z);
+    }
+    free(out);
+    return crc;
+}
+
 /* Walks the local headers front to back, as a reader that never looks at the
  * central directory does (Apache Commons Compress's ZipArchiveInputStream):
- * each file is stored, states its CRC and sizes up front with no data
- * descriptor, and its CRC matches its bytes. The count of files, or -1. */
+ * each file is deflated, states its CRC and sizes up front with no data
+ * descriptor, and inflates to bytes its CRC matches. The count of files, or -1. */
 static int walk_local_headers(const uint8_t *zip, size_t len) {
     size_t at = 0;
     int files = 0;
@@ -172,9 +195,9 @@ static int walk_local_headers(const uint8_t *zip, size_t len) {
         uint32_t crc = sigil_read_le32(zip + at + 14), comp = sigil_read_le32(zip + at + 18);
         uint32_t size = sigil_read_le32(zip + at + 22);
         size_t data = at + 30 + sigil_read_le16(zip + at + 26) + sigil_read_le16(zip + at + 28);
-        if ((flags & 0x8) || method != 0 || comp != size || data > len || size > len - data) return -1;
-        if ((uint32_t)crc32(0L, zip + data, (uInt)size) != crc) return -1;
-        at = data + size;
+        if ((flags & 0x8) || method != 8 || data > len || comp > len - data) return -1;
+        if (inflated_crc(zip + data, comp, size) != (int64_t)crc) return -1;
+        at = data + comp;
         files++;
     }
     return at + 4 <= len && sigil_read_le32(zip + at) == 0x02014b50u ? files : -1;
@@ -220,8 +243,11 @@ static void check_collect_to(sigil_sync_result **unit) {
         (strcmp(hashed->content_hash, whole->content_hash) != 0 ||
          strcmp(hashed->identity_hash, whole->identity_hash) != 0 || hashed->changed != whole->changed ||
          hashed->shape != whole->shape || strcmp(hashed->artifact, whole->artifact) != 0 ||
-         strcmp(hashed->profile, whole->profile) != 0 || hashed->unit_size != whole->len)) {
+         strcmp(hashed->profile, whole->profile) != 0)) {
         fail("hash-only collect", "differs from sigil_collect");
+    }
+    if (hashed && hashed->unit_size < (uint64_t)BIG_FILES * BIG) {
+        fail("hash-only collect", "unit_size is not the length of the files stored");
     }
     if (whole && hashed &&
         (hashed->state_len != whole->state_len || memcmp(hashed->state, whole->state, whole->state_len) != 0)) {
@@ -551,6 +577,77 @@ static void check_deflated(const char *dir) {
     free(big);
 }
 
+/* A save that is mostly zeros, as Dragon Quest Builders 2's stage files are:
+ * sigil's unit of it is a fraction of the files' size, RomM's hash over the
+ * unit is the files' hash, and it restores to the same files. */
+static void check_compressible(void) {
+    const size_t big = 4u * 1024u * 1024u;
+    uint8_t *zeros = (uint8_t *)calloc(1, big);
+    mem_root root = {0};
+    if (zeros) root_put(&root, GAME_DIR "NX6400000-GAME/STGDAT01.BIN", zeros, big);
+    put_text(&root, GAME_DIR "NX6400000-GAME/CMNDAT.BIN", "common data");
+    put_text(&root, GAME_DIR "NX6400000-SYSTEM/SYDAT.BIN", "system data");
+    game g;
+    make_game(&g, &root);
+    list(&g);
+    sigil_sync_result *r = NULL;
+    expect_rc("compressible collect", sigil_collect(&g.req, &r), SIGIL_OK);
+    if (!r || !r->data || r->len > big / 16) fail("compressible collect", "the unit isn't compressed");
+    char romm[33] = "";
+    if (!r || !r->data || sigil_content_hash_mem(r->data, r->len, romm) != SIGIL_OK ||
+        strcmp(romm, r->content_hash) != 0) {
+        fail("compressible collect", "RomM's hash over the unit isn't the files' hash");
+    }
+    if (r && r->data) {
+        mem_root fresh = {0};
+        game f;
+        make_game(&f, &fresh);
+        sigil_sync_result *w = NULL;
+        expect_rc("compressible restore", sigil_restore(&f.req, r->data, r->len, &w), SIGIL_OK);
+        mem_file *stage = root_find(&fresh, GAME_DIR "NX6400000-GAME/STGDAT01.BIN");
+        if (!stage || !zeros || stage->len != big || memcmp(stage->data, zeros, big) != 0) {
+            fail("compressible restore", "the stage file came back different");
+        }
+        sigil_sync_result_free(w);
+        root_free(&fresh);
+    }
+    sigil_sync_result_free(r);
+    root_free(&root);
+    free(zeros);
+}
+
+/* RomM's hash reads every deflated member to its end, however its last input
+ * lines up with the 64 KiB buffers it inflates into: members from a few
+ * hundred bytes under to a few hundred over each boundary, alternating 512
+ * bytes of noise with 512 zeros. */
+static void check_hash_boundaries(void) {
+    for (size_t blocks = 1; blocks <= 3; blocks++) {
+        for (int delta = -300; delta <= 300; delta += 7) {
+            size_t len = blocks * 65536u + (size_t)(ptrdiff_t)delta;
+            uint8_t *data = pattern(len, (uint32_t)len);
+            for (size_t i = 0; data && i < len; i++) {
+                if ((i / 512) % 2 == 0) data[i] = 0;
+            }
+            sigil_zip_member m;
+            snprintf(m.name, sizeof(m.name), "%s", "STGDAT01.BIN");
+            m.data = data;
+            m.len = len;
+            uint8_t *zip = NULL;
+            size_t zip_len = 0;
+            char romm[33] = "", files[33] = "";
+            bool ok = data && sigil_zip_store(&m, 1, &zip, &zip_len) == SIGIL_OK &&
+                      sigil_content_hash_mem(zip, zip_len, romm) == SIGIL_OK &&
+                      sigil_sync_members_hash(&m, 1, files) == SIGIL_OK && strcmp(romm, files) == 0;
+            if (!ok) {
+                fprintf(stderr, "  member of %zu bytes\n", len);
+                fail("hash boundaries", "RomM's hash didn't read a deflated member to its end");
+            }
+            free(zip);
+            free(data);
+        }
+    }
+}
+
 int main(void) {
     char dir[1024];
     if (test_temp_dir(dir, sizeof(dir)) != 0) {
@@ -563,6 +660,8 @@ int main(void) {
     if (unit && unit->data) check_restore_from(unit, dir);
     else fail("restore_from", "no unit from collect");
     check_deflated(dir);
+    check_compressible();
+    check_hash_boundaries();
     sigil_sync_result_free(unit);
     test_remove_tree(dir);
     if (g_fails) {

@@ -22,9 +22,10 @@ static uint32_t crc_of(const uint8_t *data, size_t len) {
     return (uint32_t)crc32(crc, data, (uInt)len);
 }
 
-/* Sums the zip's length first and refuses one past what a zip without
- * zip64 holds (SIGIL_ERR_UNSUPPORTED_FORMAT) before it allocates or reads
- * anything; the bytes then go through the streaming writer (zip_stream.c). */
+/* Sums the zip's stored length first and refuses one past what a zip
+ * without zip64 holds (SIGIL_ERR_UNSUPPORTED_FORMAT) before it reads
+ * anything; the bytes then go through the streaming writer (zip_stream.c)
+ * into a buffer that grows with them. */
 int sigil_zip_store(const sigil_zip_member *members, size_t count, uint8_t **out, size_t *len) {
     if (!out || !len || (count && !members)) return SIGIL_ERR_INVALID_ARG;
     uint64_t total = END_SIZE;
@@ -34,11 +35,9 @@ int sigil_zip_store(const sigil_zip_member *members, size_t count, uint8_t **out
         total += LOCAL_SIZE + CENTRAL_SIZE + 2 * (uint64_t)name + members[i].len;
     }
     if (total > SIGIL_ZIP32_MAX || count > SIGIL_ZIP32_FILES) return SIGIL_ERR_UNSUPPORTED_FORMAT;
-    uint8_t *buf = (uint8_t *)calloc(1, (size_t)total);
-    if (!buf) return SIGIL_ERR_OOM;
     sigil_mem_sink mem;
     sigil_unit_sink sink;
-    sigil_mem_sink_init(&mem, &sink, buf, (size_t)total);
+    sigil_mem_sink_init(&mem, &sink, NULL, 0);
     sigil_zip_writer w;
     int rc = sigil_zip_writer_open(&w, &sink, SIGIL_ZIP32_MAX);
     for (size_t i = 0; i < count && rc == SIGIL_OK; i++) {
@@ -50,12 +49,12 @@ int sigil_zip_store(const sigil_zip_member *members, size_t count, uint8_t **out
     if (rc == SIGIL_OK) rc = sigil_zip_writer_finish(&w);
     sigil_zip_writer_close(&w);
     if (rc != SIGIL_OK) {
-        free(buf);
-        return rc;
+        free(mem.data);
+        return mem.oom ? SIGIL_ERR_OOM : rc;
     }
-    *out = buf;
+    *out = mem.data ? mem.data : (uint8_t *)calloc(1, 1);
     *len = mem.len;
-    return SIGIL_OK;
+    return *out ? SIGIL_OK : SIGIL_ERR_OOM;
 }
 
 static int inflate_member(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_len) {

@@ -444,7 +444,8 @@ typedef struct {
                                          Xenia Canary save's header); "" when they name none or differ.
                                          Collect reads the saves, restore the unit. */
     uint64_t unit_size;               /* struct_version >= SIGIL_SYNC_RESULT_V3, collect: the unit's length,
-                                         also when it went to a sink or was only hashed. */
+                                         also when it went to a sink; hash-only, its length with
+                                         every file stored. */
 } sigil_sync_result;
 
 typedef struct {

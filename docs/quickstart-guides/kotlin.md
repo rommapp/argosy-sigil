@@ -304,7 +304,8 @@ Sigil.collectTo(into: File?, /* collect's inputs */): SigilSyncResult
                                 // The unit goes to `into`, created or emptied, and is synced to storage
                                 //   before this returns; `into` is deleted when it raises. null: hash
                                 //   alone, writing nothing. data is null either way; unitSize is the
-                                //   unit's length. UNSUPPORTED_FORMAT for a unit that would reach 4 GiB.
+                                //   unit's length, or hash-only its length with every file stored.
+                                //   UNSUPPORTED_FORMAT for a unit that would reach 4 GiB.
 
 Sigil.restoreFrom(unitFile: File, /* restore's inputs */): SigilSyncResult
                                 // restore, reading the unit from a file. IO when it won't open.

@@ -364,7 +364,8 @@ class SigilCardRepair(
  * the one they were made under, as Xenia keeps it in a save's header: collect reads the saves,
  * restore the unit. Empty when the records name none, or name different ones.
  * [unitSize] is, after a collect, the unit's length in bytes: [data]'s, the file's that
- * [Sigil.collectTo] wrote, or, for a collectTo that hashes only, the length the unit would have.
+ * [Sigil.collectTo] wrote, or, for a collectTo that hashes only, the length the unit would have
+ * with every file stored uncompressed.
  * 0 when the game has no saves. [data] is always null after collectTo.
  */
 class SigilSyncResult(

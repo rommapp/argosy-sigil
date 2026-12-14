@@ -220,19 +220,25 @@ and the same hashes:
 - `sigil_collect_to` writes the unit through a `sigil_unit_sink`, a
   `write_at(offset, bytes)` callback, instead of returning it in `data`,
   which stays `NULL`. On a layout with profiles each file is read from
-  `open` and written to the sink in 1 MiB chunks: the local header with
-  the size the file's stream states, the bytes, then the CRC and sizes
-  written again into that header, 12 bytes at a lower offset. No file
-  carries a data descriptor, so a reader that walks the local headers
-  without the central directory reads the unit. The unit is whole only
-  when the call returns `SIGIL_OK`.
+  `open` and written to the sink in 1 MiB chunks: the local header, the
+  bytes deflated, then the CRC and sizes written again into that header,
+  12 bytes at a lower offset. No file carries a data descriptor, so a
+  reader that walks the local headers without the central directory
+  reads the unit. The unit is whole only when the call returns
+  `SIGIL_OK`.
+- Every zip unit sigil writes deflates its files, in memory or to a sink,
+  with the same bytes either way. A save that is mostly empty, as some
+  games' stage files are, travels at a fraction of its size on disk.
+  Hashes cover the files' own bytes, never the zip's, so a unit hashes
+  the same whether its files are stored or deflated.
 - `sigil_collect_to` with no sink is a hash-only collect: it reads and
   hashes every file and writes nothing. The result is the collect's,
   hashes, `changed` and state included, with no `data`. Use it to learn
   whether a save changed before writing a large unit anywhere.
 - `unit_size` (`SIGIL_SYNC_RESULT_V3`) gives the unit's length from every
-  collect: the length of `data`, of what the sink got, or, hash-only, of
-  the unit the files would make.
+  collect: the length of `data`, or of what the sink got. Hash-only, it is
+  the length the unit would have with every file stored, since nothing
+  is compressed.
 - `sigil_restore_from` reads the unit through a `sigil_io` of known size.
   On a layout with profiles it reads the central directory, then each
   member in chunks: a stored member as a range of the stream, a deflated
