@@ -135,6 +135,7 @@ section, fails `bindings/python/test_docs.py`.
 | `lemon` | [switch](switch.md) | Lemon | standalone |
 | `skyline` | [switch](switch.md) | Skyline | standalone |
 | `strato` | [switch](switch.md) | Strato | standalone |
+| `peanuts` | [switch](switch.md) | Peanuts Native | standalone |
 | `ryujinx` | [switch](switch.md) | Ryujinx, Ryubing | standalone |
 | `kenjinx` | [switch](switch.md) | Kenji-NX | standalone |
 | `cemu` | [wiiu](wiiu.md) | Cemu | standalone |
@@ -194,7 +195,7 @@ value, and the default is the first listed.
 | `vita_pops` | `PSP/SAVEDATA/{disc_id}/SCEVMC0.VMP`, `SCEVMC1.VMP` | | yes |
 | `swanstation` | `{stem}.srm` | `swanstation_MemoryCards_Card1Type=PerGame`: `{title_id}_1.mcd`, `=PerGameTitle`: `{stem}_1.mcd`, `=Shared`: `duckstation_shared_card_1.mcd`; `Card2Type` the same for slot 2 | yes; send the container when shared |
 | `duckstation` | `memcards/{stem}_1.mcd` (`Card1Type=PerGameTitle`) | `Card1Type=PerGame`: `memcards/{title_id}_1.mcd`, `=PerGameFileTitle`: `memcards/{stem}_1.mcd`, `=Shared`: `memcards/shared_card_1.mcd`; `Card2Type` the same for slot 2 | yes for `PerGame` and `PerGameFileTitle`. The default names the card after DuckStation's game database title, and `{stem}` comes from the request's content path: send a content path named after the card (`Final Fantasy VII.cue` for `Final Fantasy VII_1.mcd`). Send the container when shared |
-| `armsx1` | `slot1.mcd`, `slot2.mcd` (shared) | | send the container |
+| `armsx1` | `psxlab/cards/card1.mcd`, `psxlab/cards/card2.mcd` (shared) | | send the container |
 | `pcsx2` | `Mcd001.ps2`, `Mcd002.ps2` (shared) | `pcsx2_shared_memory_cards=disabled`: `{stem}.ps2` | send the container; yes per game |
 | `pcsx2_standalone` | `memcards/Mcd001.ps2`, `memcards/Mcd002.ps2` (shared, a file or folder card) | `Slot1_Filename`, `Slot2_Filename` name each slot's card | send the container |
 | `mednafen_saturn` | `{stem}.srm` | `beetle_saturn_save_method=mednafen`: `{stem}.bkr`, `{stem}.bcr`, `{stem}.smpc`; `beetle_saturn_shared_int=enabled`: `mednafen_saturn_libretro_shared.bkr`; `beetle_saturn_shared_ext=enabled`: `mednafen_saturn_libretro_shared.bcr` (shared) | yes; send the container when shared |
@@ -214,6 +215,7 @@ value, and the default is the first listed.
 | `project64` | `Save/*-{n64_md5_n64}/*.eep`, `.sra`, `.fla`, `*_Cont_<n>.mpk` | `Unique Game Dir=0`: `Save/{n64_header}.eep` and the rest | one of the game's files; yes with `Unique Game Dir=0` |
 | `eden`, `citron`, `sudachi`, `yuzu`, `lemon` | `nand/user/save/0000000000000000/{profile}/{save_id}/`; device saves under the all-zero user | | with `profile` (a device save needs none) |
 | `skyline`, `strato` | `switch/nand/user/save/0000000000000000/<fixed user>/{save_id}/`; device saves under the all-zero user | | yes |
+| `peanuts` | the first user's `saves/{save_id}/` in the app's files folder; the device save `saves/{save_id}_device/` | | yes |
 | `ryujinx`, `kenjinx` | `bis/user/save/<index id>/0/`, and new entries in `bis/system/save/8000000000000000/0/imkvdb.arc` and `lastPublishedId` for a game never run | | send the emulator's save index and `system/Profiles.json`; restore returns them updated |
 | `cemu` | `mlc01/usr/save/{category}/{save_id}/meta/`, `user/common/`, `user/{profile}/`; `{category}` from `save_id` (`00050000/<low>` for a game, `00050002/<low>` for a demo) | | with `profile` (a unit without an account save needs none) |
 | `azahar`, `citra`, `lime3ds` | `sdmc/Nintendo 3DS/<32 zeros>/<32 zeros>/title/{save_id}/data/`, and the title's `extdata/00000000/{extdata_id}/` | | yes |

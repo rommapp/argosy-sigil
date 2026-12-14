@@ -49,6 +49,7 @@ static const platform_slug PLATFORM_ALIASES[] = {
     { SIGIL_PLATFORM_GAMECUBE, "gc"   },
     { SIGIL_PLATFORM_3DS,      "n3ds" },
     { SIGIL_PLATFORM_SWITCH,   "nsw"  },
+    { SIGIL_PLATFORM_SWITCH,   "switch2" },
     { SIGIL_PLATFORM_XBOX360,  "x360" },
     { SIGIL_PLATFORM_DREAMCAST, "dc"   },
     { SIGIL_PLATFORM_XBOX,      "xbx"  },
