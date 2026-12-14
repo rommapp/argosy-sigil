@@ -19,6 +19,7 @@
 #define ZE_ZIP64_EXTRA_ID      0x0001
 #define ZE_U32_MAX             0xFFFFFFFFu
 #define ZE_MAX_CENTRAL_DIR     (16u * 1024u * 1024u)
+#define ZE_INDEX_MAX_DIR       (64u * 1024u * 1024u)
 #define ZE_MAX_NAME            512
 #define ZE_BUF                 (64u * 1024u)
 
@@ -33,10 +34,14 @@ static int read_all(const sigil_io *io, uint64_t off, void *buf, size_t len) {
 typedef struct {
     uint64_t central_off;
     uint64_t central_size;
+    uint64_t entries;
     uint64_t prefix;        /* bytes before the archive: where the end record sits less where it says it does */
 } dir_loc;
 
-static int find_central_dir(const sigil_io *io, dir_loc *out) {
+/* The central directory, from the last end record in the final 64 KiB; with
+ * `exact_end`, only an end record whose comment ends the stream counts, as
+ * sigil_zip_read_mem finds it. */
+static int locate_dir(const sigil_io *io, bool exact_end, dir_loc *out) {
     int64_t size = io->size ? io->size(io->ctx) : -1;
     if (size < ZE_EOCD_MIN) return SIGIL_ERR_UNSUPPORTED_FORMAT;
     size_t window = (uint64_t)size < ZE_EOCD_SEARCH_MAX ? (size_t)size : ZE_EOCD_SEARCH_MAX;
@@ -48,10 +53,14 @@ static int find_central_dir(const sigil_io *io, dir_loc *out) {
 
     int64_t eocd = -1;
     for (int64_t i = (int64_t)window - ZE_EOCD_MIN; i >= 0; i--) {
-        if (sigil_read_le32(buf + i) == ZE_EOCD_SIG) { eocd = i; break; }
+        if (sigil_read_le32(buf + i) != ZE_EOCD_SIG) continue;
+        if (exact_end && (uint64_t)i + ZE_EOCD_MIN + rd16(buf + i + 20) != window) continue;
+        eocd = i;
+        break;
     }
     if (eocd < 0) { free(buf); return SIGIL_ERR_UNSUPPORTED_FORMAT; }
 
+    out->entries      = rd16(buf + eocd + 10);
     out->central_size = sigil_read_le32(buf + eocd + 12);
     out->central_off  = sigil_read_le32(buf + eocd + 16);
     uint64_t eocd_at = window_off + (uint64_t)eocd;
@@ -68,12 +77,17 @@ static int find_central_dir(const sigil_io *io, dir_loc *out) {
         uint8_t rec[56];
         if (read_all(io, eocd64_off, rec, sizeof(rec)) != SIGIL_OK) return SIGIL_ERR_IO;
         if (sigil_read_le32(rec) != ZE_EOCD64_SIG) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+        out->entries      = sigil_read_le64(rec + 32);
         out->central_size = sigil_read_le64(rec + 40);
         out->central_off  = sigil_read_le64(rec + 48);
         return SIGIL_OK;
     }
     free(buf);
     return SIGIL_OK;
+}
+
+static int find_central_dir(const sigil_io *io, dir_loc *out) {
+    return locate_dir(io, false, out);
 }
 
 static void apply_zip64_extra(const uint8_t *extra, size_t extra_len,
@@ -239,26 +253,6 @@ static int add_named(void *ctx, const char *name, const char *md5_hex) {
     return SIGIL_OK;
 }
 
-int sigil_md5_of_io(const sigil_io *io, char out[33]) {
-    uint8_t *buf = (uint8_t *)malloc(ZE_BUF);
-    if (!buf) return SIGIL_ERR_OOM;
-    sigil_md5 m;
-    sigil_md5_init(&m);
-    uint64_t off = 0;
-    for (;;) {
-        int got = io->read(io->ctx, off, buf, ZE_BUF);
-        if (got < 0) { free(buf); return SIGIL_ERR_IO; }
-        if (got == 0) break;
-        sigil_md5_update(&m, buf, (size_t)got);
-        off += (uint64_t)got;
-    }
-    free(buf);
-    uint8_t digest[16];
-    sigil_md5_final(&m, digest);
-    sigil_md5_hex(digest, out);
-    return SIGIL_OK;
-}
-
 int sigil_content_hash_io(const sigil_io *io, char out[33]) {
     if (!io || !io->read || !out) return SIGIL_ERR_INVALID_ARG;
     dir_loc loc;
@@ -267,7 +261,7 @@ int sigil_content_hash_io(const sigil_io *io, char out[33]) {
     if (rc == SIGIL_ERR_OOM) return rc;
     if (rc != SIGIL_OK || !starts_at_first_byte(&loc, dir)) {
         free(dir);
-        return sigil_md5_of_io(io, out);
+        return sigil_io_md5(io, UINT64_MAX, out, NULL);
     }
     named_list l = { NULL, 0, 0 };
     rc = hash_entries(io, &loc, dir, add_named, &l);
@@ -277,23 +271,77 @@ int sigil_content_hash_io(const sigil_io *io, char out[33]) {
     return rc;
 }
 
-typedef struct {
-    const uint8_t *data;
-    size_t         len;
-} mem_bytes;
-
-static int mem_bytes_read(void *ctx, uint64_t off, void *buf, size_t len) {
-    const mem_bytes *m = (const mem_bytes *)ctx;
-    if (off >= m->len) return 0;
-    size_t n = m->len - (size_t)off < len ? m->len - (size_t)off : len;
-    memcpy(buf, m->data + off, n);
-    return (int)n;
+int sigil_content_hash_mem(const uint8_t *data, size_t len, char out[33]) {
+    sigil_mem_view view;
+    sigil_io io;
+    sigil_io_over_mem(&io, &view, data, len);
+    return sigil_content_hash_io(&io, out);
 }
 
-static int64_t mem_bytes_size(void *ctx) { return (int64_t)((const mem_bytes *)ctx)->len; }
+/* One central-directory record at `c`, `left` bytes of the directory from
+ * it, checked as sigil_zip_read_mem checks it. `*next` gets the record's
+ * length; `e` the file, with its name empty for a folder entry. */
+static int index_record(const sigil_io *io, uint64_t len, const uint8_t *c, uint64_t left, uint64_t max_member,
+                        sigil_zip_entry *e, uint64_t *next) {
+    if (left < ZE_CENTRAL_HEADER || sigil_read_le32(c) != ZE_CENTRAL_SIG) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    uint16_t flags = rd16(c + 8), method = rd16(c + 10);
+    uint64_t comp = sigil_read_le32(c + 20), size = sigil_read_le32(c + 24), local = sigil_read_le32(c + 42);
+    size_t name_len = rd16(c + 28), extra = rd16(c + 30), comment = rd16(c + 32);
+    *next = ZE_CENTRAL_HEADER + name_len + extra + comment;
+    if (*next > left || name_len == 0 || name_len >= SIGIL_SAVE_ENTRY_MAX) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    apply_zip64_extra(c + ZE_CENTRAL_HEADER + name_len, extra, &size, &comp, &local);
+    if ((flags & 0x1) || (method != ZE_METHOD_STORE && method != ZE_METHOD_DEFLATE) || size > max_member) {
+        return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    }
+    if (local > len || len - local < ZE_LOCAL_HEADER) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    uint8_t lh[ZE_LOCAL_HEADER];
+    if (read_all(io, local, lh, sizeof(lh)) != SIGIL_OK) return SIGIL_ERR_IO;
+    if (sigil_read_le32(lh) != ZE_LOCAL_SIG) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    uint64_t data = local + ZE_LOCAL_HEADER + rd16(lh + 26) + rd16(lh + 28);
+    if (data > len || comp > len - data) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    memset(e, 0, sizeof(*e));
+    if (c[ZE_CENTRAL_HEADER + name_len - 1] == '/') return SIGIL_OK;
+    if (method == ZE_METHOD_STORE && comp != size) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    memcpy(e->name, c + ZE_CENTRAL_HEADER, name_len);
+    e->name[name_len] = '\0';
+    e->method = method;
+    e->crc = sigil_read_le32(c + 16);
+    e->comp = comp;
+    e->size = size;
+    e->data_off = data;
+    return SIGIL_OK;
+}
 
-int sigil_content_hash_mem(const uint8_t *data, size_t len, char out[33]) {
-    mem_bytes m = { data, len };
-    sigil_io io = { mem_bytes_read, mem_bytes_size, NULL, &m };
-    return sigil_content_hash_io(&io, out);
+int sigil_zip_index(const sigil_io *io, uint64_t max_member, sigil_zip_entry **out, size_t *count) {
+    if (!io || !io->read || !out || !count) return SIGIL_ERR_INVALID_ARG;
+    *out = NULL;
+    *count = 0;
+    dir_loc loc;
+    int rc = locate_dir(io, true, &loc);
+    if (rc != SIGIL_OK) return rc;
+    uint64_t len = (uint64_t)io->size(io->ctx);
+    if (loc.central_off > len || loc.central_size > len - loc.central_off || loc.central_size > ZE_INDEX_MAX_DIR ||
+        loc.entries > loc.central_size / ZE_CENTRAL_HEADER) {
+        return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    }
+    uint8_t *dir = (uint8_t *)malloc(loc.central_size ? (size_t)loc.central_size : 1);
+    sigil_zip_entry *entries = (sigil_zip_entry *)calloc(loc.entries ? (size_t)loc.entries : 1, sizeof(*entries));
+    if (!dir || !entries) rc = SIGIL_ERR_OOM;
+    if (rc == SIGIL_OK && read_all(io, loc.central_off, dir, (size_t)loc.central_size) != SIGIL_OK) rc = SIGIL_ERR_IO;
+    size_t n = 0;
+    uint64_t at = 0;
+    for (uint64_t i = 0; i < loc.entries && rc == SIGIL_OK; i++) {
+        uint64_t next = 0;
+        rc = index_record(io, len, dir + at, loc.central_size - at, max_member, &entries[n], &next);
+        at += next;
+        if (rc == SIGIL_OK && entries[n].name[0]) n++;
+    }
+    free(dir);
+    if (rc != SIGIL_OK) {
+        free(entries);
+        return rc;
+    }
+    *out = entries;
+    *count = n;
+    return SIGIL_OK;
 }

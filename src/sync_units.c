@@ -85,6 +85,35 @@ int sigil_sync_put(const sigil_sync_request *req, const char *path, const uint8_
     return SIGIL_OK;
 }
 
+/* `path` holds `len` bytes whose MD5 is `md5`, read back in chunks. */
+static bool file_matches(const sigil_sync_request *req, const char *path, uint64_t len, const char md5[33]) {
+    sigil_io *io = sigil_save_open(req->save.open, req->save.open_ctx, path);
+    if (!io) return false;
+    char have[33];
+    uint64_t have_len = 0;
+    bool same = sigil_io_md5(io, len, have, &have_len) == SIGIL_OK && have_len == len && strcmp(have, md5) == 0;
+    sigil_io_close(io);
+    return same;
+}
+
+int sigil_sync_put_from(const sigil_sync_request *req, const char *path, const sigil_io *src, uint64_t len,
+                        const char md5[33], uint64_t cap) {
+    if (!sigil_sync_path_inside(path)) return SIGIL_ERR_IO;
+    sigil_save_write_from_fn write_from = sigil_sync_write_from(req);
+    int rc = SIGIL_OK;
+    if (write_from) {
+        rc = write_from(req->write_ctx, path, src) == 0 ? SIGIL_OK : SIGIL_ERR_IO;
+    } else {
+        uint8_t *data = NULL;
+        size_t got = 0;
+        rc = sigil_bram_read_all(src, cap < SIZE_MAX / 2 ? (size_t)cap : SIZE_MAX / 2, &data, &got);
+        if (rc == SIGIL_OK) rc = req->write(req->write_ctx, path, data, got) == 0 ? SIGIL_OK : SIGIL_ERR_IO;
+        free(data);
+    }
+    if (rc != SIGIL_OK) return rc;
+    return file_matches(req, path, len, md5) ? SIGIL_OK : SIGIL_ERR_IO;
+}
+
 int sigil_sync_drop(const sigil_sync_request *req, const char *path) {
     return sigil_sync_path_inside(path) && req->remove(req->write_ctx, path) == 0 ? SIGIL_OK : SIGIL_ERR_IO;
 }
@@ -263,25 +292,11 @@ int sigil_sync_identity_or_empty(const sigil_sync_saves *l, int owner, const cha
     return any ? sigil_sync_identity_where(l, owner, key, -1, SIZE_MAX, out) : SIGIL_OK;
 }
 
-typedef struct {
-    const uint8_t *data;
-    size_t         len;
-} mem_view;
-
-static int mem_read(void *ctx, uint64_t off, void *buf, size_t len) {
-    const mem_view *m = (const mem_view *)ctx;
-    if (off >= m->len) return 0;
-    size_t n = m->len - (size_t)off < len ? m->len - (size_t)off : len;
-    memcpy(buf, m->data + off, n);
-    return (int)n;
-}
-
-static int64_t mem_size(void *ctx) { return (int64_t)((const mem_view *)ctx)->len; }
-
 int sigil_sync_load_bytes(const sigil_sync_kind *kind, const uint8_t *data, size_t len, int device, void **card,
                           int *format) {
-    mem_view view = { data, len };
-    sigil_io io = { mem_read, mem_size, NULL, &view };
+    sigil_mem_view view;
+    sigil_io io;
+    sigil_io_over_mem(&io, &view, data, len);
     return kind->load(&io, device, card, format);
 }
 

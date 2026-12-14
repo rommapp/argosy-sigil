@@ -185,7 +185,7 @@ static void check_collect(sigil_sync_result **unit) {
     if (!r || r->shape != SIGIL_SAVE_SHAPE_FOLDER || strcmp(r->artifact, TITLE ".zip") != 0 || !r->identity_hash[0]) {
         fail("collect", "shape, artifact or identity");
     }
-    if (!r || r->struct_version != SIGIL_SYNC_RESULT_V2 || r->maker_profile[0]) {
+    if (!r || r->struct_version < SIGIL_SYNC_RESULT_V2 || r->maker_profile[0]) {
         fail("collect", "Edge's headers hold XUID 0, so no maker");
     }
     *unit = r;

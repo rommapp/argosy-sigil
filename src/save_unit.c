@@ -7,7 +7,6 @@
 
 #define UNIT_MAX_MEMBERS  64
 #define UNIT_MAX_UNKEYED  16
-#define HASH_IO_BUF       (64u * 1024u)
 
 /* ---- base name ---------------------------------------------------------- */
 
@@ -585,7 +584,7 @@ int sigil_save_hash(sigil_save_unit *unit, sigil_save_open_fn open, void *open_c
         sigil_io *io = sigil_save_open(open, open_ctx, unit->members[i].path);
         if (!io) { rc = SIGIL_ERR_IO; break; }
         char hex[33];
-        rc = sigil_md5_of_io(io, hex);
+        rc = sigil_io_md5(io, UINT64_MAX, hex, NULL);
         sigil_io_close(io);
         if (rc != SIGIL_OK) break;
         rc = entry_list_add(&all, unit->members[i].entry, hex);

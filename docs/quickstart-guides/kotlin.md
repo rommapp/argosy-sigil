@@ -300,6 +300,15 @@ Sigil.restore(unit: ByteArray, /* same inputs */, overwriteLocal: Boolean = fals
               writesParts: Boolean = false): SigilSyncResult   // writesParts: an Xbox drive image's changed
                                                                //   parts alone, through a SigilPartFileAccess.
 
+Sigil.collectTo(into: File?, /* collect's inputs */): SigilSyncResult
+                                // The unit goes to `into`, created or emptied, and is synced to storage
+                                //   before this returns; `into` is deleted when it raises. null: hash
+                                //   alone, writing nothing. data is null either way; unitSize is the
+                                //   unit's length. UNSUPPORTED_FORMAT for a unit that would reach 4 GiB.
+
+Sigil.restoreFrom(unitFile: File, /* restore's inputs */): SigilSyncResult
+                                // restore, reading the unit from a file. IO when it won't open.
+
 class SigilCompanion(
     gameIds: List<String>,      // The companion's ids, as for gameIds.
     unit: ByteArray? = null,    // restore: its unit from RomM, or null to leave its saves as they are.
@@ -335,6 +344,7 @@ class SigilSyncResult(
     hardcoreMarker: Boolean,    // Restore: the unit ended in Argosy's legacy hardcore marker.
     makerProfile: String,       // The profile the account saves' own records name as their maker
                                 //   (a Xenia Canary save's header); "" when they name none or differ.
+    unitSize: Long,             // Collect: the unit's length, written or not; 0 when the game has no saves.
 )
 
 data class SigilProfile(
@@ -345,6 +355,14 @@ data class SigilProfile(
 
 A companion's saves go on the game's card beside the game's own and stay
 out of the game's unit; [sync.md](../sync.md#companions) has the rules.
+
+A save too large to hold in memory (a folder of a gigabyte) syncs through
+files: `collectTo(null, ...)` to compare hashes, `collectTo(file, ...)` to
+write the unit for upload, and `restoreFrom(file, ...)` for a unit
+downloaded to a file. On a layout with profiles, with a
+`SigilStreamFileAccess` (see [File access](#file-access)), sigil then
+reads and writes each save file in pieces and never holds a file or the
+unit whole. [sync.md](../sync.md#large-saves) has the rules.
 
 ### Refusals
 
@@ -461,8 +479,29 @@ interface SigilPartFileAccess : SigilFileAccess {
                                                                   //   the bytes are stored.
 }
 
+interface SigilStreamFileAccess : SigilFileAccess {
+    fun open(root: String, path: String): SigilReadable?          // Used instead of read for every file;
+                                                                  //   null when it can't be opened. Sigil
+                                                                  //   closes what it gets.
+    fun writeFrom(root: String, path: String,                     // Used instead of write for each member a
+                  source: SigilReadable): Boolean                 //   restore puts on a layout with profiles:
+                                                                  //   read source from 0 to its size, with
+                                                                  //   write's contract. source can't be read
+                                                                  //   after this returns.
+}
+
+interface SigilReadable : Closeable {
+    val size: Long
+    fun read(position: Long, buffer: ByteArray, offset: Int,      // Up to length bytes at position; how many
+             length: Int): Int                                    //   it read, or -1 at the end.
+}
+
 data class SigilFileEntry(name: String, isDirectory: Boolean)
 ```
+
+`PosixFileAccess` implements `SigilStreamFileAccess`; `writeFrom` writes a
+temporary file beside the target and renames it over, so a source that
+fails part way leaves the file as it was.
 
 A restore writes whole files. `restore(..., writesParts = true)` with an
 access that implements `SigilPartFileAccess`, as `PosixFileAccess` does,

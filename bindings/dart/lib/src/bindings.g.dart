@@ -578,6 +578,31 @@ class SigilBindings {
       int Function(ffi.Pointer<sigil_sync_request>,
           ffi.Pointer<ffi.Pointer<sigil_sync_result>>)>();
 
+  int sigil_collect_to(
+    ffi.Pointer<sigil_sync_request> req,
+    ffi.Pointer<sigil_unit_sink> sink,
+    ffi.Pointer<ffi.Pointer<sigil_sync_result>> out,
+  ) {
+    return _sigil_collect_to(
+      req,
+      sink,
+      out,
+    );
+  }
+
+  late final _sigil_collect_toPtr = _lookup<
+          ffi.NativeFunction<
+              ffi.Int Function(
+                  ffi.Pointer<sigil_sync_request>,
+                  ffi.Pointer<sigil_unit_sink>,
+                  ffi.Pointer<ffi.Pointer<sigil_sync_result>>)>>(
+      'sigil_collect_to');
+  late final _sigil_collect_to = _sigil_collect_toPtr.asFunction<
+      int Function(
+          ffi.Pointer<sigil_sync_request>,
+          ffi.Pointer<sigil_unit_sink>,
+          ffi.Pointer<ffi.Pointer<sigil_sync_result>>)>();
+
   int sigil_restore(
     ffi.Pointer<sigil_sync_request> req,
     ffi.Pointer<ffi.Uint8> unit,
@@ -601,6 +626,29 @@ class SigilBindings {
               ffi.Pointer<ffi.Pointer<sigil_sync_result>>)>>('sigil_restore');
   late final _sigil_restore = _sigil_restorePtr.asFunction<
       int Function(ffi.Pointer<sigil_sync_request>, ffi.Pointer<ffi.Uint8>, int,
+          ffi.Pointer<ffi.Pointer<sigil_sync_result>>)>();
+
+  int sigil_restore_from(
+    ffi.Pointer<sigil_sync_request> req,
+    ffi.Pointer<sigil_io> unit,
+    ffi.Pointer<ffi.Pointer<sigil_sync_result>> out,
+  ) {
+    return _sigil_restore_from(
+      req,
+      unit,
+      out,
+    );
+  }
+
+  late final _sigil_restore_fromPtr = _lookup<
+          ffi.NativeFunction<
+              ffi.Int Function(
+                  ffi.Pointer<sigil_sync_request>,
+                  ffi.Pointer<sigil_io>,
+                  ffi.Pointer<ffi.Pointer<sigil_sync_result>>)>>(
+      'sigil_restore_from');
+  late final _sigil_restore_from = _sigil_restore_fromPtr.asFunction<
+      int Function(ffi.Pointer<sigil_sync_request>, ffi.Pointer<sigil_io>,
           ffi.Pointer<ffi.Pointer<sigil_sync_result>>)>();
 
   void sigil_sync_result_free(
@@ -1115,6 +1163,28 @@ typedef Dartsigil_save_write_at_fnFunction = int Function(
     int len);
 typedef sigil_save_write_at_fn
     = ffi.Pointer<ffi.NativeFunction<sigil_save_write_at_fnFunction>>;
+typedef sigil_save_write_from_fnFunction = ffi.Int Function(
+    ffi.Pointer<ffi.Void> ctx,
+    ffi.Pointer<ffi.Char> relative_path,
+    ffi.Pointer<sigil_io> src);
+typedef Dartsigil_save_write_from_fnFunction = int Function(
+    ffi.Pointer<ffi.Void> ctx,
+    ffi.Pointer<ffi.Char> relative_path,
+    ffi.Pointer<sigil_io> src);
+typedef sigil_save_write_from_fn
+    = ffi.Pointer<ffi.NativeFunction<sigil_save_write_from_fnFunction>>;
+
+final class sigil_unit_sink extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_version;
+
+  external ffi.Pointer<
+      ffi.NativeFunction<
+          ffi.Int Function(ffi.Pointer<ffi.Void> ctx, ffi.Uint64 offset,
+              ffi.Pointer<ffi.Void> data, ffi.Size len)>> write_at;
+
+  external ffi.Pointer<ffi.Void> ctx;
+}
 
 sealed class sigil_sync_mode {
   static const SIGIL_SYNC_MANAGED = 0;
@@ -1191,6 +1261,8 @@ final class sigil_sync_request extends ffi.Struct {
   external int repair;
 
   external sigil_save_write_at_fn write_at;
+
+  external sigil_save_write_from_fn write_from;
 }
 
 final class sigil_sync_result extends ffi.Struct {
@@ -1270,6 +1342,9 @@ final class sigil_sync_result extends ffi.Struct {
 
   @ffi.Array.multi([64])
   external ffi.Array<ffi.Char> maker_profile;
+
+  @ffi.Uint64()
+  external int unit_size;
 }
 
 const int SIGIL_RESULT_V1 = 1;
@@ -1290,9 +1365,15 @@ const int SIGIL_SYNC_REQUEST_V1 = 1;
 
 const int SIGIL_SYNC_REQUEST_V2 = 2;
 
+const int SIGIL_SYNC_REQUEST_V3 = 3;
+
 const int SIGIL_SYNC_RESULT_V1 = 1;
 
 const int SIGIL_SYNC_RESULT_V2 = 2;
+
+const int SIGIL_SYNC_RESULT_V3 = 3;
+
+const int SIGIL_UNIT_SINK_V1 = 1;
 
 const int SIGIL_SUPPORT_V1 = 1;
 

@@ -359,11 +359,21 @@ void sigil_card_repair_report_free(sigil_card_repair_report *report);
 #define SIGIL_SYNC_REQUEST_V2 ...
 #define SIGIL_SYNC_RESULT_V1 ...
 #define SIGIL_SYNC_RESULT_V2 ...
+#define SIGIL_SYNC_REQUEST_V3 ...
+#define SIGIL_SYNC_RESULT_V3 ...
+#define SIGIL_UNIT_SINK_V1 ...
 
 typedef int (*sigil_save_write_fn)(void *ctx, const char *relative_path, const uint8_t *data, size_t len);
 typedef int (*sigil_save_remove_fn)(void *ctx, const char *relative_path);
 typedef int (*sigil_save_write_at_fn)(void *ctx, const char *relative_path, uint64_t offset, const uint8_t *data,
                                       size_t len);
+typedef int (*sigil_save_write_from_fn)(void *ctx, const char *relative_path, const sigil_io *src);
+
+typedef struct {
+    uint32_t struct_version;
+    int    (*write_at)(void *ctx, uint64_t offset, const void *data, size_t len);
+    void    *ctx;
+} sigil_unit_sink;
 
 typedef enum {
     SIGIL_SYNC_MANAGED,
@@ -404,6 +414,7 @@ typedef struct {
     size_t                companion_count;
     int                   repair;
     sigil_save_write_at_fn write_at;
+    sigil_save_write_from_fn write_from;
 } sigil_sync_request;
 
 typedef struct {
@@ -435,10 +446,13 @@ typedef struct {
     int       hardcore_marker;
     size_t    unowned_changed;
     char      maker_profile[...];
+    uint64_t  unit_size;
 } sigil_sync_result;
 
 int  sigil_collect(const sigil_sync_request *req, sigil_sync_result **out);
+int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_sink *sink, sigil_sync_result **out);
 int  sigil_restore(const sigil_sync_request *req, const uint8_t *unit, size_t unit_len, sigil_sync_result **out);
+int  sigil_restore_from(const sigil_sync_request *req, const sigil_io *unit, sigil_sync_result **out);
 void sigil_sync_result_free(sigil_sync_result *result);
 int  sigil_unit_identity(const char *platform, uint32_t features, const uint8_t *unit, size_t unit_len, char out[33]);
 

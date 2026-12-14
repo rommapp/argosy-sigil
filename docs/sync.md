@@ -208,6 +208,62 @@ finishes the job and leaves that space as it is. A power cut keeps the
 order only when each `write_at` is stored before it returns, as the
 bindings' are.
 
+## Large saves
+
+`sigil_collect` returns the unit in memory and `sigil_restore` takes it
+in memory, so a save of a gigabyte costs a gigabyte of memory at least.
+Two more calls move the unit as a stream instead, and give the same unit
+and the same hashes:
+
+- `sigil_collect_to` writes the unit through a `sigil_unit_sink`, a
+  `write_at(offset, bytes)` callback, instead of returning it in `data`,
+  which stays `NULL`. On a layout with profiles each file is read from
+  `open` and written to the sink in 1 MiB chunks: the local header with
+  the size the file's stream states, the bytes, then the CRC and sizes
+  written again into that header, 12 bytes at a lower offset. No file
+  carries a data descriptor, so a reader that walks the local headers
+  without the central directory reads the unit. The unit is whole only
+  when the call returns `SIGIL_OK`.
+- `sigil_collect_to` with no sink is a hash-only collect: it reads and
+  hashes every file and writes nothing. The result is the collect's,
+  hashes, `changed` and state included, with no `data`. Use it to learn
+  whether a save changed before writing a large unit anywhere.
+- `unit_size` (`SIGIL_SYNC_RESULT_V3`) gives the unit's length from every
+  collect: the length of `data`, of what the sink got, or, hash-only, of
+  the unit the files would make.
+- `sigil_restore_from` reads the unit through a `sigil_io` of known size.
+  On a layout with profiles it reads the central directory, then each
+  member in chunks: a stored member as a range of the stream, a deflated
+  one inflated as it is read. The files on disk are hashed in chunks, and
+  the hardcore marker is looked for in the last 1036 bytes alone.
+- `write_from` (`SIGIL_SYNC_REQUEST_V3`) writes a file of the save root
+  from a stream, with `write`'s contract: a temporary file renamed over
+  the old one, 0 once stored. On a layout with profiles,
+  `sigil_restore_from` hands each member to it as a stream over the unit,
+  then reads the file back in chunks and checks its length and MD5.
+  Without `write_from` each member is read whole, one at a time, and
+  handed to `write`.
+
+The streaming calls stream only where saves can be large, the layouts
+with profiles (Switch, Wii U, PS Vita, PS3, PSP, Wii, 3DS, Xbox 360).
+Every other unit (a card, a volume, a cartridge's save, an Xbox drive's
+folders) is built or read whole, as `sigil_collect` and `sigil_restore`
+do, then written to the sink or restored. On layouts with profiles, Xbox
+360 content headers are read whole too, since restore rewrites each in
+the form the target emulator keeps. Companion units and `holding` come
+back in the result from both collects; both are small.
+
+`sigil_collect` and `sigil_restore` cap each file of a layout with
+profiles at 512 MiB, since they hold it in memory. The streaming calls
+take any file that fits the unit.
+
+A unit is a zip without zip64, so it holds less than 4 GiB and at most
+65535 files. A collect that would pass either refuses with
+`SIGIL_ERR_UNSUPPORTED_FORMAT`, and refuses before writing a file whose
+stream says it won't fit. A file whose stream gives more or fewer bytes
+than its size says refuses with `SIGIL_ERR_IO`: the file changed while it
+was read.
+
 ## Companions
 
 A game that reads an earlier title's save, as a sequel reads its prequel's,

@@ -92,6 +92,10 @@ target_include_directories(unit_sync_xbox360 PRIVATE ${PROJECT_SOURCE_DIR}/src)
 sigil_add_test(unit_rzip)
 target_include_directories(unit_rzip PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(unit_rzip PRIVATE sigil_zstd_compress sigil_zlib)
+# Builds a deflated unit and checks CRCs with zlib, and reaches sigil_zip_store.
+sigil_add_test(unit_sync_stream)
+target_include_directories(unit_sync_stream PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(unit_sync_stream PRIVATE sigil_zlib)
 sigil_add_test(unit_save_unit)
 sigil_add_test(unit_utf8_paths)
 # Builds its drive images, some clusters compressed, without the library.

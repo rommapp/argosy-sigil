@@ -136,12 +136,23 @@ size_t sigil_sync_no_unit_size(int device, const void *source);
 
 /* ---- request and saves (sync_units.c) ---------------------------------------- */
 
+/* Where collect puts the unit. */
+enum {
+    SYNC_UNIT_RESULT,   /* in the result's data, as sigil_collect returns it */
+    SYNC_UNIT_SINK,     /* through the request's sink, as sigil_collect_to writes it */
+    SYNC_UNIT_NONE      /* nowhere: a hash-only collect */
+};
+
 typedef struct {
     const sigil_sync_request *req;
     const sigil_sync_kind    *kind;
     char                      game[SYNC_KEY_MAX];              /* escaped state key of this game */
     char                    (*companion_keys)[SYNC_KEY_MAX];   /* escaped state key of each request companion */
     sigil_sync_state          state;
+    int                       unit_to;     /* collect: SYNC_UNIT_* */
+    const sigil_unit_sink    *sink;        /* collect, SYNC_UNIT_SINK: the caller's sink */
+    bool                      streaming;   /* the call came through sigil_collect_to or sigil_restore_from, so
+                                              a layout with profiles holds no file whole and caps none */
 } sigil_sync_ctx;
 
 int  sigil_sync_ctx_open(sigil_sync_ctx *x, const sigil_sync_request *req, const sigil_sync_kind *kind);
@@ -170,12 +181,24 @@ bool sigil_sync_path_inside(const char *path);
 /** Writes `path` through the request and reads it back; SIGIL_ERR_IO when
  *  either fails or `path` would leave the save root. */
 int sigil_sync_put(const sigil_sync_request *req, const char *path, const uint8_t *data, size_t len);
+/**
+ * Writes `src`, `len` bytes whose MD5 is `md5`, to `path`: through the
+ * request's write_from, else through `write` with `src` read whole, up to
+ * `cap` bytes. Then reads `path` back in chunks. SIGIL_ERR_IO when a write
+ * fails, `path` would leave the save root, or it doesn't hold `len` bytes
+ * with that MD5.
+ */
+int sigil_sync_put_from(const sigil_sync_request *req, const char *path, const sigil_io *src, uint64_t len,
+                        const char md5[33], uint64_t cap);
 /** Removes `path` through the request; SIGIL_ERR_IO when that fails or
  *  `path` would leave the save root. */
 int sigil_sync_drop(const sigil_sync_request *req, const char *path);
 /** The request's callback for writing part of a file, or NULL when it gives
  *  none: a request older than SIGIL_SYNC_REQUEST_V2 has no such field. */
 sigil_save_write_at_fn sigil_sync_write_at(const sigil_sync_request *req);
+/** The request's callback for writing a file from a stream, or NULL when it
+ *  gives none: a request older than SIGIL_SYNC_REQUEST_V3 has no such field. */
+sigil_save_write_from_fn sigil_sync_write_from(const sigil_sync_request *req);
 /**
  * The length of `unit` without the hardcore marker Argosy appended to
  * uploads before it used sigil ({"h":true,...}, the JSON's length as a
@@ -183,6 +206,9 @@ sigil_save_write_at_fn sigil_sync_write_at(const sigil_sync_request *req);
  * true when it had one.
  */
 size_t sigil_sync_unmarked_len(const uint8_t *unit, size_t len, bool *marked);
+/** As sigil_sync_unmarked_len for the `len` bytes of `unit`, reading only its
+ *  last bytes into `*out`; SIGIL_ERR_IO when they won't read. */
+int sigil_sync_unmarked_len_io(const sigil_io *unit, uint64_t len, uint64_t *out, bool *marked);
 
 /* ---- a cartridge's save file (sync_cart.c) ------------------------------------ */
 
@@ -463,13 +489,17 @@ int sigil_sync_place_in_folder(const sigil_sync_ctx *x, const char *folder, cons
 
 /* ---- folders per user profile (sync_profiles.c) ------------------------------- */
 
-/** Collect on a layout with profiles: the zip of the game's save folders, without the profile's id. */
+/**
+ * Collect on a layout with profiles: the zip of the game's save folders, without the profile's id, written
+ * file by file where x->unit_to says, and r->unit_size.
+ */
 int sigil_sync_collect_profiles(sigil_sync_ctx *x, const sigil_layout_profiles *row, sigil_sync_result *r);
 /**
- * Restore on a layout with profiles: each area the unit carries replaces the game's files in that area,
- * the account area under the chosen profile. `local_identity` gets the identity of the files it found.
+ * Restore on a layout with profiles from `unit`, the unit's saves with any hardcore marker left out, read
+ * member by member: each area the unit carries replaces the game's files in that area, the account area
+ * under the chosen profile. `local_identity` gets the identity of the files it found.
  */
-int sigil_sync_restore_profiles(sigil_sync_ctx *x, const sigil_layout_profiles *row, const uint8_t *unit, size_t len,
+int sigil_sync_restore_profiles(sigil_sync_ctx *x, const sigil_layout_profiles *row, const sigil_io *unit,
                                 sigil_sync_result *r, char local_identity[33]);
 
 /* ---- collect and restore (sync.c) --------------------------------------------- */
