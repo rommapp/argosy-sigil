@@ -14,3 +14,7 @@ dependencies = ["cffi>=1.15"]
 
 [tool.setuptools]
 packages = ["sigil"]
+
+[tool.uv]
+# Only resolve versions published at least 7 days ago.
+exclude-newer = "7 days"
