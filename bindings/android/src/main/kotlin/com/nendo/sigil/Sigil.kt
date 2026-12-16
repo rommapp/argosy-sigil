@@ -678,7 +678,8 @@ object Sigil {
         repair: Boolean,
         profile: String?,
         writesParts: Boolean,
-        fileAccess: SigilFileAccess
+        fileAccess: SigilFileAccess,
+        unitName: String?
     ): SigilSyncResult
 
     @JvmStatic private external fun nativeCollectTo(
@@ -705,7 +706,8 @@ object Sigil {
         repair: Boolean,
         profile: String?,
         writesParts: Boolean,
-        fileAccess: SigilFileAccess
+        fileAccess: SigilFileAccess,
+        unitName: String?
     ): SigilSyncResult
 
     @JvmStatic private external fun nativeRestoreFrom(
@@ -732,7 +734,8 @@ object Sigil {
         repair: Boolean,
         profile: String?,
         writesParts: Boolean,
-        fileAccess: SigilFileAccess
+        fileAccess: SigilFileAccess,
+        unitName: String?
     ): SigilSyncResult
 
     @JvmStatic private external fun nativeStreamRead(
@@ -1044,10 +1047,41 @@ object Sigil {
         profile: String? = null,
         fileAccess: SigilFileAccess = PosixFileAccess,
         writesParts: Boolean
+    ): SigilSyncResult =
+        restore(unit, game, core, contentPath, saveRoot, listing, options, gameIds, state, unmanaged, overwriteLocal,
+            claimed, companions, repair, profile, fileAccess, writesParts, unitName = null)
+
+    /**
+     * [restore] as above, given the file name the unit was stored under: [unitName], as RomM
+     * reports it (its file_name). A unit of one raw file says by its name what it holds where its
+     * bytes can't: an N64 SRAM or controller pak file, a Saturn, Sega CD or Dreamcast volume other
+     * than the main one. A null [unitName] has restore read the unit by its bytes alone, as the
+     * overloads above do. unitName has no default, so the overloads callers compiled before it
+     * existed keep their shape.
+     */
+    fun restore(
+        unit: ByteArray,
+        game: SigilResult,
+        core: String,
+        contentPath: String,
+        saveRoot: String,
+        listing: List<String>? = null,
+        options: Map<String, String> = emptyMap(),
+        gameIds: List<String> = emptyList(),
+        state: ByteArray? = null,
+        unmanaged: Boolean = false,
+        overwriteLocal: Boolean = false,
+        claimed: List<String> = emptyList(),
+        companions: List<SigilCompanion> = emptyList(),
+        repair: Boolean = false,
+        profile: String? = null,
+        fileAccess: SigilFileAccess = PosixFileAccess,
+        writesParts: Boolean = false,
+        unitName: String?
     ): SigilSyncResult {
         require(!writesParts || fileAccess is SigilPartFileAccess) { "writesParts needs a SigilPartFileAccess" }
         return sync(UnitSource.Bytes(unit), game, core, contentPath, saveRoot, listing, options, gameIds, state,
-            unmanaged, overwriteLocal, claimed, companions, repair, profile, writesParts, fileAccess)
+            unmanaged, overwriteLocal, claimed, companions, repair, profile, writesParts, fileAccess, unitName)
     }
 
     /**
@@ -1075,10 +1109,35 @@ object Sigil {
         profile: String? = null,
         fileAccess: SigilFileAccess = PosixFileAccess,
         writesParts: Boolean = false
+    ): SigilSyncResult =
+        restoreFrom(unitFile, game, core, contentPath, saveRoot, listing, options, gameIds, state, unmanaged,
+            overwriteLocal, claimed, companions, repair, profile, fileAccess, writesParts, unitName = null)
+
+    /** [restoreFrom], given the name the unit was stored under, as the [restore] that takes unitName reads it. */
+    fun restoreFrom(
+        unitFile: java.io.File,
+        game: SigilResult,
+        core: String,
+        contentPath: String,
+        saveRoot: String,
+        listing: List<String>? = null,
+        options: Map<String, String> = emptyMap(),
+        gameIds: List<String> = emptyList(),
+        state: ByteArray? = null,
+        unmanaged: Boolean = false,
+        overwriteLocal: Boolean = false,
+        claimed: List<String> = emptyList(),
+        companions: List<SigilCompanion> = emptyList(),
+        repair: Boolean = false,
+        profile: String? = null,
+        fileAccess: SigilFileAccess = PosixFileAccess,
+        writesParts: Boolean = false,
+        unitName: String?
     ): SigilSyncResult {
         require(!writesParts || fileAccess is SigilPartFileAccess) { "writesParts needs a SigilPartFileAccess" }
         return sync(UnitSource.FromFile(unitFile.absolutePath), game, core, contentPath, saveRoot, listing, options,
-            gameIds, state, unmanaged, overwriteLocal, claimed, companions, repair, profile, writesParts, fileAccess)
+            gameIds, state, unmanaged, overwriteLocal, claimed, companions, repair, profile, writesParts, fileAccess,
+            unitName)
     }
 
     /** Where a sync's unit comes from or goes to: memory, or a file by its path. */
@@ -1105,7 +1164,8 @@ object Sigil {
         repair: Boolean,
         profile: String?,
         writesParts: Boolean,
-        fileAccess: SigilFileAccess
+        fileAccess: SigilFileAccess,
+        unitName: String? = null
     ): SigilSyncResult {
         val (root, picked) = rooted(core, saveRoot, profile)
         val paths = (listing ?: listSaveRoot(root, core, fileAccess)).toTypedArray()
@@ -1122,13 +1182,13 @@ object Sigil {
         return when (source) {
             is UnitSource.Bytes -> nativeSync(source.unit, root, core, platform, contentPath, titleId, rawSerial,
                 saveId, game.features, game.n64Fields, keys, values, paths, ids, state, unmanaged, overwriteLocal,
-                names, companionIds, companionUnits, repair, picked, writesParts, fileAccess)
+                names, companionIds, companionUnits, repair, picked, writesParts, fileAccess, unitName)
             is UnitSource.ToFile -> nativeCollectTo(source.path, root, core, platform, contentPath, titleId, rawSerial,
                 saveId, game.features, game.n64Fields, keys, values, paths, ids, state, unmanaged, overwriteLocal,
-                names, companionIds, companionUnits, repair, picked, writesParts, fileAccess)
+                names, companionIds, companionUnits, repair, picked, writesParts, fileAccess, unitName)
             is UnitSource.FromFile -> nativeRestoreFrom(source.path, root, core, platform, contentPath, titleId,
                 rawSerial, saveId, game.features, game.n64Fields, keys, values, paths, ids, state, unmanaged,
-                overwriteLocal, names, companionIds, companionUnits, repair, picked, writesParts, fileAccess)
+                overwriteLocal, names, companionIds, companionUnits, repair, picked, writesParts, fileAccess, unitName)
         }
     }
 

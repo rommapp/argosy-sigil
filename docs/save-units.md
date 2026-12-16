@@ -55,6 +55,15 @@ from inside a zip saves under the entry name, not the archive name. An
 
 ## Hash
 
+A unit [sync](sync.md) builds follows the same rule: one file travels raw,
+under a name that says what it holds (`cart.ram`, `vmu_B1.bin`,
+`{stem}.sra`, `{stem}_Cont_2.mpk`), and restore reads that name back
+from the request's `unit_name` ([The unit's stored
+name](sync.md#the-units-stored-name)). An N64 unit of one save type is
+that type's file as the emulators store it, SRAM and flash word-swapped,
+so its `identity_hash`, taken over the save in bus order, is not its
+content hash.
+
 The server hashes with MD5 (RomM `assets_handler.compute_content_hash`
 at `d9ebfed`). A raw file hashes as its bytes. A zip hashes as the MD5 of
 the lines `<entry name>:<entry md5>`, one per file entry sorted by byte

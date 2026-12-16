@@ -40,9 +40,12 @@ are in [Sync](../sync.md).
 `sigil_card_list` reads Sega CD backup RAM (`SIGIL_CARD_FORMAT_SEGACD_BRAM`,
 `.brm` or `.srm`, internal or cart).
 
-On Saturn and Sega CD it is the game's internal
-volume (`backup.ram`) when it has internal saves alone, else a zip named
-`<stem>.zip` holding `backup.ram` and `cart.ram` as present. Every
+On Saturn and Sega CD it is the one volume holding the game's saves,
+`backup.ram` or `cart.ram`, else a zip named `<stem>.zip` holding both. A
+companion's unit is `backup.ram` alone or a zip. A lone `cart.ram`
+restores to the cart only given the name it was stored under ([The unit's
+stored name](../sync.md#the-units-stored-name)); without it a raw volume
+restores as `backup.ram`. Every
 volume in a unit is raw, whatever form the emulator stores it in; restore
 writes each file back in the emulator's form (gzip, byte expansion), and a
 file the emulator hasn't created yet in the form and size its layout row

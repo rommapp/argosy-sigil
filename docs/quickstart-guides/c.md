@@ -349,8 +349,8 @@ files, companions, refusals); each system's page under
 
 ```c
 typedef struct {
-    uint32_t struct_version;          /* SIGIL_SYNC_REQUEST_V3; _V2 for a request without write_from,
-                                         _V1 for one without write_at. */
+    uint32_t struct_version;          /* SIGIL_SYNC_REQUEST_V4; _V3 for a request without unit_name,
+                                         _V2 for one without write_from, _V1 for one without write_at. */
     sigil_save_request save;          /* As for sigil_save_resolve. save.open is required. */
     const char *const *game_ids;      /* Every id the game's saves may carry: all discs of a set. */
     size_t game_id_count;
@@ -385,6 +385,10 @@ typedef struct {
     sigil_save_write_from_fn write_from; /* restore, optional, with SIGIL_SYNC_REQUEST_V3: writes one file of
                                          the save root whole from a stream, under write's contract; a unit
                                          member never has to sit in memory. docs/sync.md, "Large saves". */
+    const char *unit_name;            /* restore, optional, with SIGIL_SYNC_REQUEST_V4: the file name the unit
+                                         was stored under, as RomM reports it. A raw N64 SRAM, flash or pak
+                                         file, or a lone Saturn, Sega CD or Dreamcast volume off the main
+                                         device, restores only by it. docs/sync.md, "The unit's stored name". */
 } sigil_sync_request;
 
 typedef struct {

@@ -979,6 +979,7 @@ def _sync(
     repair: bool,
     profile: str | None,
     writes_parts: bool = False,
+    unit_name: str | None = None,
 ) -> SigilSyncResult:
     keepalive: list[object] = []
     root, profile = _rooted(core, save_root, profile)
@@ -989,6 +990,11 @@ def _sync(
     req = ffi.new("sigil_sync_request *")
     req.struct_version = lib.SIGIL_SYNC_REQUEST_V2
     _fill_save_request(req.save, keepalive, game, core, content_path, list(listing), options, root, profile)
+    if unit_name:
+        name_buf = ffi.new("char[]", unit_name.encode("utf-8", "surrogateescape"))
+        keepalive.append(name_buf)
+        req.struct_version = lib.SIGIL_SYNC_REQUEST_V4
+        req.unit_name = name_buf
 
     ids = [ffi.new("char[]", i.encode("utf-8")) for i in game_ids]
     keepalive.extend(ids)
@@ -1181,6 +1187,7 @@ def restore(
     repair: bool = False,
     profile: str | None = None,
     writes_parts: bool = False,
+    unit_name: str | None = None,
 ) -> SigilSyncResult:
     """Puts `unit`, and each companion's unit given, back under `save_root` and reads them back.
 
@@ -1188,6 +1195,11 @@ def restore(
     a file every game's saves sit in (an Xbox drive image) gets only the parts that change,
     written in place; see docs/sync.md, "Writing and removing", for what a restore stopped part
     way leaves.
+
+    `unit_name` is the file name the unit was stored under, as RomM reports it (its `file_name`).
+    A unit of one raw file says by its name what it holds where its bytes can't: an N64 SRAM or
+    controller pak file, a Saturn, Sega CD or Dreamcast volume other than the main one. Without
+    it, restore reads the unit by its bytes alone.
 
     Each of these writes nothing: SigilConflictError when the saves there changed since the last
     sync and `overwrite_local` is False; SigilUncollectedError when a shared Saturn or Sega CD
@@ -1202,7 +1214,7 @@ def restore(
     with `problem` set names an option the emulator has no default for that `options` lacks.
     """
     return _sync(unit, game, core, content_path, save_root, listing, options, game_ids, state, mode, overwrite_local,
-                 claimed, companions, repair, profile, writes_parts)
+                 claimed, companions, repair, profile, writes_parts, unit_name)
 
 
 def _card_entries(entries, count: int) -> tuple[SigilCardEntry, ...]:

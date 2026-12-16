@@ -305,8 +305,10 @@ SigilSyncResult collect(
 })
 
 SigilSyncResult restore(Uint8List unit, ..., {..., bool overwriteLocal = false,
-                        bool writesParts = false})   // writesParts: an Xbox drive image's changed
+                        bool writesParts = false,    // writesParts: an Xbox drive image's changed
                                                      //   parts alone, in place (sync.md).
+                        String? unitName})           // unitName: the file name RomM stored the unit
+                                                     //   under (sync.md).
 
 class SigilCompanion {
   final List<String> gameIds;             // The companion's ids, as for gameIds.

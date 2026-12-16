@@ -1417,6 +1417,12 @@ type SyncOptions struct {
 	// through a temporary file renamed over it. docs/sync.md, "Writing and
 	// removing", says what a restore stopped part way leaves.
 	WritesParts bool
+	// Restore: the file name the unit was stored under, as RomM reports it
+	// (its file_name). A unit of one raw file says by its name what it holds
+	// where its bytes can't: an N64 SRAM or controller pak file, a Saturn,
+	// Sega CD or Dreamcast volume other than the main one. "" has restore
+	// read the unit by its bytes alone.
+	UnitName string
 }
 
 // Companion is a game whose saves this game reads, as a sequel reads its
@@ -1526,6 +1532,10 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 	creq := (*C.sigil_sync_request)(a.alloc(C.sizeof_sigil_sync_request))
 	creq.struct_version = C.SIGIL_SYNC_REQUEST_V2
 	fillSaveRequest(&a, &creq.save, game, core, contentPath, listing, opts.Options, root, profile)
+	if opts.UnitName != "" {
+		creq.struct_version = C.SIGIL_SYNC_REQUEST_V4
+		creq.unit_name = a.str(opts.UnitName)
+	}
 	creq.game_ids = a.strings(opts.GameIDs)
 	creq.game_id_count = C.size_t(len(opts.GameIDs))
 	creq.claimed = a.strings(opts.Claimed)

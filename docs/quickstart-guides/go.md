@@ -340,6 +340,7 @@ type SyncOptions struct {
     Companions     []Companion       // Games whose saves this game reads, in the order they go on.
     Profile        string            // Layouts with profiles: the profile whose saves to take.
     WritesParts    bool              // Restore: an Xbox drive image's changed parts alone, in place (sync.md).
+    UnitName       string            // Restore: the file name RomM stored the unit under (sync.md).
 }
 
 type SyncResult struct {

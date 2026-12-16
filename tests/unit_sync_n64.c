@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: MPL-2.0
+/* N64 units of one save type, synthetic: collect gives the type's own file
+ * raw (.eep, .sra, .fla, _Cont_<n>.mpk) with RomM's hash of a raw file, and
+ * restore reads it back by the name the unit was stored under, RomM's
+ * version tag in it or not. A 0x8000-byte file is SRAM or a controller pak
+ * and a 0x20000-byte one flash or four paks, so without the name those stay
+ * refused; EEPROM reads by its size alone. Two or more types stay a zip. */
+#include "mem_root.h"
+#include "n64_save.h"
+#include "sync_internal.h"
+#include <stdio.h>
+
+#define CONTENT "Game (USA).z64"
+#define SRM     "Game (USA).srm"
+
+#define AT_EEPROM 0x0u
+#define AT_PAK1   0x800u
+#define AT_SRAM   0x20800u
+#define AT_FLASH  0x28800u
+
+static int g_fails = 0;
+
+static void fail(const char *where, const char *what) {
+    fprintf(stderr, "FAIL %s: %s\n", where, what);
+    g_fails++;
+}
+
+typedef struct {
+    sigil_sync_request req;
+    sigil_result       result;
+    const char        *ids[1];
+    sigil_save_option  options[1];
+} game;
+
+static void make_game(game *g, mem_root *root, const char *layout) {
+    memset(g, 0, sizeof(*g));
+    g->result.struct_version = SIGIL_RESULT_V4;
+    g->result.platform = SIGIL_PLATFORM_N64;
+    snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", "NXXE");
+    snprintf(g->result.n64_header, sizeof(g->result.n64_header), "%s", "GAME");
+    g->ids[0] = "NXXE";
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
+    g->req.save.layout = layout;
+    g->req.save.platform = "n64";
+    g->req.save.content_path = CONTENT;
+    g->req.save.result = &g->result;
+    g->req.save.listing = root->listing;
+    g->req.save.listing_count = root->count;
+    g->req.save.open = root_open;
+    g->req.save.open_ctx = root;
+    g->req.game_ids = g->ids;
+    g->req.game_id_count = 1;
+    g->req.write = root_write;
+    g->req.remove = root_remove;
+    g->req.write_ctx = root;
+    g->req.overwrite_local = 1;
+    if (strcmp(layout, "project64") == 0) {
+        g->options[0].key = "Unique Game Dir";
+        g->options[0].value = "0";
+        g->req.save.options = g->options;
+        g->req.save.option_count = 1;
+    }
+}
+
+static void stored_as(game *g, const char *name) {
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V4;
+    g->req.unit_name = name;
+}
+
+/* A libretro .srm with every type blank: 0xFF, and each pak formatted. */
+static uint8_t *blank_srm(void) {
+    uint8_t *blob = (uint8_t *)malloc(N64_BLOB_SIZE);
+    memset(blob, 0xFF, N64_BLOB_SIZE);
+    for (size_t p = 0; p < N64_PAKS; p++) n64_pak_formatted(blob + AT_PAK1 + p * N64_PAK_SIZE);
+    return blob;
+}
+
+/* A pak with one note in its index and a pattern in its pages. */
+static void used_pak(uint8_t out[N64_PAK_SIZE], uint8_t seed) {
+    n64_pak_formatted(out);
+    out[0x10A] = 0x00;
+    out[0x10B] = 0x05;
+    for (size_t i = 0x500; i < N64_PAK_SIZE; i++) out[i] = (uint8_t)(i * 7 + seed);
+}
+
+static void pattern(uint8_t *out, size_t len, uint8_t seed) {
+    for (size_t i = 0; i < len; i++) out[i] = (uint8_t)(i * 13 + seed);
+}
+
+/* One save type, the bytes its own file holds, and where the .srm keeps them. */
+typedef struct {
+    const char *where;
+    int         region;
+    size_t      at, len;
+    const char *tail;
+} one_type;
+
+static const one_type TYPES[] = {
+    { "eeprom", N64_EEPROM, AT_EEPROM, N64_EEPROM_4K, ".eep" },
+    { "pak1", N64_PAK1, AT_PAK1, N64_PAK_SIZE, "_Cont_1.mpk" },
+    { "pak3", N64_PAK3, AT_PAK1 + 2 * N64_PAK_SIZE, N64_PAK_SIZE, "_Cont_3.mpk" },
+    { "sram", N64_SRAM, AT_SRAM, N64_SRAM_SIZE, ".sra" },
+    { "flash", N64_FLASH, AT_FLASH, N64_FLASH_SIZE, ".fla" },
+};
+
+/* The file the type alone is kept in, as every emulator stores it: the
+ * libretro .srm holds the same bytes at the type's offset. */
+static uint8_t *type_file(const one_type *t) {
+    uint8_t *file = (uint8_t *)malloc(t->len);
+    if (t->region >= N64_PAK1 && t->region <= N64_PAK4) used_pak(file, 0x40);
+    else pattern(file, t->len, 0x21);
+    return file;
+}
+
+static sigil_sync_result *collect_srm(const uint8_t *blob) {
+    mem_root root = {0};
+    root_put(&root, SRM, blob, N64_BLOB_SIZE);
+    game g;
+    make_game(&g, &root, "mupen64plus_next");
+    sigil_sync_result *r = NULL;
+    if (sigil_collect(&g.req, &r) != SIGIL_OK) {
+        sigil_sync_result_free(r);
+        r = NULL;
+    }
+    root_free(&root);
+    return r;
+}
+
+/* Restores `unit` under `name` (NULL: none) into an empty libretro root;
+ * `*srm` gets the .srm written, or NULL. */
+static int restore_srm(const uint8_t *unit, size_t len, const char *name, uint32_t version, uint8_t **srm) {
+    mem_root root = {0};
+    game g;
+    make_game(&g, &root, "mupen64plus_next");
+    if (name) stored_as(&g, name);
+    if (version) g.req.struct_version = version;
+    sigil_sync_result *r = NULL;
+    int rc = sigil_restore(&g.req, unit, len, &r);
+    mem_file *f = root_find(&root, SRM);
+    *srm = NULL;
+    if (f && f->len == N64_BLOB_SIZE) {
+        *srm = (uint8_t *)malloc(N64_BLOB_SIZE);
+        memcpy(*srm, f->data, N64_BLOB_SIZE);
+    }
+    sigil_sync_result_free(r);
+    root_free(&root);
+    return rc;
+}
+
+/* A game using one type: the unit is that type's file raw, named
+ * {stem}<tail>, its content hash RomM's for a raw file (the MD5 of its
+ * bytes), its identity the same as a zip of that type would carry. */
+static void check_collect_raw(void) {
+    for (size_t i = 0; i < sizeof(TYPES) / sizeof(TYPES[0]); i++) {
+        const one_type *t = &TYPES[i];
+        uint8_t *blob = blank_srm(), *file = type_file(t);
+        memcpy(blob + t->at, file, t->len);
+        sigil_sync_result *r = collect_srm(blob);
+        char artifact[64], hash[33] = "";
+        snprintf(artifact, sizeof(artifact), "Game (USA)%s", t->tail);
+        if (!r || !r->data || r->shape != SIGIL_SAVE_SHAPE_SINGLE || strcmp(r->artifact, artifact) != 0 ||
+            r->len != t->len || memcmp(r->data, file, t->len) != 0) {
+            fail(t->where, "a lone type's unit is its own file raw, named for it");
+        } else if (sigil_content_hash_mem(r->data, r->len, hash) != SIGIL_OK || strcmp(hash, r->content_hash) != 0) {
+            fail(t->where, "the raw unit's content hash isn't RomM's hash of its bytes");
+        }
+        sigil_sync_result_free(r);
+        free(file);
+        free(blob);
+    }
+}
+
+/* Two types used: the unit stays the neutral zip. */
+static void check_two_types_zip(void) {
+    uint8_t *blob = blank_srm();
+    pattern(blob + AT_EEPROM, N64_EEPROM_4K, 0x11);
+    pattern(blob + AT_SRAM, N64_SRAM_SIZE, 0x22);
+    sigil_sync_result *r = collect_srm(blob);
+    if (!r || r->shape != SIGIL_SAVE_SHAPE_MULTI || strcmp(r->artifact, "Game (USA).zip") != 0 || r->len < 4 ||
+        sigil_read_le32(r->data) != 0x04034b50u) {
+        fail("eeprom and sram", "two types travel as a zip");
+    }
+    sigil_sync_result_free(r);
+    free(blob);
+}
+
+/* Restore by name: each type's raw unit, under its collected name and under
+ * that name with RomM's version tag, lands at the type's offset in the .srm
+ * and nowhere else. The 32 KiB pair (SRAM and a pak) and flash have no other
+ * way to tell; the name read only from a V4 request. */
+static void check_restore_by_name(void) {
+    for (size_t i = 0; i < sizeof(TYPES) / sizeof(TYPES[0]); i++) {
+        const one_type *t = &TYPES[i];
+        uint8_t *file = type_file(t);
+        char plain[96], tagged[96];
+        snprintf(plain, sizeof(plain), "Game (USA)%s", t->tail);
+        const char *dot = strrchr(t->tail, '.');
+        snprintf(tagged, sizeof(tagged), "Game (USA)%.*s [2026-12-16_10-00-00-123]%s", (int)(dot - t->tail), t->tail, dot);
+        const char *names[] = { plain, tagged };
+        for (size_t n = 0; n < 2; n++) {
+            uint8_t *srm = NULL, *want = blank_srm();
+            memcpy(want + t->at, file, t->len);
+            int rc = restore_srm(file, t->len, names[n], 0, &srm);
+            if (rc != SIGIL_OK || !srm || memcmp(srm, want, N64_BLOB_SIZE) != 0) {
+                fprintf(stderr, "  %s: rc %d\n", names[n], rc);
+                fail(t->where, "the named raw unit didn't land at its type's place in the .srm");
+            }
+            free(srm);
+            free(want);
+        }
+        uint8_t *srm = NULL;
+        int unnamed = restore_srm(file, t->len, NULL, 0, &srm);
+        bool by_size = t->region == N64_EEPROM;
+        if (by_size ? unnamed != SIGIL_OK : unnamed != SIGIL_ERR_UNSUPPORTED_FORMAT || srm) {
+            fail(t->where, by_size ? "EEPROM restores by its size without a name"
+                                   : "a 0x8000 or 0x20000-byte unit with no name isn't refused");
+        }
+        free(srm);
+        srm = NULL;
+        if (!by_size && restore_srm(file, t->len, plain, SIGIL_SYNC_REQUEST_V3, &srm) != SIGIL_ERR_UNSUPPORTED_FORMAT) {
+            fail(t->where, "a V3 request's unit_name was read");
+        }
+        free(srm);
+        free(file);
+    }
+}
+
+/* A server name with text before the extension that isn't RomM's tag still
+ * resolves where the extension alone says the type. */
+static void check_other_decoration(void) {
+    const one_type *sram = &TYPES[3];
+    uint8_t *file = type_file(sram), *srm = NULL;
+    if (restore_srm(file, sram->len, "Game [2026-12-16 10-00-00].sra", 0, &srm) != SIGIL_OK || !srm ||
+        memcmp(srm + AT_SRAM, file, sram->len) != 0) {
+        fail("decorated .sra", "the extension says SRAM");
+    }
+    free(srm);
+    free(file);
+}
+
+/* Project64 keeps a file per type: a raw SRAM unit goes to its own file,
+ * Save/GAME.sra, and collects back to the same unit. A lone pak has no file
+ * to go in until the game makes one, in either unit shape. */
+static void check_project64_files(void) {
+    static const struct { int type; const char *path; } CASES[] = { { 3, "Save/GAME.sra" } };
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        uint8_t pak2[N64_PAK_SIZE];
+        used_pak(pak2, 0x55);
+        const uint8_t *file = pak2;
+        size_t len = N64_PAK_SIZE;
+        uint8_t *sram = NULL;
+        if (CASES[i].type >= 0) {
+            sram = type_file(&TYPES[CASES[i].type]);
+            file = sram;
+            len = TYPES[CASES[i].type].len;
+        }
+        char name[64];
+        snprintf(name, sizeof(name), "Game (USA)%s", CASES[i].type >= 0 ? ".sra" : "_Cont_2.mpk");
+        mem_root root = {0};
+        game g;
+        make_game(&g, &root, "project64");
+        stored_as(&g, name);
+        sigil_sync_result *r = NULL, *back = NULL;
+        mem_file *f = NULL;
+        if (sigil_restore(&g.req, file, len, &r) != SIGIL_OK || !(f = root_find(&root, CASES[i].path)) || f->len != len ||
+            memcmp(f->data, file, len) != 0 || root.count != 1) {
+            fail(CASES[i].path, "the raw unit didn't go to its type's own Project64 file");
+        } else {
+            game again;
+            make_game(&again, &root, "project64");
+            if (sigil_collect(&again.req, &back) != SIGIL_OK || !back->data || back->len != len ||
+                memcmp(back->data, file, len) != 0 || strcmp(back->artifact, name) != 0) {
+                fail(CASES[i].path, "collect doesn't give the same raw unit back");
+            }
+        }
+        sigil_sync_result_free(back);
+        sigil_sync_result_free(r);
+        root_free(&root);
+        free(sram);
+    }
+}
+
+int main(void) {
+    check_collect_raw();
+    check_two_types_zip();
+    check_restore_by_name();
+    check_other_decoration();
+    check_project64_files();
+    printf("n64 sync: %d failures\n", g_fails);
+    return g_fails ? 1 : 0;
+}

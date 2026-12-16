@@ -248,7 +248,7 @@ int sigil_sync_collect_volumes(sigil_sync_ctx *x, sigil_sync_result *r) {
     int holding_shape = 0;
     rc = sigil_sync_finish_collect(x, &saves, &src, r);
     if (rc == SIGIL_OK) {
-        rc = sigil_sync_build_unit(&saves, SYNC_OWN_NONE, &src, true, "holding", &r->holding, &r->holding_len,
+        rc = sigil_sync_build_unit(&saves, SYNC_OWN_NONE, &src, SYNC_BUILD_HOLDING, "holding", &r->holding, &r->holding_len,
                                    &holding_shape, holding_artifact, holding_hash);
     }
     if (rc == SIGIL_OK) rc = note_unowned(x, &vols, &saves, r);

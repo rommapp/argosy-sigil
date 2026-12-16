@@ -15,15 +15,15 @@ and passes back. The calls and their fields are on each language's page
 | PS1 | one per-game raw card | [psx](platforms/psx.md#sync) |
 | PS2 | one per-game 8 MB `.ps2` card with ECC, from a file or PCSX2 folder card | [ps2](platforms/ps2.md#sync) |
 | GameCube | the game's `.gci` files, one or a zip, from a raw card or Dolphin's GCI folder | [gamecube](platforms/gamecube.md#sync) |
-| Saturn, Sega CD | `backup.ram`, or a zip with `backup.ram` and `cart.ram` | [saturn](platforms/saturn.md#sync), [segacd](platforms/segacd.md#sync) |
-| Dreamcast | `vmu_A1.bin`, or a zip of the VMUs present | [dreamcast](platforms/dreamcast.md#sync) |
+| Saturn, Sega CD | `backup.ram` or `cart.ram` alone, or a zip of both | [saturn](platforms/saturn.md#sync), [segacd](platforms/segacd.md#sync) |
+| Dreamcast | the one VMU holding the game's saves (`vmu_A1.bin`, `vmu_B1.bin`), or a zip of the VMUs present | [dreamcast](platforms/dreamcast.md#sync) |
 | Switch, Wii U, PS Vita, PS3, Xbox 360 | a zip of the game's save folders, without the profile id | [switch](platforms/switch.md#sync), [wiiu](platforms/wiiu.md#sync), [psvita](platforms/psvita.md#sync), [ps3](platforms/ps3.md#sync), [xbox360](platforms/xbox360.md#sync) |
 | PSP | a zip of the game's save folders | [psp](platforms/psp.md#sync) |
 | Wii | a zip of the title's `data/` folder, under its code | [wii](platforms/wii.md#sync) |
 | 3DS | a zip of the title's save folder, its metadata and its extdata | [3ds](platforms/3ds.md#sync) |
 | GB, GBC | the cart RAM; on a cart with a clock, a zip of `save.sram` and `clock.rtc` | [gb](platforms/gb.md#sync) |
 | GBA | the save chip's bytes at the chip's size; on a cart with a clock, a zip of `save.sram` and `clock.rtc` | [gba](platforms/gba.md#sync) |
-| N64 | a zip of the save types the game uses (`eeprom`, `pak1` to `pak4`, `sram`, `flash`), whichever emulator wrote them | [n64](platforms/n64.md#sync) |
+| N64 | the one save type the game uses as its own file (`.eep`, `_Cont_<n>.mpk`, `.sra`, `.fla`), or a zip of the types it uses (`eeprom`, `pak1` to `pak4`, `sram`, `flash`), whichever emulator wrote them | [n64](platforms/n64.md#sync) |
 | DS | the raw save, without DeSmuME's footer | [nds](platforms/nds.md#sync) |
 | Mega Drive, 32X, Master System, Game Gear | the cart's save RAM as the emulator's file holds it | [genesis](platforms/genesis.md#sync) |
 | CD-i | the player's 8 KiB NVRAM | [cdi](platforms/cdi.md#sync) |
@@ -37,6 +37,35 @@ restore writes each file back in the emulator's form (gzip, byte
 expansion), and a file the emulator hasn't created yet in the form and
 size its layout row names.
 
+### The unit's stored name
+
+A unit of one raw file can't always say what it holds by its bytes: an
+N64 SRAM file and a controller pak are both 0x8000 bytes, flash and four
+paks 0x20000, and a Saturn cart or a Dreamcast VMU B1 reads as any other
+volume. Its name says it: collect names it in `artifact`, and RomM keeps
+that name as the save's `file_name`. Pass that name back to restore as
+`unit_name` (`SIGIL_SYNC_REQUEST_V4`; `unit_name=`, `UnitName`,
+`unitName` in the bindings), exactly as the server reports it.
+
+Restore reads only the name's end. It first takes out the version tag
+RomM puts before the extension, ` [YYYY-MM-DD_HH-MM-SS-mmm]` with or
+without the milliseconds (`backend/utils/uploads.py`
+`DATETIME_TAG_PATTERN` at `11d04bf`), then:
+
+- N64: the extension, or Project64's `_Cont_<n>.mpk`, names the save
+  type, as it does for a member of a zip of emulator files. A `.mpk`
+  without `_Cont_<n>` is mupen64plus's four-pak file.
+- Saturn, Sega CD, Dreamcast: the device name (`cart.ram`,
+  `vmu_B1.bin`), or the end of a file name the layout row gives a device
+  (`.bcr`, `_cart.brm`, `.B1.bin`), names the volume.
+
+A name that says nothing, or no name, leaves restore reading the unit by
+its bytes: a raw volume is the platform's main one (internal memory, VMU
+A1), and an N64 file of 0x8000 or 0x20000 bytes is refused with
+`SIGIL_ERR_UNSUPPORTED_FORMAT`. Companion units carry no name, so a
+companion's unit is one raw volume only on the main device and a zip
+otherwise.
+
 ### Units from before sigil
 
 Restore also reads the shapes clients uploaded before they used sigil's
@@ -48,14 +77,14 @@ next collect then gives the save in sigil's form; upload that.
 | PS1 | a raw card, or a flat zip of cards under any names (Beetle's `{stem}.0.mcr` and `{stem}.1.mcr`) |
 | PS2 | a zip of PCSX2 save folders, `<folder>/<file>`, or the same under `<card>.ps2/` |
 | GameCube | a raw `.gci`, or a flat zip of `.gci` files; of two files with one identity, the first by name, as Dolphin loads a folder |
-| Saturn, Sega CD, Dreamcast | a raw volume file as the emulator stored it (gzip and byte expansion included), or a flat zip of them under their on-disk names, each matched to its volume by the layout's file names |
+| Saturn, Sega CD, Dreamcast | a raw volume file as the emulator stored it (gzip and byte expansion included), the main volume unless its stored name ends as the layout names another device's file, or a flat zip of them under their on-disk names, each matched to its volume by the layout's file names |
 | Wii U | a zip naming the account folder by its id (`<save_id>/user/80000001/`) |
 | Wii | the title folder zipped from its code (`<code>/data/...`, `<code>/content/...`); `content/` is left out |
 | 3DS | a zip rooted at `data/` and `extdata/` |
 | Xbox 360 | Xenia's `content/` folder zipped as it is (`<XUID>/<title id>/00000001/...`, `<XUID>/<title id>/Headers/00000001/...`, `0000000000000000/<title id>/...`); each profile folder and the gamer pictures (`<XUID>/FFFE07D1/`) are left out |
 | GB, GBC | a raw `.srm`, a `.sav` with its clock appended, or a zip of an emulator's `.srm` and `.rtc` |
 | GBA | any emulator's file (gpSP's 128 KiB, mGBA's 128 KiB with its clock inside when the ROM names the chip and the clock and the chip isn't 128 KiB flash, VBA Next's 136 KiB, a standalone mGBA `.sav` with its clock), a zip of one, or a zip of `save.sram` and a `clock.rtc` of any size (one that isn't mGBA's 16 bytes is left out) |
-| N64 | a libretro `.srm`, a lone `.eep`, or a zip of an emulator's files (`.srm`, `.eep`, `.sra`, `.fla`, `.mpk`, `_Cont_<n>.mpk`) |
+| N64 | a libretro `.srm`, a lone `.eep`, any one emulator file its stored name names (`.sra`, `.fla`, `.mpk`, `_Cont_<n>.mpk`), or a zip of an emulator's files (`.srm`, `.eep`, `.sra`, `.fla`, `.mpk`, `_Cont_<n>.mpk`) |
 | DS | a raw save, or a DeSmuME `.dsv` with its footer |
 | Mega Drive, 32X, Master System, Game Gear | a raw `.srm` from genesis_plus_gx or picodrive, or a zip of the one save as `save.sram`, `.srm` or `.sav` |
 | Xbox | a zip of `UDATA/` and `TDATA/` as they sit on a drive's E:, in any case, other games' folders left out |

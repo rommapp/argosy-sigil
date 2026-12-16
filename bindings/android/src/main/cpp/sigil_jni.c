@@ -1325,7 +1325,7 @@ static jobject companion_list(JNIEnv *env, const sigil_sync_companion_result *it
 
 /* The parameters every sync native takes after its unit, in the order Sigil.kt passes them. */
 typedef struct {
-    jstring root, layout, platform, content, title_id, raw_serial, save_id, profile;
+    jstring root, layout, platform, content, title_id, raw_serial, save_id, profile, unit_name;
     jint features;
     jobjectArray n64, opt_keys, opt_values, listing, game_ids, claimed, companion_ids, companion_units;
     jbyteArray state;
@@ -1341,13 +1341,13 @@ typedef struct {
         .opt_keys = jopt_keys, .opt_values = jopt_values, .listing = jlisting, .game_ids = jgame_ids,              \
         .claimed = jclaimed, .companion_ids = jcompanion_ids, .companion_units = jcompanion_units,                 \
         .state = jstate, .unmanaged = unmanaged, .overwrite_local = overwrite_local, .repair = repair,             \
-        .writes_parts = writes_parts, .access = jaccess                                                            \
+        .writes_parts = writes_parts, .access = jaccess, .unit_name = junit_name                                   \
     }
 
 /* A sync request and everything it borrows from Java; sync_finish releases it. */
 typedef struct {
     access_ctx actx;
-    const char *root, *profile, *layout, *platform, *content, *title_id, *raw_serial, *save_id;
+    const char *root, *profile, *layout, *platform, *content, *title_id, *raw_serial, *save_id, *unit_name;
     char *goodname;
     const char **keys, **values, **listing, **ids, **claimed, **claim_names;
     jsize key_count, value_count, listing_count, id_count, claimed_count, borrowed_count;
@@ -1362,9 +1362,10 @@ typedef struct {
     sigil_sync_request req;
 } sync_call;
 
-/* Builds the request `a` describes into `c`, a SIGIL_SYNC_REQUEST_V3 whose write_from streams when
- * the access is a SigilStreamFileAccess, and whose write_at writes a drive image's changed parts
- * alone when `a` asks for part writes (Sigil.restore allows that only with a SigilPartFileAccess).
+/* Builds the request `a` describes into `c`, a SIGIL_SYNC_REQUEST_V4 whose write_from streams when
+ * the access is a SigilStreamFileAccess, whose write_at writes a drive image's changed parts
+ * alone when `a` asks for part writes (Sigil.restore allows that only with a SigilPartFileAccess),
+ * and whose unit_name is the name the unit was stored under, or NULL.
  * Returns false with an exception thrown, and nothing borrowed, for a missing argument or class.
  * c->valid is false when the claimed names or the companions don't hold together. */
 static bool sync_begin(JNIEnv *env, const sync_args *a, sync_call *c) {
@@ -1384,6 +1385,7 @@ static bool sync_begin(JNIEnv *env, const sync_args *a, sync_call *c) {
     c->title_id   = a->title_id ? jni_utf8(env, a->title_id) : NULL;
     c->raw_serial = a->raw_serial ? jni_utf8(env, a->raw_serial) : NULL;
     c->save_id    = a->save_id ? jni_utf8(env, a->save_id) : NULL;
+    c->unit_name  = a->unit_name ? jni_utf8(env, a->unit_name) : NULL;
 
     c->keys    = borrow_strings(env, a->opt_keys, &c->key_count);
     c->values  = borrow_strings(env, a->opt_values, &c->value_count);
@@ -1417,7 +1419,8 @@ static bool sync_begin(JNIEnv *env, const sync_args *a, sync_call *c) {
 
     c->actx = access_for(env, a->access, a->root);
     sigil_sync_request *req = &c->req;
-    req->struct_version = SIGIL_SYNC_REQUEST_V3;
+    req->struct_version = SIGIL_SYNC_REQUEST_V4;
+    req->unit_name = c->unit_name;
     req->save.struct_version = SIGIL_SAVE_REQUEST_V1;
     req->save.layout = c->layout;
     req->save.platform = c->platform;
@@ -1528,6 +1531,7 @@ static jobject sync_finish(JNIEnv *env, sync_call *c, int rc, sigil_sync_result 
     jni_free(c->title_id);
     jni_free(c->raw_serial);
     jni_free(c->save_id);
+    jni_free(c->unit_name);
     free(c->goodname);
 
     if (rc != SIGIL_OK) throw_sigil_problem(env, rc, problem, blocks_short, profiles, profile_count);
@@ -1549,7 +1553,7 @@ Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
                                        jbyteArray jstate, jboolean unmanaged, jboolean overwrite_local,
                                        jobjectArray jclaimed, jobjectArray jcompanion_ids,
                                        jobjectArray jcompanion_units, jboolean repair, jstring jprofile,
-                                       jboolean writes_parts, jobject jaccess) {
+                                       jboolean writes_parts, jobject jaccess, jstring junit_name) {
     (void)clazz;
     sync_args args = SYNC_ARGS;
     sync_call call;
@@ -1577,7 +1581,7 @@ Java_com_nendo_sigil_Sigil_nativeCollectTo(JNIEnv *env, jclass clazz,
                                             jbyteArray jstate, jboolean unmanaged, jboolean overwrite_local,
                                             jobjectArray jclaimed, jobjectArray jcompanion_ids,
                                             jobjectArray jcompanion_units, jboolean repair, jstring jprofile,
-                                            jboolean writes_parts, jobject jaccess) {
+                                            jboolean writes_parts, jobject jaccess, jstring junit_name) {
     (void)clazz;
     sync_args args = SYNC_ARGS;
     sync_call call;
@@ -1610,7 +1614,7 @@ Java_com_nendo_sigil_Sigil_nativeRestoreFrom(JNIEnv *env, jclass clazz,
                                               jbyteArray jstate, jboolean unmanaged, jboolean overwrite_local,
                                               jobjectArray jclaimed, jobjectArray jcompanion_ids,
                                               jobjectArray jcompanion_units, jboolean repair, jstring jprofile,
-                                              jboolean writes_parts, jobject jaccess) {
+                                              jboolean writes_parts, jobject jaccess, jstring junit_name) {
     (void)clazz;
     if (!junit_path) { throw_sigil(env, SIGIL_ERR_INVALID_ARG); return NULL; }
     sync_args args = SYNC_ARGS;

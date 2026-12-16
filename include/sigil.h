@@ -38,6 +38,7 @@ extern "C" {
 #define SIGIL_SYNC_REQUEST_V1 1u
 #define SIGIL_SYNC_REQUEST_V2 2u   /* adds write_at */
 #define SIGIL_SYNC_REQUEST_V3 3u   /* adds write_from */
+#define SIGIL_SYNC_REQUEST_V4 4u   /* adds unit_name */
 #define SIGIL_SYNC_RESULT_V1  1u
 #define SIGIL_SYNC_RESULT_V2  2u
 #define SIGIL_SYNC_RESULT_V3  3u   /* adds unit_size */
@@ -667,8 +668,9 @@ typedef struct {
 } sigil_sync_companion_result;
 
 typedef struct {
-    uint32_t              struct_version;   /* SIGIL_SYNC_REQUEST_V3; _V2 for a request that ends before write_from,
-                                               _V1 for one that ends before write_at */
+    uint32_t              struct_version;   /* SIGIL_SYNC_REQUEST_V4; _V3 for a request that ends before unit_name,
+                                               _V2 for one that ends before write_from, _V1 for one that ends
+                                               before write_at */
     sigil_save_request    save;             /* the emulator, content, options and save root; save.open is required */
     const char *const    *game_ids;         /* every id the game's saves may carry, as disc identification reports
                                                them: all discs of a set, and PCSX2's memcardFilters for PS2 */
@@ -713,6 +715,15 @@ typedef struct {
                                                memory, and reads the file back in chunks to check its length and
                                                MD5. NULL, or an older request, has restore read each member whole
                                                and hand it to `write` */
+    const char           *unit_name;        /* restore, optional, read when struct_version is SIGIL_SYNC_REQUEST_V4:
+                                               the file name the unit was stored under (RomM's file_name), as the
+                                               server reports it. A unit of one raw file says by its name alone
+                                               what it holds where its bytes can't: an N64 unit of 0x8000 bytes is
+                                               SRAM as `.sra` and controller pak 1 as `.mpk`, and a Saturn, Sega CD
+                                               or Dreamcast volume is the device its name ends in. Only the name's
+                                               end is read (its extension, or a layout file name's tail), so text a
+                                               server adds in front of the extension doesn't matter. NULL, or an
+                                               older request, has restore read the unit by its bytes alone */
 } sigil_sync_request;
 
 typedef struct {

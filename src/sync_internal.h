@@ -200,6 +200,13 @@ sigil_save_write_at_fn sigil_sync_write_at(const sigil_sync_request *req);
  *  gives none: a request older than SIGIL_SYNC_REQUEST_V3 has no such field. */
 sigil_save_write_from_fn sigil_sync_write_from(const sigil_sync_request *req);
 /**
+ * The name the unit was stored under, with RomM's version tags taken out of
+ * it, so it ends as the name the unit was uploaded under. False, `out`
+ * empty, when the request gives none: a request older than
+ * SIGIL_SYNC_REQUEST_V4 has no such field.
+ */
+bool sigil_sync_unit_name(const sigil_sync_request *req, char out[SIGIL_SAVE_ENTRY_MAX]);
+/**
  * The length of `unit` without the hardcore marker Argosy appended to
  * uploads before it used sigil ({"h":true,...}, the JSON's length as a
  * little-endian u32, "ARGOSY" 01 00); `len` when it has none. `*marked` is
@@ -241,11 +248,15 @@ int sigil_sync_cart_read_zip(const uint8_t *unit, size_t len, size_t max_member,
 
 /* ---- N64 cartridges (sync_n64.c) ---------------------------------------------- */
 
-/** Collect on N64: the neutral zip of the regions the game uses, from whichever emulator's files hold them. */
+/**
+ * Collect on N64: the neutral zip of the regions the game uses, or the one
+ * region's file when it uses one, from whichever emulator's files hold them.
+ */
 int sigil_sync_collect_n64(sigil_sync_ctx *x, sigil_sync_result *r);
 /**
- * Restore on N64: a neutral unit, a zip of an emulator's files, a libretro
- * .srm or a lone EEPROM file, written as the request's emulator keeps it.
+ * Restore on N64: a neutral unit, a zip of an emulator's files, one
+ * emulator file the request's unit_name names, a libretro .srm or a lone
+ * EEPROM file, written as the request's emulator keeps it.
  */
 int sigil_sync_restore_n64(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
                            char local_identity[33]);
@@ -403,8 +414,11 @@ typedef struct {
     const void *source[SIGIL_DEVICE_COUNT];   /* the card each device's saves came from, by sigil_device */
 } sigil_sync_sources;
 
-/** The unit for the saves in `saves` with `owner`; *out is NULL when there are none. */
-int sigil_sync_build_unit(const sigil_sync_saves *saves, int owner, const sigil_sync_sources *src, bool holding,
+/* What a unit sigil_sync_build_unit builds is for. */
+enum { SYNC_BUILD_GAME, SYNC_BUILD_COMPANION, SYNC_BUILD_HOLDING };
+
+/** The unit for the saves in `saves` with `owner`, built for `purpose` (SYNC_BUILD_*); *out is NULL when there are none. */
+int sigil_sync_build_unit(const sigil_sync_saves *saves, int owner, const sigil_sync_sources *src, int purpose,
                           const char *stem, uint8_t **out, size_t *len, int *shape,
                           char artifact[SIGIL_SAVE_ENTRY_MAX], char content[33]);
 /**

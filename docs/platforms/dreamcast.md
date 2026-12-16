@@ -92,8 +92,12 @@ The `mvc2-unwritten-fat-vmu` sample is a real case from flycast on
 Android. See [sync](../sync.md#damaged-files) for the flow.
 
 On Dreamcast
-it is the game's VMU A1 (`vmu_A1.bin`) when it has saves there alone, else
-a zip of `vmu_A1.bin` to `vmu_D2.bin` as present. Every
+it is the one VMU holding the game's saves (`vmu_A1.bin` to `vmu_D2.bin`),
+else a zip of them as present; a companion's unit is `vmu_A1.bin` alone or
+a zip. A lone VMU other than A1 restores to its port only given the name
+it was stored under ([The unit's stored
+name](../sync.md#the-units-stored-name)); without it a raw VMU restores
+as A1. Every
 volume in a unit is raw, whatever form the emulator stores it in; restore
 writes each file back in the emulator's form, and a
 file the emulator hasn't created yet in the form and size its layout row

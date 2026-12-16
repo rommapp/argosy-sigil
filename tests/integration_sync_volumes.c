@@ -148,6 +148,12 @@ static void refresh(game *g, mem_root *root) {
     g->req.save.listing_count = root->count;
 }
 
+/* The restore reads the unit as stored under `name`, as RomM reports it. */
+static void stored_as(game *g, const char *name) {
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V4;
+    g->req.unit_name = name;
+}
+
 static void use_state(game *g, const sigil_sync_result *r) {
     g->req.state = r ? r->state : NULL;
     g->req.state_len = r ? r->state_len : 0;
@@ -1195,12 +1201,13 @@ static void check_kronos_beetle_cross(void) {
         game from, to;
         make_game(&from, &src, CROSS[i].from, "saturn", "Sega Rally Championship (USA).cue", SIGIL_SYNC_MANAGED);
         if (CROSS[i].from_key) add_option(&from, CROSS[i].from_key, CROSS[i].from_value);
-        if (sigil_collect(&from.req, &unit) != SIGIL_OK || !unit->data || unit->shape != SIGIL_SAVE_SHAPE_MULTI) {
+        if (sigil_collect(&from.req, &unit) != SIGIL_OK || !unit->data) {
             fail("kronos beetle cross", "collect from the real files failed");
             goto next;
         }
         make_game(&to, &dst, CROSS[i].to, "saturn", "Sega Rally Championship (USA).cue", SIGIL_SYNC_MANAGED);
         if (CROSS[i].to_key) add_option(&to, CROSS[i].to_key, CROSS[i].to_value);
+        stored_as(&to, unit->artifact);
         const char *want_cart = CROSS[i].want_cart;
         mem_file *written = NULL;
         sigil_card_listing *l = NULL;
@@ -1520,7 +1527,7 @@ static void check_cart_follows_option(void) {
         mem_file *made = NULL;
         if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit->data) {
             fail("cart size", "kronos collect failed");
-        } else if (sigil_restore(&fresh.req, unit->data, unit->len, &placed) != SIGIL_OK ||
+        } else if ((stored_as(&fresh, unit->artifact), sigil_restore(&fresh.req, unit->data, unit->len, &placed)) != SIGIL_OK ||
                    !(made = root_find(&empty, KRONOS[i].path)) || made->len != KRONOS[i].size) {
             fail("cart size", "the Kronos cart isn't the size its option names");
         } else {
@@ -1556,7 +1563,7 @@ static void check_cart_follows_option(void) {
     mem_file *made = NULL;
     if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit->data) {
         fail("cart size", "sega cd collect failed");
-    } else if (sigil_restore(&fresh.req, unit->data, unit->len, &placed) != SIGIL_OK ||
+    } else if ((stored_as(&fresh, unit->artifact), sigil_restore(&fresh.req, unit->data, unit->len, &placed)) != SIGIL_OK ||
                !(made = root_find(&empty, "Popful Mail (USA) (RE)_1Mbit_cart.brm")) || made->len != 128u * 1024u) {
         fail("cart size", "the Sega CD cart isn't the size its option names");
     } else {
@@ -1574,21 +1581,59 @@ static void check_cart_follows_option(void) {
     free(popful);
 }
 
-/* A game with saves on its cart alone travels as a zip, so the unit names
- * the device whatever the cart's size. */
-static void check_cart_only_unit_is_zip(void) {
+/* A game with saves on its cart alone travels as the raw cart named
+ * cart.ram, so the name it is stored under says the device whatever the
+ * cart's size: restore given that name, RomM's version tag in it or not,
+ * puts the saves on the cart. Without the name it reads the unit as the
+ * internal volume, as it reads any raw unit, and leaves the cart alone. */
+static void check_cart_only_unit_is_raw(void) {
     size_t cart_len = 0;
     uint8_t *cart = rayman_cart_of(4096u * 1024u, &cart_len);
     if (!cart) { fail("cart only", "setup failed"); return; }
     mem_root root = {0};
-    root_put(&root, "kronos/saturn/" RAYMAN "-ext4M.ram", cart, cart_len);
+    const char *cart_path = "kronos/saturn/" RAYMAN "-ext4M.ram";
+    root_put(&root, cart_path, cart, cart_len);
     game g;
     make_game(&g, &root, "kronos", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
     add_option(&g, "kronos_addon_cartridge", "4M_backup_ram");
     sigil_sync_result *r = NULL;
-    if (sigil_collect(&g.req, &r) != SIGIL_OK || r->shape != SIGIL_SAVE_SHAPE_MULTI || strcmp(r->artifact, RAYMAN ".zip") != 0) {
-        fail("cart only", "a cart-only unit isn't a zip");
+    if (sigil_collect(&g.req, &r) != SIGIL_OK || r->shape != SIGIL_SAVE_SHAPE_SINGLE || strcmp(r->artifact, "cart.ram") != 0 ||
+        r->len != cart_len) {
+        fail("cart only", "a cart-only unit isn't the raw cart named cart.ram");
+        goto done;
     }
+    static const char *const NAMES[] = { "cart.ram", "cart [2026-12-16_10-00-00-123].ram", "cart [2026-12-16_10-00-00].ram" };
+    for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+        mem_root empty = {0};
+        game fresh;
+        make_game(&fresh, &empty, "kronos", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+        add_option(&fresh, "kronos_addon_cartridge", "4M_backup_ram");
+        stored_as(&fresh, NAMES[i]);
+        sigil_sync_result *placed = NULL, *back = NULL;
+        if (sigil_restore(&fresh.req, r->data, r->len, &placed) != SIGIL_OK || !root_find(&empty, cart_path) ||
+            root_find(&empty, "kronos/saturn/" RAYMAN ".ram") || strcmp(placed->artifact, "cart.ram") != 0) {
+            fail(NAMES[i], "the named raw cart didn't go back on the cart");
+        } else {
+            refresh(&fresh, &empty);
+            use_state(&fresh, placed);
+            if (sigil_collect(&fresh.req, &back) != SIGIL_OK || strcmp(back->identity_hash, r->identity_hash) != 0) {
+                fail(NAMES[i], "the cart's saves differ after the trip");
+            }
+        }
+        sigil_sync_result_free(back);
+        sigil_sync_result_free(placed);
+        root_free(&empty);
+    }
+    mem_root unnamed = {0};
+    game fresh;
+    make_game(&fresh, &unnamed, "kronos", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+    add_option(&fresh, "kronos_addon_cartridge", "4M_backup_ram");
+    sigil_sync_result *placed = NULL;
+    sigil_restore(&fresh.req, r->data, r->len, &placed);
+    if (root_find(&unnamed, cart_path)) fail("cart only, no name", "a raw unit with no name went on the cart");
+    sigil_sync_result_free(placed);
+    root_free(&unnamed);
+done:
     sigil_sync_result_free(r);
     root_free(&root);
     free(cart);
@@ -2232,7 +2277,7 @@ int main(void) {
     check_saturn_single();
     check_saturn_legacy_bkr();
     check_kronos();
-    check_cart_only_unit_is_zip();
+    check_cart_only_unit_is_raw();
     check_cart_follows_option();
     check_saturn_unmanaged();
     check_saturn_swap_guard();

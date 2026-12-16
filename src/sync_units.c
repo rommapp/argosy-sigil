@@ -468,13 +468,17 @@ static int build_file_unit(const sigil_sync_saves *saves, int owner, const char 
     return rc;
 }
 
-/* A unit holding saves on the platform's main volume alone (internal memory,
- * VMU A1) is that one volume; with saves on another device it is a zip, so
- * the member name says which device a volume is whatever its size. A holding
- * unit is always a zip and keeps each source volume's size. */
-int sigil_sync_build_unit(const sigil_sync_saves *saves, int owner, const sigil_sync_sources *src, bool holding,
+/* A game's unit holding saves on one device alone is that one volume, named
+ * for its device (backup.ram, cart.ram, vmu_B1.bin), so the name the unit is
+ * stored under (the request's unit_name) says which device it is; with
+ * saves on two or more devices it is a zip of them under those names. A
+ * companion's unit comes back with no name, so it is one volume only on the
+ * platform's main device (internal memory, VMU A1). A holding unit is always
+ * a zip and keeps each source volume's size. */
+int sigil_sync_build_unit(const sigil_sync_saves *saves, int owner, const sigil_sync_sources *src, int purpose,
                           const char *stem, uint8_t **out, size_t *len, int *shape,
                           char artifact[SIGIL_SAVE_ENTRY_MAX], char content[33]) {
+    bool holding = purpose == SYNC_BUILD_HOLDING;
     *out = NULL;
     *len = 0;
     if (sigil_sync_count_where(saves, owner, SIZE_MAX) == 0) return SIGIL_OK;
@@ -501,7 +505,10 @@ int sigil_sync_build_unit(const sigil_sync_saves *saves, int owner, const sigil_
         rc = build_card(saves, owner, device, src->source[device], holding, &members[n].data, &members[n].len);
         if (rc == SIGIL_OK) n++;
     }
-    if (rc == SIGIL_OK && n == 1 && !holding && member_device[0] == saves->kind->main_device) {
+    bool lone = rc == SIGIL_OK && n == 1 &&
+                (purpose == SYNC_BUILD_GAME ||
+                 (purpose == SYNC_BUILD_COMPANION && member_device[0] == saves->kind->main_device));
+    if (lone) {
         single_unit(members[0].data, members[0].len, members[0].name, out, len, shape, artifact, content);
         return SIGIL_OK;
     }
@@ -605,6 +612,15 @@ static int card_zip_saves(const sigil_sync_ctx *x, const uint8_t *unit, size_t l
     return rc;
 }
 
+/* The device a unit of one volume holds: the one the game's unit_name names,
+ * else the platform's main device. A companion's unit carries no name. */
+static int unit_device(const sigil_sync_ctx *x, size_t who) {
+    char name[SIGIL_SAVE_ENTRY_MAX];
+    int device = who == SYNC_WHO_GAME && sigil_sync_unit_name(x->req, name) ? device_from_name(x, name)
+                                                                          : SIGIL_DEVICE_NONE;
+    return device != SIGIL_DEVICE_NONE ? device : x->kind->main_device;
+}
+
 /* Adds the saves of the unit that `who` takes to `out`, every volume's
  * device noted. Saves of other games in a card platform's unit are left
  * out, since the unit speaks only for its own game. `sizes` receives each
@@ -623,12 +639,13 @@ static int unit_saves(const sigil_sync_ctx *x, const uint8_t *unit, size_t len, 
     int rc = SIGIL_OK;
     if (zip) rc = sigil_zip_read_mem(unit, len, SYNC_MAX_UNIT_MEMBER, &members, &count);
     size_t volumes = zip ? count : 1;
+    int raw_device = x->kind->has_ids || zip ? SIGIL_DEVICE_NONE : unit_device(x, who);
     for (size_t v = 0; v < volumes && rc == SIGIL_OK; v++) {
         const uint8_t *data = zip ? members[v].data : unit;
         size_t data_len = zip ? members[v].len : len;
         int device = SIGIL_DEVICE_NONE;
         if (!x->kind->has_ids) {
-            device = zip ? device_from_name(x, members[v].name) : x->kind->main_device;
+            device = zip ? device_from_name(x, members[v].name) : raw_device;
             if (device == SIGIL_DEVICE_NONE) { rc = SIGIL_ERR_UNSUPPORTED_FORMAT; break; }
         }
         void *card = NULL;

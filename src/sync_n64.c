@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 /* Collect and restore for N64 cartridges. The unit is the neutral form, a
- * zip of the regions the game uses (n64_save.h); the files on disk are the
- * emulator's own: the libretro cores' one .srm, mupen64plus's .eep, .sra,
- * .fla and four-pak .mpk, or Project64's with a .mpk per controller. */
+ * zip of the regions the game uses (n64_save.h), or for a game using one
+ * region that region's own file; the files on disk are the emulator's own:
+ * the libretro cores' one .srm, mupen64plus's .eep, .sra, .fla and four-pak
+ * .mpk, or Project64's with a .mpk per controller. */
 #include "sync_internal.h"
 #include "n64_save.h"
 
@@ -140,6 +141,46 @@ static size_t neutral_members(n64_save *s, sigil_zip_member members[N64_REGION_C
     return n;
 }
 
+/* The name a unit holding `region` alone travels under, after the stem: the
+ * file mupen64plus keeps that region in (.eep, .sra, .fla; save_layout.c
+ * MUPEN64PLUS_MEMBERS), and for a controller pak Project64's per-controller
+ * .mpk (PROJECT64_MEMBERS), as mupen64plus's .mpk holds all four. */
+static const char *const RAW_TAILS[N64_REGION_COUNT] = {
+    ".eep", "_Cont_1.mpk", "_Cont_2.mpk", "_Cont_3.mpk", "_Cont_4.mpk", ".sra", ".fla",
+};
+
+/* The region `s` holds when it holds exactly one, else -1. */
+static int lone_region(const n64_save *s) {
+    int region = -1;
+    for (int r = 0; r < N64_REGION_COUNT; r++) {
+        if (!s->present[r]) continue;
+        if (region >= 0) return -1;
+        region = r;
+    }
+    return region;
+}
+
+/* The name `s` travels under after the stem: its lone region's file, else a zip. */
+static const char *unit_tail(const n64_save *s) {
+    int region = lone_region(s);
+    return region >= 0 ? RAW_TAILS[region] : ".zip";
+}
+
+/* A unit of one region: the file the emulators keep it in, SRAM and flash
+ * word-swapped as they store them, EEPROM at the length the game uses. */
+static int raw_unit(n64_save *s, int region, sigil_sync_result *r) {
+    size_t len = 0;
+    const uint8_t *bytes = n64_region_bytes(s, region, &len);
+    r->data = (uint8_t *)malloc(len);
+    if (!r->data) return SIGIL_ERR_OOM;
+    memcpy(r->data, bytes, len);
+    if (region == N64_SRAM || region == N64_FLASH) n64_swap32(r->data, len);
+    r->len = len;
+    sigil_md5_of(r->data, len, r->content_hash);
+    r->shape = SIGIL_SAVE_SHAPE_SINGLE;
+    return SIGIL_OK;
+}
+
 int sigil_sync_collect_n64(sigil_sync_ctx *x, sigil_sync_result *r) {
     n64_files f;
     int rc = files_of(x->req, &f, r->problem);
@@ -148,47 +189,59 @@ int sigil_sync_collect_n64(sigil_sync_ctx *x, sigil_sync_result *r) {
     if (rc == SIGIL_OK) rc = read_local(x->req, &f, s);
     sigil_zip_member members[N64_REGION_COUNT];
     size_t n = rc == SIGIL_OK ? neutral_members(s, members, r->identity_hash, r->content_hash) : 0;
-    if (n) {
+    if (n == 1) {
+        rc = raw_unit(s, lone_region(s), r);
+    } else if (n) {
         rc = sigil_zip_store(members, n, &r->data, &r->len);
         r->shape = SIGIL_SAVE_SHAPE_MULTI;
-        sigil_sync_cart_artifact(x->req, ".zip", r);
     }
+    if (n) sigil_sync_cart_artifact(x->req, unit_tail(s), r);
     free(s);
     return rc;
 }
 
 /* ---- restore ------------------------------------------------------------------ */
 
-static int take_member(void *ctx, const sigil_zip_member *m) {
-    n64_save *s = (n64_save *)ctx;
-    int region = n64_region_of(m->name);
-    if (region >= 0) return n64_take_neutral(s, region, m->data, m->len) ? SIGIL_OK : SIGIL_ERR_UNSUPPORTED_FORMAT;
-    switch (kind_of(m->name, &region)) {
+/* An emulator's file named `name` into `s`, as its name says what it holds. */
+static int take_file(n64_save *s, const char *name, const uint8_t *data, size_t len) {
+    int region = -1;
+    switch (kind_of(name, &region)) {
     case FILE_BLOB:
-        n64_take_blob(s, m->data, m->len);
+        n64_take_blob(s, data, len);
         return SIGIL_OK;
     case FILE_PAKS:
         for (size_t p = 0; p < N64_PAKS; p++) {
             size_t at = p * N64_PAK_SIZE;
-            n64_take(s, N64_PAK1 + (int)p, m->data + (m->len > at ? at : 0), m->len > at ? m->len - at : 0);
+            n64_take(s, N64_PAK1 + (int)p, data + (len > at ? at : 0), len > at ? len - at : 0);
         }
         return SIGIL_OK;
     case FILE_REGION:
-        n64_take(s, region, m->data, m->len);
+        n64_take(s, region, data, len);
         return SIGIL_OK;
     default:
         return SIGIL_ERR_UNSUPPORTED_FORMAT;
     }
 }
 
+static int take_member(void *ctx, const sigil_zip_member *m) {
+    n64_save *s = (n64_save *)ctx;
+    int region = n64_region_of(m->name);
+    if (region >= 0) return n64_take_neutral(s, region, m->data, m->len) ? SIGIL_OK : SIGIL_ERR_UNSUPPORTED_FORMAT;
+    return take_file(s, m->name, m->data, m->len);
+}
+
 /* The save a unit carries: the neutral zip, a zip of an emulator's files,
- * a libretro .srm, or a lone EEPROM file. */
-static int read_unit(const uint8_t *unit, size_t len, n64_save *s, sigil_sync_result *r) {
+ * one emulator file its stored `name` says the kind of, a libretro .srm, or
+ * a lone EEPROM file. A lone 0x8000 or 0x20000-byte file with no such name
+ * is SRAM or a pak, flash or four paks, and is refused. */
+static int read_unit(const uint8_t *unit, size_t len, const char *name, n64_save *s, sigil_sync_result *r) {
     memset(s, 0, sizeof(*s));
     s->eeprom_len = N64_EEPROM_4K;
     if (len >= 4 && sigil_read_le32(unit) == 0x04034b50u) {
         return sigil_sync_cart_read_zip(unit, len, N64_MAX_FILE, take_member, s, r);
     }
+    int region = -1;
+    if (name && kind_of(name, &region) != FILE_OTHER) return take_file(s, name, unit, len);
     if (len >= N64_BLOB_SIZE) n64_take_blob(s, unit, len);
     else if (len == N64_EEPROM_4K || len == N64_EEPROM_MAX) n64_take(s, N64_EEPROM, unit, len);
     else return SIGIL_ERR_UNSUPPORTED_FORMAT;
@@ -334,12 +387,14 @@ int sigil_sync_restore_n64(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
     n64_save *in = (n64_save *)calloc(1, sizeof(*in)), *local = (n64_save *)calloc(1, sizeof(*local));
     n64_files f;
     n64_writes w = { 0 };
-    int rc = in && local ? read_unit(unit, len, in, r) : SIGIL_ERR_OOM;
+    char name[SIGIL_SAVE_ENTRY_MAX];
+    bool named = sigil_sync_unit_name(x->req, name);
+    int rc = in && local ? read_unit(unit, len, named ? name : NULL, in, r) : SIGIL_ERR_OOM;
     sigil_zip_member members[N64_REGION_COUNT];
     if (rc == SIGIL_OK && !neutral_members(in, members, r->identity_hash, NULL)) rc = SIGIL_ERR_NOT_FOUND;
     if (rc == SIGIL_OK) {
         r->shape = len >= 4 && sigil_read_le32(unit) == 0x04034b50u ? SIGIL_SAVE_SHAPE_MULTI : SIGIL_SAVE_SHAPE_SINGLE;
-        sigil_sync_cart_artifact(x->req, ".zip", r);
+        sigil_sync_cart_artifact(x->req, unit_tail(in), r);
         rc = files_of(x->req, &f, r->problem);
     }
     if (rc == SIGIL_OK) rc = read_local(x->req, &f, local);

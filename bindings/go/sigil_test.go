@@ -961,6 +961,26 @@ func TestAGoodnameNamesTheFirstMupen64plusSave(t *testing.T) {
 	}
 }
 
+func TestTheStoredNameSaysA32KiBN64UnitIsSRAM(t *testing.T) {
+	game := PersistedResult("n64", "NTEA", "NTEA", 0)
+	sram := make([]byte, 0x8000)
+	for i := range sram {
+		sram[i] = byte(i*5 + 1)
+	}
+	root := t.TempDir()
+	opts := &SyncOptions{OverwriteLocal: true, UnitName: "1080 [2026-12-16_10-00-00-123].sra"}
+	if _, err := Restore(sram, game, "mupen64plus_next", "1080.z64", root, opts); err != nil {
+		t.Fatal(err)
+	}
+	srm, err := os.ReadFile(filepath.Join(root, "1080.srm"))
+	if err != nil || !bytes.Equal(srm[0x20800:0x28800], sram) {
+		t.Fatalf("the SRAM isn't at its place in the .srm: %v", err)
+	}
+	if _, err := Restore(sram, game, "mupen64plus_next", "1080.z64", t.TempDir(), &SyncOptions{OverwriteLocal: true}); !errors.Is(err, ErrUnsupportedFormat) {
+		t.Fatalf("err = %v, want ErrUnsupportedFormat without the name", err)
+	}
+}
+
 func TestLocateReadsNoFilesAndHashFillsTheHashes(t *testing.T) {
 	root := t.TempDir()
 	srm := bytes.Repeat([]byte{1, 2, 3}, 64)

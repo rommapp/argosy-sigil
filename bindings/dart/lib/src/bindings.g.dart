@@ -1263,6 +1263,8 @@ final class sigil_sync_request extends ffi.Struct {
   external sigil_save_write_at_fn write_at;
 
   external sigil_save_write_from_fn write_from;
+
+  external ffi.Pointer<ffi.Char> unit_name;
 }
 
 final class sigil_sync_result extends ffi.Struct {
@@ -1366,6 +1368,8 @@ const int SIGIL_SYNC_REQUEST_V1 = 1;
 const int SIGIL_SYNC_REQUEST_V2 = 2;
 
 const int SIGIL_SYNC_REQUEST_V3 = 3;
+
+const int SIGIL_SYNC_REQUEST_V4 = 4;
 
 const int SIGIL_SYNC_RESULT_V1 = 1;
 

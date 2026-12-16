@@ -117,9 +117,16 @@ _N64_EEPROM = bytes((i * 3) & 0xFF for i in range(0x200))
 _CDI_NVRAM = bytes((i * 11) & 0xFF for i in range(0x2000))
 
 
-def _n64_blob() -> bytes:
+_N64_SRAM = bytes((i * 5 + 1) & 0xFF for i in range(0x8000))
+
+
+def _n64_blob(eeprom: bool = True, sram: bool = True) -> bytes:
+    """A libretro .srm holding EEPROM and SRAM, or one of them: the unit of one is that file raw."""
     blob = bytearray(b"\xff" * 0x48800)
-    blob[: len(_N64_EEPROM)] = _N64_EEPROM
+    if eeprom:
+        blob[: len(_N64_EEPROM)] = _N64_EEPROM
+    if sram:
+        blob[0x20800 : 0x20800 + len(_N64_SRAM)] = _N64_SRAM
     return bytes(blob)
 
 
@@ -136,13 +143,14 @@ def _collected(game, core, content, files: dict[str, bytes], options=None):
     return run
 
 
-def _restored(game, core, content, unit: bytes | Callable[[Path], bytes], options=None, local=None):
+def _restored(game, core, content, unit: bytes | Callable[[Path], bytes], options=None, local=None, unit_name=None):
     def run(tmp_path: Path):
         data = unit(tmp_path) if callable(unit) else unit
         root = _folder(tmp_path, "target")
         if local:
             local(root)
-        result = sigil.restore(data, game, core, content, root, options=options, overwrite_local=True)
+        result = sigil.restore(data, game, core, content, root, options=options, overwrite_local=True,
+                               unit_name=unit_name)
         return data, result.content_hash
 
     return run
@@ -185,6 +193,10 @@ CART_CASES = {
     "n64 collect neutral zip": _collected(N64, "mupen64plus_next", "1080.z64", {"1080.srm": _n64_blob()}),
     "n64 restore neutral zip": _restored(N64, "mupen64plus_next", "1080.z64", _N64_ZIP),
     "n64 restore raw eeprom": _restored(N64, "mupen64plus_next", "1080.z64", _N64_EEPROM),
+    "n64 collect raw eeprom": _collected(N64, "mupen64plus_next", "1080.z64", {"1080.srm": _n64_blob(sram=False)}),
+    "n64 collect raw sram": _collected(N64, "mupen64plus_next", "1080.z64", {"1080.srm": _n64_blob(eeprom=False)}),
+    "n64 restore raw sram, named": _restored(N64, "mupen64plus_next", "1080.z64", _N64_SRAM,
+                                             unit_name="1080 [2026-12-16_10-00-00-123].sra"),
     "cdi collect raw": _collected(CDI, "opencdi", "Game.cue", {"Game.srm": _CDI_NVRAM}),
     "cdi restore raw, hardcore marker": _restored(CDI, "opencdi", "Game.cue", _marked(_CDI_NVRAM)),
     "cdi restore folder zip": _restored(CDI, "same_cdi", "Game.cue",
@@ -285,10 +297,15 @@ def _vmu(name: bytes, fill: int) -> bytes:
 
 
 _A1 = {"T13301N.A1.bin": _vmu(b"GUNDAM_SYS", 0x31)}
-_A1_B1 = {**_A1, "T13301N.B1.bin": _vmu(b"GUNDAM_DAT", 0x42)}
+_B1 = {"T13301N.B1.bin": _vmu(b"GUNDAM_DAT", 0x42)}
+_A1_B1 = {**_A1, **_B1}
 
 VOLUME_CASES = {
     "dreamcast collect one vmu": _collected(_GUNDAM, "flycast", "Gundam.gdi", _A1, _VMU_A1),
+    "dreamcast collect lone b1 vmu": _collected(_GUNDAM, "flycast", "Gundam.gdi", _B1, _VMU_ALL),
+    "dreamcast restore lone b1 vmu, named": _restored(_GUNDAM, "flycast", "Gundam.gdi",
+                                                      _collected_unit(_GUNDAM, "flycast", "Gundam.gdi", _B1, _VMU_ALL),
+                                                      _VMU_ALL, unit_name="vmu_B1 [2026-12-16_10-00-00-123].bin"),
     "dreamcast collect vmu zip": _collected(_GUNDAM, "flycast", "Gundam.gdi", _A1_B1, _VMU_ALL),
     "dreamcast restore one vmu": _restored(_GUNDAM, "flycast", "Gundam.gdi",
                                            _collected_unit(_GUNDAM, "flycast", "Gundam.gdi", _A1, _VMU_A1), _VMU_A1),
@@ -394,6 +411,23 @@ _ARCHIVE_WORDS = ("zip", "folder", "multi", "drive")
 
 def _params(cases: dict, marks=()):
     return [pytest.param(run, id=name, marks=marks) for name, run in cases.items()]
+
+
+def test_a_lone_vmu_off_a1_travels_raw_and_restores_to_its_port_by_name(tmp_path):
+    """A unit of one VMU is that VMU raw, named for its port; restore puts it on that port given the name
+    RomM stored it under, and on A1, as any raw volume, without it."""
+    source = _folder(tmp_path, "source")
+    (source / "T13301N.B1.bin").write_bytes(_B1["T13301N.B1.bin"])
+    unit = sigil.collect(_GUNDAM, "flycast", "Gundam.gdi", source, options=_VMU_ALL)
+    assert unit.shape == "single" and unit.artifact == "vmu_B1.bin" and unit.data is not None
+    named = _folder(tmp_path, "named")
+    restored = sigil.restore(unit.data, _GUNDAM, "flycast", "Gundam.gdi", named, options=_VMU_ALL,
+                             unit_name="vmu_B1 [2026-12-16_10-00-00-123].bin")
+    assert restored.artifact == "vmu_B1.bin"
+    assert (named / "T13301N.B1.bin").exists() and not (named / "T13301N.A1.bin").exists()
+    unnamed = _folder(tmp_path, "unnamed")
+    sigil.restore(unit.data, _GUNDAM, "flycast", "Gundam.gdi", unnamed, options=_VMU_ALL)
+    assert (unnamed / "T13301N.A1.bin").exists() and not (unnamed / "T13301N.B1.bin").exists()
 
 
 @pytest.mark.parametrize(

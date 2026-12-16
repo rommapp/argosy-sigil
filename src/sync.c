@@ -22,7 +22,7 @@ static int hand_back(sigil_sync_result *r, int rc, sigil_sync_result **out) {
 }
 
 static bool request_valid(const sigil_sync_request *req) {
-    return req && req->struct_version >= SIGIL_SYNC_REQUEST_V1 && req->struct_version <= SIGIL_SYNC_REQUEST_V3 &&
+    return req && req->struct_version >= SIGIL_SYNC_REQUEST_V1 && req->struct_version <= SIGIL_SYNC_REQUEST_V4 &&
            req->save.open && req->save.content_path && req->save.listing;
 }
 
@@ -32,6 +32,45 @@ sigil_save_write_at_fn sigil_sync_write_at(const sigil_sync_request *req) {
 
 sigil_save_write_from_fn sigil_sync_write_from(const sigil_sync_request *req) {
     return req->struct_version >= SIGIL_SYNC_REQUEST_V3 ? req->write_from : NULL;
+}
+
+static bool digit_run(const char *s, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') return false;
+    }
+    return true;
+}
+
+/* The length of the version tag RomM puts before a save's extension when it
+ * starts at `s`, else 0: " [YYYY-MM-DD_HH-MM-SS]" with an optional "-mmm"
+ * before the bracket (backend/utils/uploads.py DATETIME_TAG_PATTERN at
+ * 11d04bf). */
+static size_t romm_tag_at(const char *s) {
+    static const char SHAPE[] = " [dddd-dd-dd_dd-dd-dd";
+    size_t i = 0;
+    for (; SHAPE[i]; i++) {
+        if (SHAPE[i] == 'd' ? !digit_run(s + i, 1) : s[i] != SHAPE[i]) return 0;
+    }
+    if (s[i] == '-' && digit_run(s + i + 1, 3)) i += 4;
+    return s[i] == ']' ? i + 1 : 0;
+}
+
+bool sigil_sync_unit_name(const sigil_sync_request *req, char out[SIGIL_SAVE_ENTRY_MAX]) {
+    out[0] = '\0';
+    const char *name = req->struct_version >= SIGIL_SYNC_REQUEST_V4 ? req->unit_name : NULL;
+    if (!name || !name[0]) return false;
+    const char *ext = strrchr(name, '.');
+    size_t n = 0;
+    for (const char *s = name; *s && n + 1 < SIGIL_SAVE_ENTRY_MAX;) {
+        size_t tag = !ext || s < ext ? romm_tag_at(s) : 0;
+        if (tag) {
+            s += tag;
+            continue;
+        }
+        out[n++] = *s++;
+    }
+    out[n] = '\0';
+    return true;
 }
 
 /* ---- collect ------------------------------------------------------------------ */
@@ -70,7 +109,7 @@ static int collect_companions(sigil_sync_ctx *x, const sigil_sync_saves *saves, 
         char artifact[SIGIL_SAVE_ENTRY_MAX];
         int shape = 0;
         if (rc == SIGIL_OK) {
-            rc = sigil_sync_build_unit(&view, SYNC_OWN_GAME, src, false, "companion", &out->data, &out->len, &shape,
+            rc = sigil_sync_build_unit(&view, SYNC_OWN_GAME, src, SYNC_BUILD_COMPANION, "companion", &out->data, &out->len, &shape,
                                        artifact, out->content_hash);
         }
         if (rc == SIGIL_OK && out->data) rc = sigil_sync_identity_of(&view, out->identity_hash);
@@ -91,7 +130,7 @@ int sigil_sync_finish_collect(sigil_sync_ctx *x, const sigil_sync_saves *saves, 
     char stem[SIGIL_SAVE_ENTRY_MAX], unused[SIGIL_SAVE_ENTRY_MAX];
     sigil_content_stem(x->req->save.content_path, stem, sizeof(stem));
     char *artifact = x->kind->has_ids && !x->kind->save_files ? unused : r->artifact;
-    int rc = sigil_sync_build_unit(saves, SYNC_OWN_GAME, src, false, stem, &r->data, &r->len, &r->shape, artifact,
+    int rc = sigil_sync_build_unit(saves, SYNC_OWN_GAME, src, SYNC_BUILD_GAME, stem, &r->data, &r->len, &r->shape, artifact,
                                    r->content_hash);
     if (rc == SIGIL_OK && r->data) rc = sigil_sync_identity_of(saves, r->identity_hash);
     if (rc == SIGIL_OK) rc = collect_companions(x, saves, src, r);

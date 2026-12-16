@@ -55,6 +55,12 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *h
     g->req.write_ctx = root;
 }
 
+/* The restore reads the unit as stored under `name`, the artifact collect gave it. */
+static void stored_as(game *g, const char *name) {
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V4;
+    g->req.unit_name = name;
+}
+
 static void refresh(game *g, mem_root *root) {
     g->req.save.listing = root->listing;
     g->req.save.listing_count = root->count;
@@ -98,18 +104,20 @@ static bool member_is(const sigil_sync_result *r, const char *name, const uint8_
 
 typedef struct {
     const char *id;
-    const char *members;
+    const char *members;   /* the zip's members; "" for a raw unit or none */
+    const char *artifact;  /* NULL when the game has no save */
 } region_case;
 
-/* Each game's unit holds the regions it wrote, in bus order. */
+/* Each game's unit holds the regions it wrote: two or more as the neutral
+ * zip in bus order, one as that region's own file as the emulators store it. */
 static void check_regions(void) {
     static const region_case CASES[] = {
-        { "sm64-retroarch", "eeprom" },
-        { "banjo-retroarch", "eeprom" },
-        { "cruisn-usa-mupen64plus-next", "eeprom,pak1" },
-        { "1080-builtin", "sram" },
-        { "majora-builtin", "" },   /* flash all 0xFF, paks formatted: no save */
-        { "ssb-mupen64plus-next", "sram" },
+        { "sm64-retroarch", "", "Game (USA).eep" },
+        { "banjo-retroarch", "", "Game (USA).eep" },
+        { "cruisn-usa-mupen64plus-next", "eeprom,pak1", "Game (USA).zip" },
+        { "1080-builtin", "", "Game (USA).sra" },
+        { "majora-builtin", "", NULL },   /* flash all 0xFF, paks formatted: no save */
+        { "ssb-mupen64plus-next", "", "Game (USA).sra" },
     };
     for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
         size_t len = 0;
@@ -121,22 +129,32 @@ static void check_regions(void) {
         char names[128];
         member_names(r, names, sizeof(names));
         if (strcmp(names, CASES[i].members) != 0) fail(CASES[i].id, names);
-        if (!CASES[i].members[0]) {
+        bool zip = CASES[i].members[0] != '\0';
+        if (!CASES[i].artifact) {
             if (!r || r->data) fail(CASES[i].id, "a .srm holding no save gives a unit");
-        } else if (!r || r->shape != SIGIL_SAVE_SHAPE_MULTI || strcmp(r->artifact, "Game (USA).zip") != 0) {
+        } else if (!r || r->shape != (zip ? SIGIL_SAVE_SHAPE_MULTI : SIGIL_SAVE_SHAPE_SINGLE) ||
+                   strcmp(r->artifact, CASES[i].artifact) != 0) {
             fail(CASES[i].id, "shape or artifact");
         }
-        if (strstr(CASES[i].members, "eeprom") && !member_is(r, "eeprom", blob, N64_EEPROM_4K)) {
+        if (zip && !member_is(r, "eeprom", blob, N64_EEPROM_4K)) {
             fail(CASES[i].id, "eeprom isn't the first 0x200 bytes as stored");
         }
-        if (strcmp(CASES[i].members, "sram") == 0) {
+        if (r && CASES[i].artifact && strstr(CASES[i].artifact, ".eep") &&
+            (r->len != N64_EEPROM_4K || memcmp(r->data, blob, N64_EEPROM_4K) != 0)) {
+            fail(CASES[i].id, "the raw eeprom isn't the first 0x200 bytes as stored");
+        }
+        if (r && CASES[i].artifact && strstr(CASES[i].artifact, ".sra")) {
+            if (r->len != N64_SRAM_SIZE || memcmp(r->data, blob + 0x20800, N64_SRAM_SIZE) != 0) {
+                fail(CASES[i].id, "the raw sram isn't the bytes as the .srm stores them");
+            }
             uint8_t *sram = (uint8_t *)malloc(N64_SRAM_SIZE);
             memcpy(sram, blob + 0x20800, N64_SRAM_SIZE);
             n64_swap32(sram, N64_SRAM_SIZE);
-            if (!member_is(r, "sram", sram, N64_SRAM_SIZE)) fail(CASES[i].id, "sram isn't in bus order");
-            char sram_md5[33];
+            char sram_md5[33], stored_md5[33];
             sigil_md5_of(sram, N64_SRAM_SIZE, sram_md5);
-            if (r && strcmp(r->identity_hash, sram_md5) != 0) fail(CASES[i].id, "identity isn't the md5 of sram, as RomM's");
+            sigil_md5_of(blob + 0x20800, N64_SRAM_SIZE, stored_md5);
+            if (strcmp(r->identity_hash, sram_md5) != 0) fail(CASES[i].id, "identity isn't the md5 of sram in bus order");
+            if (strcmp(r->content_hash, stored_md5) != 0) fail(CASES[i].id, "content hash isn't RomM's md5 of the raw file");
             free(sram);
         }
         sigil_sync_result_free(r);
@@ -204,6 +222,7 @@ static sigil_sync_result *restore_into(mem_root *root, const char *layout, const
     game g;
     make_game(&g, root, layout, "GAME", "NXXE");
     g.req.overwrite_local = 1;
+    stored_as(&g, unit->artifact);
     sigil_sync_result *w = NULL;
     *rc = sigil_restore(&g.req, unit->data, unit->len, &w);
     return w;
@@ -366,6 +385,7 @@ static void check_needs_remove(void) {
     make_game(&g, &root, "mupen64plus_standalone", "GAME", "NXXE");
     g.req.overwrite_local = 1;
     g.req.remove = NULL;
+    stored_as(&g, unit->artifact);
     sigil_sync_result *w = NULL;
     if (sigil_restore(&g.req, unit->data, unit->len, &w) != SIGIL_ERR_INVALID_ARG || root.writes) {
         fail("needs remove", "restore without remove wrote, or didn't refuse");
@@ -404,6 +424,7 @@ static void check_conflict(void) {
     changed[0x20800 + 0x40] ^= 0x5A;
     root_put(&root, "Game (USA).srm", changed, older_len);   /* played on since the last sync */
     refresh(&g, &root);
+    stored_as(&g, newer->artifact);
     int writes = root.writes;
     if (sigil_restore(&g.req, newer->data, newer->len, &w) != SIGIL_ERR_CONFLICT || !w || !w->conflict ||
         root.writes != writes) {

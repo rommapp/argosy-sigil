@@ -291,8 +291,10 @@ sigil.collect(
 ) -> SigilSyncResult
 
 sigil.restore(unit: bytes, ..., overwrite_local: bool = False,
-              writes_parts: bool = False) -> SigilSyncResult   # writes_parts: an Xbox drive image's changed
+              writes_parts: bool = False,                      # writes_parts: an Xbox drive image's changed
                                                                #   parts alone, in place (sync.md).
+              unit_name: str | None = None) -> SigilSyncResult # unit_name: the file name RomM stored the unit
+                                                               #   under (sync.md, "The unit's stored name").
 
 SigilCompanion(
     game_ids: tuple[str, ...],  # The companion's ids, as for game_ids.

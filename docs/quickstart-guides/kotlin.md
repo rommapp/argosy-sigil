@@ -297,8 +297,11 @@ Sigil.collect(
 ): SigilSyncResult
 
 Sigil.restore(unit: ByteArray, /* same inputs */, overwriteLocal: Boolean = false,
-              writesParts: Boolean = false): SigilSyncResult   // writesParts: an Xbox drive image's changed
+              writesParts: Boolean = false,                    // writesParts: an Xbox drive image's changed
                                                                //   parts alone, through a SigilPartFileAccess.
+              unitName: String?): SigilSyncResult              // unitName: the file name RomM stored the unit
+                                                               //   under (sync.md); the overloads without it
+                                                               //   read the unit by its bytes alone.
 
 Sigil.collectTo(into: File?, /* collect's inputs */): SigilSyncResult
                                 // The unit goes to `into`, created or emptied, and is synced to storage

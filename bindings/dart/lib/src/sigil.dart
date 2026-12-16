@@ -415,6 +415,7 @@ SigilSyncResult _sync(
   required bool repair,
   required String? profile,
   required bool writesParts,
+  String? unitName,
 }) {
   final (root, picked) = _rooted(core, saveRoot, profile);
   final files = listing ?? listSaveRoot(root, core);
@@ -425,6 +426,11 @@ SigilSyncResult _sync(
       final r = request.ref;
       r.struct_version = SIGIL_SYNC_REQUEST_V2;
       _fillSaveRequest(arena, r.save, game, core, contentPath, files, options, root, picked);
+      if (unitName != null && unitName.isNotEmpty) {
+        r
+          ..struct_version = SIGIL_SYNC_REQUEST_V4
+          ..unit_name = arena.string(unitName);
+      }
       r
         ..game_ids = arena.strings(gameIds)
         ..game_id_count = gameIds.length
@@ -574,6 +580,12 @@ SigilSyncResult collect(
 /// set names an option the emulator has no default for that [options]
 /// lacks.
 ///
+/// [unitName] is the file name the unit was stored under, as RomM reports it
+/// (its file_name). A unit of one raw file says by its name what it holds
+/// where its bytes can't: an N64 SRAM or controller pak file, a Saturn, Sega
+/// CD or Dreamcast volume other than the main one. Without it, restore reads
+/// the unit by its bytes alone.
+///
 /// The call blocks the isolate it runs on; run it in a background isolate
 /// (`Isolate.run`) from a Flutter UI.
 SigilSyncResult restore(
@@ -593,6 +605,7 @@ SigilSyncResult restore(
   bool repair = false,
   String? profile,
   bool writesParts = false,
+  String? unitName,
 }) =>
     _sync(unit, game, core, contentPath, saveRoot,
         listing: listing,
@@ -605,7 +618,8 @@ SigilSyncResult restore(
         companions: companions,
         repair: repair,
         profile: profile,
-        writesParts: writesParts);
+        writesParts: writesParts,
+        unitName: unitName);
 
 /// Runs [call] on the card file at [path], opened as a stream.
 void _onCard(Arena arena, String path, int Function(Pointer<sigil_io> io) call) {

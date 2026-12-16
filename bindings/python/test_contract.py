@@ -158,6 +158,12 @@ _SYNC_FIELDS = {
         "WritesParts bool",
         "bool writesParts = false",
     ),
+    "unit name": (
+        "unitName: String?\n    ): SigilSyncResult {",
+        "unit_name: str | None = None",
+        "UnitName string",
+        "String? unitName,\n})",
+    ),
 }
 
 GO = ROOT / "bindings" / "go" / "sigil.go"
