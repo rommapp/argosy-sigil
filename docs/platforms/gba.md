@@ -88,12 +88,14 @@ Sources read: libretro/mgba at `e31759b2` (the libretro core), mGBA's 0.10.5 tag
 ## Sync
 
 The unit is the save chip's bytes at the chip's size: 512 bytes or 8 KiB
-for an EEPROM, 32 KiB for SRAM, 64 or 128 KiB for flash. A cart without a
-clock travels as one file, `{stem}.srm`. A clock cart (`SIGIL_FEATURE_RTC`,
-or a save with mGBA's clock) travels as a zip of `save.sram` and, when
-the emulator kept the clock, `clock.rtc`: mGBA's 16 bytes as mGBA wrote them.
+for an EEPROM, 32 KiB for SRAM, 64 or 128 KiB for flash. It travels as one
+file, `{stem}.srm`, unless an emulator kept the clock: then as a zip of
+`save.sram` and `clock.rtc`, mGBA's 16 bytes as mGBA wrote them. A clock
+cart (`SIGIL_FEATURE_RTC`) from an emulator that keeps no clock, as mGBA's
+libretro core with 128 KiB flash, is one file, never a zip of one member.
 The identity covers the chip only, as on [Game Boy](gb.md#sync), so a
-clock cart's identity is the same with or without `clock.rtc`.
+clock cart's identity is the same with or without `clock.rtc`. Restore
+takes the raw chip or either zip.
 
 Collect takes the chip out of any emulator's file. mGBA's clock comes
 off: standalone mGBA's footer ends a file 16 bytes past a multiple of 512,

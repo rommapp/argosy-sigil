@@ -94,13 +94,14 @@ neutral clock for conversion.
 
 ## Sync
 
-A cart without a clock travels as its RAM, one file named
-`{stem}.srm`. A cart with one (`SIGIL_FEATURE_RTC`) travels as a zip of
-`save.sram` and, when the emulator kept a clock, `clock.rtc`: the current
-registers valid at the UTC time in its stamp, in the 48-byte VBA layout.
-The identity covers the RAM only, so a clock that ticked isn't a new
-save, and a clock cart's identity is the same with or without
-`clock.rtc`.
+A save travels as its RAM, one file named `{stem}.srm`, unless the
+emulator kept a clock for a clock cart (`SIGIL_FEATURE_RTC`). Then it
+travels as a zip of `save.sram` and `clock.rtc`: the current registers
+valid at the UTC time in its stamp, in the 48-byte VBA layout. A clock
+cart with no clock file is one file, never a zip of one member. The
+identity covers the RAM only, so a clock that ticked isn't a new save,
+and a clock cart's identity is the same with or without `clock.rtc`.
+Restore takes the raw RAM or either zip.
 
 Collect reads the clock in the format of the core the request names:
 `gambatte` 8 bytes, `mgba` 48 (its time paired with the latched

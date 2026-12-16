@@ -350,12 +350,11 @@ static void check_clock(void) {
 
     len = form_of(x, F_GPSP, false, g_file);
     sigil_sync_result *plain = collect_file("gpsp", "Game.srm", g_file, len, emerald, &rc);
-    rtc = member_of(plain, "clock.rtc", &rtc_len);
-    if (rc != SIGIL_OK || !plain || plain->shape != SIGIL_SAVE_SHAPE_MULTI || rtc ||
+    if (rc != SIGIL_OK || !plain || plain->shape != SIGIL_SAVE_SHAPE_SINGLE || strcmp(plain->artifact, "Game.srm") != 0 ||
+        plain->len != x->len || memcmp(plain->data, x->bytes, x->len) != 0 ||
         strcmp(plain->identity_hash, timed ? timed->identity_hash : "") != 0) {
-        fail("clock cart from gpSP", "not save.sram alone with the same identity");
+        fail("clock cart from gpSP", "not the raw chip with the same identity");
     }
-    free(rtc);
 
     /* Without the ROM's facts the footer still marks a clock cart. */
     len = form_of(x, F_MGBA_STANDALONE, true, g_file);
@@ -527,14 +526,10 @@ static void check_libretro_clock(void) {
     buffer[100 * K] = 0x12;
     int rc;
     sigil_sync_result *u = collect_file("mgba", "Game.srm", buffer, sizeof(buffer), facts, &rc);
-    size_t ram_len = 0, rtc_len = 0;
-    uint8_t *ram = member_of(u, "save.sram", &ram_len);
-    uint8_t *rtc = member_of(u, "clock.rtc", &rtc_len);
-    if (rc != SIGIL_OK || rtc || !ram || ram_len != 128 * K || memcmp(ram, buffer, ram_len) != 0) {
+    if (rc != SIGIL_OK || !u || u->shape != SIGIL_SAVE_SHAPE_SINGLE || u->len != 128 * K ||
+        memcmp(u->data, buffer, u->len) != 0) {
         fail("data past the clock's place", "taken for a clock");
     }
-    free(ram);
-    free(rtc);
     sigil_sync_result_free(u);
 
     /* A save larger than the chip the ROM names fills the clock's place, so

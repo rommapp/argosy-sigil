@@ -71,8 +71,8 @@ static int restore(mem_root *root, const char *platform, const char *layout, con
     return rc;
 }
 
-/* Each converter's unit is named for the content: GB's RAM .srm and a clock
- * cart's .zip, N64's .zip, DS's and the Sega carts' .srm. */
+/* Each converter's unit is named for the content: GB's RAM .srm, also on a
+ * clock cart with no clock file, N64's .zip, DS's and the Sega carts' .srm. */
 static void check_names(void) {
     static const struct {
         const char *platform, *layout, *content, *file;
@@ -81,7 +81,7 @@ static void check_names(void) {
         const char *artifact;
     } CASES[] = {
         { "gb", "gambatte", "Game.gb", "Game.srm", 0x2000, 0, "Game.srm" },
-        { "gb", "gambatte", "Game.gb", "Game.srm", 0x2000, SIGIL_FEATURE_RTC, "Game.zip" },
+        { "gb", "gambatte", "Game.gb", "Game.srm", 0x2000, SIGIL_FEATURE_RTC, "Game.srm" },
         { "n64", "mupen64plus_next", "Game (USA).z64", "Game (USA).srm", 0x48800, 0, "Game (USA).zip" },
         { "nds", "melonds", "Game.nds", "Game.sav", 0x10000, 0, "Game.srm" },
         { "genesis", "genesis_plus_gx", "Game.md", "Game.srm", 0x400, 0, "Game.srm" },

@@ -239,8 +239,8 @@ static void check_clock_cart(void) {
     free(sav);
 }
 
-/* A clock cart whose emulator kept no clock: the unit holds save.sram alone,
- * with the same identity as one that carries a clock. */
+/* A clock cart whose emulator kept no clock: the unit is the raw RAM, with
+ * the same identity as one that carries a clock. */
 static void check_clock_cart_without_clock(void) {
     size_t ram_len = 0, rtc_len = 0;
     uint8_t *ram = corpus_sample(&g_gbc, "gbc", "crystal-mgba", CRYSTAL ".srm", &ram_len);
@@ -256,10 +256,9 @@ static void check_clock_cart_without_clock(void) {
     root_put(&paired, CRYSTAL ".rtc", rtc, rtc_len);
     sigil_sync_result *a = collect_crystal(&bare, "vba_next");
     sigil_sync_result *b = collect_crystal(&paired, "mgba");
-    size_t len = 0;
-    uint8_t *clock = member_of(a, "clock.rtc", &len);
-    if (!a || !b || a->shape != SIGIL_SAVE_SHAPE_MULTI || clock || strcmp(a->identity_hash, b->identity_hash) != 0) {
-        fail("clock cart, no clock", "save.sram alone, the same identity as with a clock");
+    if (!a || !b || a->shape != SIGIL_SAVE_SHAPE_SINGLE || a->len != ram_len || memcmp(a->data, ram, ram_len) != 0 ||
+        strcmp(a->identity_hash, b->identity_hash) != 0) {
+        fail("clock cart, no clock", "the raw RAM, the same identity as with a clock");
     }
 
     /* A unit without a clock writes the RAM and leaves the clock on disk alone. */
@@ -278,7 +277,6 @@ static void check_clock_cart_without_clock(void) {
         fail("clock cart, no clock", "restore changed the clock on disk");
     }
     sigil_sync_result_free(w);
-    free(clock);
     sigil_sync_result_free(a);
     sigil_sync_result_free(b);
     root_free(&paired);

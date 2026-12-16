@@ -237,7 +237,11 @@ int sigil_sync_collect_gb(sigil_sync_ctx *x, sigil_sync_result *r) {
     if (rc == SIGIL_OK) rc = read_local(x->req, &f, &s);
     if (rc == SIGIL_OK && s.ram) {
         identity_of(x->req, &s, r->identity_hash);
-        if (!clock_cart(x->req)) {
+        uint8_t clock[48];
+        bool lossy = false;
+        bool clocked = clock_cart(x->req) && s.has_clock &&
+                       sigil_gb_clock_write(SIGIL_GB_CLOCK_VBA, &s.clock, clock, &lossy) == SIGIL_OK;
+        if (!clocked) {
             r->data = (uint8_t *)malloc(s.ram_len ? s.ram_len : 1);
             if (!r->data) rc = SIGIL_ERR_OOM;
             else memcpy(r->data, s.ram, s.ram_len);
@@ -245,10 +249,8 @@ int sigil_sync_collect_gb(sigil_sync_ctx *x, sigil_sync_result *r) {
             sigil_md5_of(s.ram, s.ram_len, r->content_hash);
             r->shape = SIGIL_SAVE_SHAPE_SINGLE;
         } else {
-            uint8_t clock[48];
-            bool lossy = false;
             sigil_zip_member members[2] = { { GB_SRAM_NAME, s.ram, s.ram_len }, { GB_CLOCK_NAME, clock, sizeof(clock) } };
-            size_t n = s.has_clock && sigil_gb_clock_write(SIGIL_GB_CLOCK_VBA, &s.clock, clock, &lossy) == SIGIL_OK ? 2 : 1;
+            size_t n = 2;
             sigil_named_md5 parts[2];
             for (size_t i = 0; i < n; i++) {
                 snprintf(parts[i].name, sizeof(parts[i].name), "%s", members[i].name);

@@ -24,9 +24,8 @@
  *   (mGBA 0.10.5: src/gba/savedata.c GBASavedataRTCWrite), and grows a
  *   shorter file to 8 KiB with zeros for the EEPROM games its override table
  *   names (GBASavedataInitEEPROM, src/gba/overrides.c).
- * The unit is the chip's bytes at the chip's size:
- * on a cart without a clock one file, on a cart with one a zip of save.sram
- * and, when the emulator kept the clock, clock.rtc in standalone mGBA's
+ * The unit is the chip's bytes at the chip's size: one file when no emulator
+ * kept a clock, else a zip of save.sram and clock.rtc in standalone mGBA's
  * 16-byte layout. Its identity covers the chip only, so a clock that ticked
  * isn't a new save. */
 #include "sync_internal.h"
@@ -184,11 +183,6 @@ static int read_local(const sigil_sync_request *req, const sigil_sync_cart_file 
     return rc;
 }
 
-/* A cart with a clock: the ROM says so, or an emulator kept one. */
-static bool clock_cart(const sigil_sync_request *req, const gba_save *a, const gba_save *b) {
-    return (features_of(req) & SIGIL_FEATURE_RTC) || a->has_clock || (b && b->has_clock);
-}
-
 /* The save's identity: the chip's md5, which is RomM's identity of a clock
  * cart's zip too, as save.sram is its one member besides the clock. */
 static void identity_of(const gba_save *s, char out[33]) {
@@ -203,9 +197,8 @@ int sigil_sync_collect_gba(sigil_sync_ctx *x, sigil_sync_result *r) {
     int rc = sigil_sync_cart_file_of(x->req, &f);
     if (rc == SIGIL_OK) rc = read_local(x->req, &f, &s);
     if (rc == SIGIL_OK && s.chip) {
-        bool clocked = clock_cart(x->req, &s, NULL);
         identity_of(&s, r->identity_hash);
-        if (!clocked) {
+        if (!s.has_clock) {
             r->data = s.chip;
             r->len = s.chip_len;
             s.chip = NULL;
@@ -214,7 +207,7 @@ int sigil_sync_collect_gba(sigil_sync_ctx *x, sigil_sync_result *r) {
         } else {
             sigil_zip_member members[2] = { { GBA_SRAM_NAME, s.chip, s.chip_len },
                                             { GBA_CLOCK_NAME, s.clock, GBA_CLOCK_LEN } };
-            size_t n = s.has_clock ? 2 : 1;
+            size_t n = 2;
             sigil_named_md5 parts[2];
             for (size_t i = 0; i < n; i++) {
                 snprintf(parts[i].name, sizeof(parts[i].name), "%s", members[i].name);
