@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
-/* N64 units of one save type, synthetic: collect gives the type's own file
- * raw (.eep, .sra, .fla, _Cont_<n>.mpk) with RomM's hash of a raw file, and
- * restore reads it back by the name the unit was stored under, RomM's
- * version tag in it or not. A 0x8000-byte file is SRAM or a controller pak
- * and a 0x20000-byte one flash or four paks, so without the name those stay
- * refused; EEPROM reads by its size alone. Two or more types stay a zip. */
+/* N64 units of one save type, synthetic: collect gives the type's neutral
+ * member alone, named for it (eeprom, pak1-pak4, sram, flash) as RomM
+ * requires of a neutral N64 unit of one file, with RomM's hash of a raw
+ * file, and restore reads it back by that name. A unit an earlier sigil
+ * stored as the emulator's own file (.eep, .sra, .fla, _Cont_<n>.mpk) still
+ * restores by its stored name, RomM's version tag in it or not. A 0x8000-byte
+ * file is SRAM or a controller pak and a 0x20000-byte one flash or four
+ * paks, so without a name those stay refused; EEPROM reads by its size
+ * alone. Two or more types stay a zip. */
 #include "mem_root.h"
 #include "n64_save.h"
 #include "sync_internal.h"
@@ -113,6 +116,15 @@ static uint8_t *type_file(const one_type *t) {
     return file;
 }
 
+/* The type's neutral member: its own file in bus order, SRAM and flash
+ * swapped back from the word order the emulators store them in. */
+static uint8_t *neutral_of(const one_type *t, const uint8_t *file) {
+    uint8_t *out = (uint8_t *)malloc(t->len);
+    memcpy(out, file, t->len);
+    if (t->region == N64_SRAM || t->region == N64_FLASH) n64_swap32(out, t->len);
+    return out;
+}
+
 static sigil_sync_result *collect_srm(const uint8_t *blob) {
     mem_root root = {0};
     root_put(&root, SRM, blob, N64_BLOB_SIZE);
@@ -148,24 +160,25 @@ static int restore_srm(const uint8_t *unit, size_t len, const char *name, uint32
     return rc;
 }
 
-/* A game using one type: the unit is that type's file raw, named
- * {stem}<tail>, its content hash RomM's for a raw file (the MD5 of its
+/* A game using one type: the unit is that type's neutral member alone,
+ * named for it, its content hash RomM's for a raw file (the MD5 of its
  * bytes), its identity the same as a zip of that type would carry. */
-static void check_collect_raw(void) {
+static void check_collect_lone(void) {
     for (size_t i = 0; i < sizeof(TYPES) / sizeof(TYPES[0]); i++) {
         const one_type *t = &TYPES[i];
         uint8_t *blob = blank_srm(), *file = type_file(t);
+        uint8_t *neutral = neutral_of(t, file);
         memcpy(blob + t->at, file, t->len);
         sigil_sync_result *r = collect_srm(blob);
-        char artifact[64], hash[33] = "";
-        snprintf(artifact, sizeof(artifact), "Game (USA)%s", t->tail);
-        if (!r || !r->data || r->shape != SIGIL_SAVE_SHAPE_SINGLE || strcmp(r->artifact, artifact) != 0 ||
-            r->len != t->len || memcmp(r->data, file, t->len) != 0) {
-            fail(t->where, "a lone type's unit is its own file raw, named for it");
+        char hash[33] = "";
+        if (!r || !r->data || r->shape != SIGIL_SAVE_SHAPE_SINGLE || strcmp(r->artifact, t->where) != 0 ||
+            r->len != t->len || memcmp(r->data, neutral, t->len) != 0) {
+            fail(t->where, "a lone type's unit is its neutral member alone, named for it");
         } else if (sigil_content_hash_mem(r->data, r->len, hash) != SIGIL_OK || strcmp(hash, r->content_hash) != 0) {
-            fail(t->where, "the raw unit's content hash isn't RomM's hash of its bytes");
+            fail(t->where, "the lone unit's content hash isn't RomM's hash of its bytes");
         }
         sigil_sync_result_free(r);
+        free(neutral);
         free(file);
         free(blob);
     }
@@ -185,14 +198,31 @@ static void check_two_types_zip(void) {
     free(blob);
 }
 
-/* Restore by name: each type's raw unit, under its collected name and under
- * that name with RomM's version tag, lands at the type's offset in the .srm
- * and nowhere else. The 32 KiB pair (SRAM and a pak) and flash have no other
- * way to tell; the name read only from a V4 request. */
+/* Restore by name: each type's neutral member under its neutral name, and
+ * an earlier sigil's raw file under its stored name and under that name with
+ * RomM's version tag, lands at the type's offset in the .srm and nowhere
+ * else. The 32 KiB pair (SRAM and a pak) and flash have no other way to
+ * tell; the name read only from a V4 request. */
 static void check_restore_by_name(void) {
     for (size_t i = 0; i < sizeof(TYPES) / sizeof(TYPES[0]); i++) {
         const one_type *t = &TYPES[i];
         uint8_t *file = type_file(t);
+        uint8_t *neutral = neutral_of(t, file), *by_neutral = NULL, *want_neutral = blank_srm();
+        memcpy(want_neutral + t->at, file, t->len);
+        char neutral_tagged[64];
+        snprintf(neutral_tagged, sizeof(neutral_tagged), "%s [2026-12-16_10-00-00-123]", t->where);
+        const char *neutral_names[] = { t->where, neutral_tagged };
+        for (size_t n = 0; n < 2; n++) {
+            int neutral_rc = restore_srm(neutral, t->len, neutral_names[n], 0, &by_neutral);
+            if (neutral_rc != SIGIL_OK || !by_neutral || memcmp(by_neutral, want_neutral, N64_BLOB_SIZE) != 0) {
+                fprintf(stderr, "  %s: rc %d\n", neutral_names[n], neutral_rc);
+                fail(t->where, "the neutral member under its name didn't land at its type's place in the .srm");
+            }
+            free(by_neutral);
+            by_neutral = NULL;
+        }
+        free(want_neutral);
+        free(neutral);
         char plain[96], tagged[96];
         snprintf(plain, sizeof(plain), "Game (USA)%s", t->tail);
         const char *dot = strrchr(t->tail, '.');
@@ -239,9 +269,10 @@ static void check_other_decoration(void) {
     free(file);
 }
 
-/* Project64 keeps a file per type: a raw SRAM unit goes to its own file,
- * Save/GAME.sra, and collects back to the same unit. A lone pak has no file
- * to go in until the game makes one, in either unit shape. */
+/* Project64 keeps a file per type: an earlier sigil's raw SRAM unit goes to
+ * its own file, Save/GAME.sra, and collects back as the neutral sram member.
+ * A lone pak has no file to go in until the game makes one, in either unit
+ * shape. */
 static void check_project64_files(void) {
     static const struct { int type; const char *path; } CASES[] = { { 3, "Save/GAME.sra" } };
     for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
@@ -269,10 +300,13 @@ static void check_project64_files(void) {
         } else {
             game again;
             make_game(&again, &root, "project64");
+            const one_type *t = &TYPES[CASES[i].type];
+            uint8_t *neutral = neutral_of(t, file);
             if (sigil_collect(&again.req, &back) != SIGIL_OK || !back->data || back->len != len ||
-                memcmp(back->data, file, len) != 0 || strcmp(back->artifact, name) != 0) {
-                fail(CASES[i].path, "collect doesn't give the same raw unit back");
+                memcmp(back->data, neutral, len) != 0 || strcmp(back->artifact, t->where) != 0) {
+                fail(CASES[i].path, "collect doesn't give the neutral sram member back");
             }
+            free(neutral);
         }
         sigil_sync_result_free(back);
         sigil_sync_result_free(r);
@@ -282,7 +316,7 @@ static void check_project64_files(void) {
 }
 
 int main(void) {
-    check_collect_raw();
+    check_collect_lone();
     check_two_types_zip();
     check_restore_by_name();
     check_other_decoration();

@@ -141,14 +141,6 @@ static size_t neutral_members(n64_save *s, sigil_zip_member members[N64_REGION_C
     return n;
 }
 
-/* The name a unit holding `region` alone travels under, after the stem: the
- * file mupen64plus keeps that region in (.eep, .sra, .fla; save_layout.c
- * MUPEN64PLUS_MEMBERS), and for a controller pak Project64's per-controller
- * .mpk (PROJECT64_MEMBERS), as mupen64plus's .mpk holds all four. */
-static const char *const RAW_TAILS[N64_REGION_COUNT] = {
-    ".eep", "_Cont_1.mpk", "_Cont_2.mpk", "_Cont_3.mpk", "_Cont_4.mpk", ".sra", ".fla",
-};
-
 /* The region `s` holds when it holds exactly one, else -1. */
 static int lone_region(const n64_save *s) {
     int region = -1;
@@ -160,21 +152,26 @@ static int lone_region(const n64_save *s) {
     return region;
 }
 
-/* The name `s` travels under after the stem: its lone region's file, else a zip. */
-static const char *unit_tail(const n64_save *s) {
+/* The name `s` travels under: its lone region's neutral member name, which
+ * RomM requires of a neutral N64 unit of one file, else the stem's zip. */
+static void unit_artifact(const sigil_sync_request *req, const n64_save *s, sigil_sync_result *r) {
     int region = lone_region(s);
-    return region >= 0 ? RAW_TAILS[region] : ".zip";
+    if (region >= 0) {
+        snprintf(r->artifact, sizeof(r->artifact), "%s", n64_region_name(region));
+    } else {
+        sigil_sync_cart_artifact(req, ".zip", r);
+    }
 }
 
-/* A unit of one region: the file the emulators keep it in, SRAM and flash
- * word-swapped as they store them, EEPROM at the length the game uses. */
+/* A unit of one region: that region's neutral member alone, the bytes the
+ * zip would hold under the same name (SRAM and flash in bus order, EEPROM at
+ * the length the game uses). */
 static int raw_unit(n64_save *s, int region, sigil_sync_result *r) {
     size_t len = 0;
     const uint8_t *bytes = n64_region_bytes(s, region, &len);
     r->data = (uint8_t *)malloc(len);
     if (!r->data) return SIGIL_ERR_OOM;
     memcpy(r->data, bytes, len);
-    if (region == N64_SRAM || region == N64_FLASH) n64_swap32(r->data, len);
     r->len = len;
     sigil_md5_of(r->data, len, r->content_hash);
     r->shape = SIGIL_SAVE_SHAPE_SINGLE;
@@ -195,7 +192,7 @@ int sigil_sync_collect_n64(sigil_sync_ctx *x, sigil_sync_result *r) {
         rc = sigil_zip_store(members, n, &r->data, &r->len);
         r->shape = SIGIL_SAVE_SHAPE_MULTI;
     }
-    if (n) sigil_sync_cart_artifact(x->req, unit_tail(s), r);
+    if (n) unit_artifact(x->req, s, r);
     free(s);
     return rc;
 }
@@ -230,17 +227,18 @@ static int take_member(void *ctx, const sigil_zip_member *m) {
     return take_file(s, m->name, m->data, m->len);
 }
 
-/* The save a unit carries: the neutral zip, a zip of an emulator's files,
- * one emulator file its stored `name` says the kind of, a libretro .srm, or
- * a lone EEPROM file. A lone 0x8000 or 0x20000-byte file with no such name
- * is SRAM or a pak, flash or four paks, and is refused. */
+/* The save a unit carries: the neutral zip, one neutral member its stored
+ * `name` names, one emulator file its stored `name` says the kind of, a
+ * libretro .srm, or a lone EEPROM file. A lone 0x8000 or 0x20000-byte file
+ * with no such name is SRAM or a pak, flash or four paks, and is refused. */
 static int read_unit(const uint8_t *unit, size_t len, const char *name, n64_save *s, sigil_sync_result *r) {
     memset(s, 0, sizeof(*s));
     s->eeprom_len = N64_EEPROM_4K;
     if (len >= 4 && sigil_read_le32(unit) == 0x04034b50u) {
         return sigil_sync_cart_read_zip(unit, len, N64_MAX_FILE, take_member, s, r);
     }
-    int region = -1;
+    int region = name ? n64_region_of(name) : -1;
+    if (region >= 0) return n64_take_neutral(s, region, unit, len) ? SIGIL_OK : SIGIL_ERR_UNSUPPORTED_FORMAT;
     if (name && kind_of(name, &region) != FILE_OTHER) return take_file(s, name, unit, len);
     if (len >= N64_BLOB_SIZE) n64_take_blob(s, unit, len);
     else if (len == N64_EEPROM_4K || len == N64_EEPROM_MAX) n64_take(s, N64_EEPROM, unit, len);
@@ -394,7 +392,7 @@ int sigil_sync_restore_n64(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
     if (rc == SIGIL_OK && !neutral_members(in, members, r->identity_hash, NULL)) rc = SIGIL_ERR_NOT_FOUND;
     if (rc == SIGIL_OK) {
         r->shape = len >= 4 && sigil_read_le32(unit) == 0x04034b50u ? SIGIL_SAVE_SHAPE_MULTI : SIGIL_SAVE_SHAPE_SINGLE;
-        sigil_sync_cart_artifact(x->req, unit_tail(in), r);
+        unit_artifact(x->req, in, r);
         rc = files_of(x->req, &f, r->problem);
     }
     if (rc == SIGIL_OK) rc = read_local(x->req, &f, local);

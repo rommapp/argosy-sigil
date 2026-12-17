@@ -23,7 +23,7 @@ and passes back. The calls and their fields are on each language's page
 | 3DS | a zip of the title's save folder, its metadata and its extdata | [3ds](platforms/3ds.md#sync) |
 | GB, GBC | the cart RAM; on a cart with a clock, a zip of `save.sram` and `clock.rtc` | [gb](platforms/gb.md#sync) |
 | GBA | the save chip's bytes at the chip's size; on a cart with a clock, a zip of `save.sram` and `clock.rtc` | [gba](platforms/gba.md#sync) |
-| N64 | the one save type the game uses as its own file (`.eep`, `_Cont_<n>.mpk`, `.sra`, `.fla`), or a zip of the types it uses (`eeprom`, `pak1` to `pak4`, `sram`, `flash`), whichever emulator wrote them | [n64](platforms/n64.md#sync) |
+| N64 | the one save type the game uses as its neutral member alone (`eeprom`, `pak1` to `pak4`, `sram`, `flash`), or a zip of the types it uses under those names, whichever emulator wrote them | [n64](platforms/n64.md#sync) |
 | DS | the raw save, without DeSmuME's footer | [nds](platforms/nds.md#sync) |
 | Mega Drive, 32X, Master System, Game Gear | the cart's save RAM as the emulator's file holds it | [genesis](platforms/genesis.md#sync) |
 | CD-i | the player's 8 KiB NVRAM | [cdi](platforms/cdi.md#sync) |
@@ -52,9 +52,12 @@ RomM puts before the extension, ` [YYYY-MM-DD_HH-MM-SS-mmm]` with or
 without the milliseconds (`backend/utils/uploads.py`
 `DATETIME_TAG_PATTERN` at `11d04bf`), then:
 
-- N64: the extension, or Project64's `_Cont_<n>.mpk`, names the save
-  type, as it does for a member of a zip of emulator files. A `.mpk`
-  without `_Cont_<n>` is mupen64plus's four-pak file.
+- N64: a neutral member name (`eeprom`, `pak1` to `pak4`, `sram`,
+  `flash`) names the save type and says the bytes are in bus order. An
+  earlier sigil's name for the type's emulator file, its extension or
+  Project64's `_Cont_<n>.mpk`, names it as it does for a member of a zip of
+  emulator files. A `.mpk` without `_Cont_<n>` is mupen64plus's four-pak
+  file.
 - Saturn, Sega CD, Dreamcast: the device name (`cart.ram`,
   `vmu_B1.bin`), or the end of a file name the layout row gives a device
   (`.bcr`, `_cart.brm`, `.B1.bin`), names the volume.
@@ -84,7 +87,7 @@ next collect then gives the save in sigil's form; upload that.
 | Xbox 360 | Xenia's `content/` folder zipped as it is (`<XUID>/<title id>/00000001/...`, `<XUID>/<title id>/Headers/00000001/...`, `0000000000000000/<title id>/...`); each profile folder and the gamer pictures (`<XUID>/FFFE07D1/`) are left out |
 | GB, GBC | a raw `.srm`, a `.sav` with its clock appended, or a zip of an emulator's `.srm` and `.rtc` |
 | GBA | any emulator's file (gpSP's 128 KiB, mGBA's 128 KiB with its clock inside when the ROM names the chip and the clock and the chip isn't 128 KiB flash, VBA Next's 136 KiB, a standalone mGBA `.sav` with its clock), a zip of one, or a zip of `save.sram` and a `clock.rtc` of any size (one that isn't mGBA's 16 bytes is left out) |
-| N64 | a libretro `.srm`, a lone `.eep`, any one emulator file its stored name names (`.sra`, `.fla`, `.mpk`, `_Cont_<n>.mpk`), or a zip of an emulator's files (`.srm`, `.eep`, `.sra`, `.fla`, `.mpk`, `_Cont_<n>.mpk`) |
+| N64 | a libretro `.srm`, a lone `.eep`, one neutral member its stored name names (`eeprom`, `pak1` to `pak4`, `sram`, `flash`), any one emulator file its stored name names (`.sra`, `.fla`, `.mpk`, `_Cont_<n>.mpk`), or a zip of an emulator's files (`.srm`, `.eep`, `.sra`, `.fla`, `.mpk`, `_Cont_<n>.mpk`) |
 | DS | a raw save, or a DeSmuME `.dsv` with its footer |
 | Mega Drive, 32X, Master System, Game Gear | a raw `.srm` from genesis_plus_gx or picodrive, or a zip of the one save as `save.sram`, `.srm` or `.sav` |
 | Xbox | a zip of `UDATA/` and `TDATA/` as they sit on a drive's E:, in any case, other games' folders left out |
