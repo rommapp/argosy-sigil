@@ -652,6 +652,13 @@ static void check_refusals(void) {
     game.req.companions = &companion;
     game.req.companion_count = 1;
     CHECK(sigil_collect(&game.req, &r) == SIGIL_ERR_INVALID_ARG, where, "a companion was taken");
+    sigil_sync_result_free(r);
+    r = NULL;
+    root.writes = 0;
+    CHECK(unit && sigil_restore(&game.req, unit->data, unit->len, &r) == SIGIL_ERR_INVALID_ARG && root.writes == 0,
+          where, "a restore took a companion");
+    sigil_sync_result_free(r);
+    r = NULL;
 
     sigil_sync_result_free(unit);
     root_free(&empty);

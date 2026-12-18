@@ -55,8 +55,9 @@ for each client, from the calls it makes today.
 
 - A shared volume too full for the game's saves beside the others refuses
   with `SIGIL_ERR_NO_SPACE`, naming the save. Saturn's 32 KiB internal
-  volume and a full VMU fill up this way. A shared volume no collect or
-  restore has seen refuses with `SIGIL_ERR_UNCOLLECTED`; collect first.
+  volume and a full VMU fill up this way. A shared volume that holds saves
+  and that no collect or restore has seen refuses with
+  `SIGIL_ERR_UNCOLLECTED`; collect first.
 - `restore_again` can follow any restore, not only an unmanaged one.
 - A save of another game inside a card platform's unit is carried and
   seeds the card, where 1.x ignored it. Restore labels each save from the

@@ -109,7 +109,7 @@ data class SigilResult(
  * that didn't fit ([NO_SPACE], with [blocksShort] the blocks it lacked, 0 when the free blocks
  * were there but a directory slot or a Dreamcast game file's starting blocks weren't), the
  * carried save from another region ([REGION]), the volume that changed since the last collect
- * ([UNCOLLECTED]), the damaged file ([DAMAGED]), the unit member
+ * or restore ([UNCOLLECTED]), the damaged file ([DAMAGED]), the unit member
  * with no file to go in ([NO_TARGET]), the files that could each be the emulator's card or the
  * profiles that could each take the saves, one per line ([AMBIGUOUS]), the save Dolphin's GCI
  * folder has no free name for ([EXISTS]), or the key of an option the emulator has no default for
@@ -140,7 +140,7 @@ class SigilException(
         const val CONFLICT = -9
         const val EXISTS = -10
         const val NO_SPACE = -11
-        /** A shared volume changed since the last collect saw it; restore wrote nothing. */
+        /** A shared volume changed since the last collect or restore saw it; restore wrote nothing. */
         const val UNCOLLECTED = -12
         /** A file the saves are in is damaged; `repair` rebuilds it where sigil can. */
         const val DAMAGED = -13
@@ -1021,7 +1021,7 @@ object Sigil {
      * Each of these raises [SigilException] and writes nothing: [SigilException.CONFLICT] when the
      * saves there changed since the last sync and [overwriteLocal] is false;
      * [SigilException.UNCOLLECTED] when a shared Saturn, Sega CD or Dreamcast volume changed since
-     * the last collect saw it; [SigilException.NO_SPACE] when the saves don't fit;
+     * the last collect or restore saw it; [SigilException.NO_SPACE] when the saves don't fit;
      * [SigilException.REGION] for a carried save from another region;
      * [SigilException.NO_TARGET] when the unit holds a volume or member with no file to go in;
      * [SigilException.AMBIGUOUS] when more than one file could be the emulator's card, more

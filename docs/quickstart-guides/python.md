@@ -372,7 +372,7 @@ happens.
 | Error | Meaning |
 |---|---|
 | `SigilConflictError` | the saves under `save_root` changed since the last sync; pass `overwrite_local=True` once the user agrees |
-| `SigilUncollectedError` | the shared volume `problem` names changed since the last collect; collect for the game that ran last first |
+| `SigilUncollectedError` | the shared volume `problem` names changed since the last collect or restore; collect for the game that ran last first |
 | `SigilNoSpaceError` | the saves don't fit; `blocks_short` says by how much |
 | `SigilRegionError` | a carried save is from another region |
 | `SigilNoTargetError` | the unit holds a volume or member with no file to go in |

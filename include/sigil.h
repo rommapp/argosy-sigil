@@ -35,9 +35,9 @@ extern "C" {
 #define SIGIL_SAVE_REQUEST_V1 1u
 #define SIGIL_SAVE_UNIT_V1    1u
 #define SIGIL_CARD_LISTING_V1 1u
-/* The sync request and result as sigil 2.0 lays them out. Earlier versions
- * held fields 2.0 removed, so sync calls refuse any other struct_version with
- * SIGIL_ERR_INVALID_ARG. */
+/* The only struct_version values the sync calls accept for
+ * sigil_sync_request and sigil_sync_result. Sync calls refuse any other
+ * struct_version with SIGIL_ERR_INVALID_ARG. */
 #define SIGIL_SYNC_REQUEST_V5 5u
 #define SIGIL_SYNC_RESULT_V4  4u
 #define SIGIL_UNIT_SINK_V1    1u
@@ -56,7 +56,7 @@ extern "C" {
 #define SIGIL_ERR_CONFLICT            -9   /* the saves on disk changed since the last sync */
 #define SIGIL_ERR_EXISTS              -10  /* a save with that name is already there */
 #define SIGIL_ERR_NO_SPACE            -11  /* the card or volume has too few free blocks or slots */
-#define SIGIL_ERR_UNCOLLECTED         -12  /* a shared volume holds saves no collect has passed on yet */
+#define SIGIL_ERR_UNCOLLECTED         -12  /* a shared volume changed since the last collect or restore saw it */
 #define SIGIL_ERR_DAMAGED             -13  /* a file the saves are in is damaged. The request's `repair` rebuilds
                                                  a damaged structure sigil can rebuild (a .vmp signature, a PCSX2
                                                  index); a file that isn't a card sigil can read, or one holding a
@@ -723,7 +723,9 @@ typedef struct {
                                                (a dropped PCSX2 save folder): remove the directory */
     const sigil_sync_companion *companions; /* collect: games whose saves this game reads (sigil_sync_companion).
                                                Restore takes the carried saves from the unit and reads none of
-                                               these. SIGIL_ERR_INVALID_ARG on a layout of plain files */
+                                               these. On a layout of plain files (a cartridge's, one with
+                                               profiles, an Xbox drive image) collect and restore both refuse
+                                               a non-empty list with SIGIL_ERR_INVALID_ARG, writing nothing */
     size_t                companion_count;
     int                   repair;           /* 1 to rebuild the damaged structures that SIGIL_ERR_DAMAGED
                                                named, instead of refusing */
@@ -845,7 +847,8 @@ SIGIL_API int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_
  * SIGIL_ERR_NOT_FOUND. Each of these refusals writes nothing:
  *   SIGIL_ERR_CONFLICT     the saves on disk changed since the last sync and req->overwrite_local is 0.
  *   SIGIL_ERR_UNCOLLECTED  a shared Saturn, Sega CD or Dreamcast volume changed since the last collect
- *                          saw it: call collect for the game that ran last, then restore again.
+ *                          or restore saw it, or holds saves and no collect or restore has seen it:
+ *                          call collect for the game that ran last, then restore again.
  *                          `problem` names the volume.
  *   SIGIL_ERR_NO_SPACE     the saves don't fit; `problem` names the save, `blocks_short` its shortfall.
  *   SIGIL_ERR_REGION       a GameCube carried save belongs to another region than the game;

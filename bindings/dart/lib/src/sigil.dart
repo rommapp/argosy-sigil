@@ -627,7 +627,8 @@ SigilSyncResult collect(
 /// Each of these writes nothing: [SigilConflictException] when the saves
 /// there changed since the last sync and [overwriteLocal] is false;
 /// [SigilUncollectedException] when a shared Saturn, Sega CD or Dreamcast
-/// volume changed since the last collect saw it; [SigilNoSpaceException] when
+/// volume changed since the last collect or restore saw it;
+/// [SigilNoSpaceException] when
 /// the saves don't fit; [SigilRegionException] for a carried save from
 /// another region; [SigilNoTargetException] when the unit holds a volume or
 /// member with no file to go in; [SigilAmbiguousException] when more than

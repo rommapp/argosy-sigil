@@ -147,8 +147,8 @@ class SigilNoSpaceError(SigilError):
 
 
 class SigilUncollectedError(SigilError):
-    """A shared volume, named in `problem`, changed since the last collect saw it; restore wrote
-    nothing. Collect for the game that ran last, then restore again."""
+    """A shared volume, named in `problem`, changed since the last collect or restore saw it;
+    restore wrote nothing. Collect for the game that ran last, then restore again."""
 
 
 class SigilDamagedError(SigilError):
@@ -1123,7 +1123,7 @@ def restore(
 
     Each of these writes nothing: SigilConflictError when the saves there changed since the last
     sync and `overwrite_local` is False; SigilUncollectedError when a shared Saturn, Sega CD or
-    Dreamcast volume changed since the last collect saw it; SigilNoSpaceError when the saves
+    Dreamcast volume changed since the last collect or restore saw it; SigilNoSpaceError when the saves
     don't fit; SigilRegionError for a carried save from another region; SigilNoTargetError when the
     unit holds a volume or member with no file to go in; SigilAmbiguousError when more than one
     file could be the emulator's card, more than one profile could take the saves, or the options

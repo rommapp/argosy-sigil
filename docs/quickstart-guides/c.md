@@ -319,7 +319,7 @@ if (rc == SIGIL_ERR_CONFLICT) {
     /* The saves on disk changed since the last sync. Ask the user, then: */
     req.overwrite_local = 1;
 } else if (rc == SIGIL_ERR_UNCOLLECTED) {
-    /* The shared volume r->problem names changed since the last collect: collect for the game
+    /* The shared volume r->problem names changed since the last collect or restore: collect for the game
      * that ran last, upload, then restore again. */
 } else if (rc == SIGIL_ERR_AMBIGUOUS) {
     /* More than one profile could take the saves. Ask which is theirs: */

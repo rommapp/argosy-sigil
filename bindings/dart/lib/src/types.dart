@@ -595,8 +595,8 @@ class SigilNoSpaceException extends SigilException {
   final int blocksShort;
 }
 
-/// A shared volume, named in [problem], changed since the last collect saw
-/// it; restore wrote nothing.
+/// A shared volume, named in [problem], changed since the last collect or
+/// restore saw it; restore wrote nothing.
 class SigilUncollectedException extends SigilException {
   SigilUncollectedException(super.code, super.message, {super.problem, super.profiles});
 }

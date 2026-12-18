@@ -1275,7 +1275,7 @@ type OtherID struct {
 // the save that didn't fit (ErrNoSpace, with BlocksShort the blocks it lacked,
 // 0 when the free blocks were there but a directory slot or a Dreamcast game
 // file's starting blocks weren't), the carried save from another region
-// (ErrRegion), the volume that changed since the last collect
+// (ErrRegion), the volume that changed since the last collect or restore
 // (ErrUncollected), the damaged file (ErrDamaged), the unit member with no file to
 // go in (ErrNoTarget), the files that could each be the emulator's card or the
 // profiles that could each take the saves, one per line (ErrAmbiguous), the
@@ -1457,7 +1457,7 @@ func Collect(game *Result, core, contentPath, saveRoot string, opts *SyncOptions
 // opts.Companions lists. Each of these writes nothing: ErrConflict when the
 // saves there changed since the last sync and opts.OverwriteLocal is false;
 // and, as a *ProblemError naming what is at fault, ErrUncollected when a shared
-// volume changed since the last collect saw it, ErrNoSpace, ErrRegion,
+// volume changed since the last collect or restore saw it, ErrNoSpace, ErrRegion,
 // ErrNoTarget, ErrAmbiguous, ErrDamaged unless
 // opts.Repair rebuilt it (a card sigil can't read stays ErrDamaged), and
 // ErrInvalidArg naming an option the emulator needs that opts lacks, which

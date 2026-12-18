@@ -244,8 +244,9 @@ int sigil_sync_collect_volumes(sigil_sync_ctx *x, sigil_sync_result *r) {
 }
 
 /* A shared volume takes an inject only when nothing on it changed since the
- * last collect saw it: SIGIL_ERR_UNCOLLECTED, naming the volume in
- * r->problem, otherwise. */
+ * last collect or restore saw it: SIGIL_ERR_UNCOLLECTED, naming the volume
+ * in r->problem, otherwise. A volume holding saves that neither has seen is
+ * refused the same way; an empty one is not. */
 static int check_unchanged(const sigil_sync_ctx *x, const volume_set *s, const sigil_sync_saves *local,
                            sigil_sync_result *r) {
     for (size_t v = 0; v < s->count; v++) {

@@ -428,7 +428,7 @@ what is at fault in `Problem`.
 | Error | Meaning | ProblemError |
 |---|---|---|
 | `ErrConflict` | the saves under `saveRoot` changed since the last sync; pass `OverwriteLocal` once the user agrees | |
-| `ErrUncollected` | the shared volume `Problem` names changed since the last collect; collect for the game that ran last first | yes |
+| `ErrUncollected` | the shared volume `Problem` names changed since the last collect or restore; collect for the game that ran last first | yes |
 | `ErrNoSpace` | the saves don't fit; `BlocksShort` says by how much | yes |
 | `ErrRegion` | a carried save is from another region | yes |
 | `ErrNoTarget` | the unit holds a volume or member with no file to go in | yes |

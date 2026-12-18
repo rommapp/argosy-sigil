@@ -394,7 +394,7 @@ line escaped as `SigilCardEntry.name` is.
 | Code | Meaning |
 |---|---|
 | `CONFLICT` | the saves under `saveRoot` changed since the last sync; pass `overwriteLocal = true` once the user agrees |
-| `UNCOLLECTED` | the shared volume `problem` names changed since the last collect; collect for the game that ran last first |
+| `UNCOLLECTED` | the shared volume `problem` names changed since the last collect or restore; collect for the game that ran last first |
 | `NO_SPACE` | the saves don't fit; `blocksShort` says by how much |
 | `REGION` | a carried save is from another region |
 | `NO_TARGET` | the unit holds a volume or member with no file to go in |

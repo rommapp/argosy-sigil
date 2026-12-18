@@ -391,7 +391,7 @@ there is one. [sync.md](../sync.md#refusals) has when each one happens.
 | Exception | Meaning |
 |---|---|
 | `SigilConflictException` | the saves under `saveRoot` changed since the last sync; pass `overwriteLocal: true` once the user agrees |
-| `SigilUncollectedException` | the shared volume `problem` names changed since the last collect; collect for the game that ran last first |
+| `SigilUncollectedException` | the shared volume `problem` names changed since the last collect or restore; collect for the game that ran last first |
 | `SigilNoSpaceException` | the saves don't fit; `blocksShort` says by how much |
 | `SigilRegionException` | a carried save is from another region |
 | `SigilNoTargetException` | the unit holds a volume or member with no file to go in |

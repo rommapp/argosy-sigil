@@ -53,8 +53,8 @@ What a client that ran managed sees now:
   32 KiB internal volume and a full VMU fill up this way.
 - A shared volume takes the inject only when it is as the last collect or
   restore saw it; otherwise restore refuses with `SIGIL_ERR_UNCOLLECTED`.
-  A shared volume no collect has seen refuses too, so collect once before
-  the first restore into it.
+  A shared volume that holds saves and that no collect or restore has seen
+  refuses too, so collect once before the first restore into it.
 - `restore_again` can be set by the collect after any restore, not only an
   unmanaged one ([sync.md](sync.md#restoring-into-a-volume)).
 

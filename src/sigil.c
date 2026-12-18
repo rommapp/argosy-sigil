@@ -78,7 +78,7 @@ const char *sigil_strerror(int code) {
     case SIGIL_ERR_CONFLICT:             return "the saves changed locally since the last sync";
     case SIGIL_ERR_EXISTS:               return "a save with that name already exists";
     case SIGIL_ERR_NO_SPACE:             return "not enough free space";
-    case SIGIL_ERR_UNCOLLECTED:          return "the volume holds saves not collected yet";
+    case SIGIL_ERR_UNCOLLECTED:          return "the volume changed since the last collect or restore";
     case SIGIL_ERR_DAMAGED:              return "a save structure is damaged";
     case SIGIL_ERR_REGION:               return "the save is from another region";
     case SIGIL_ERR_NO_TARGET:            return "a save in the unit has no file to go in";
