@@ -6,6 +6,24 @@ negative `SIGIL_ERR_*`; `sigil_strerror(code)` names it. The caller sets
 `struct_version` on every struct it passes. Paths are UTF-8 on every
 system, Windows included ([building.md](../building.md#windows)).
 
+## 0. Install
+
+Each GitHub release carries an archive for Linux x86_64 and arm64, macOS
+arm64 and Windows x86_64 (MSVC), holding `include/sigil.h`, the static
+libraries in `static/`, the shared library in `shared/`, and the `sigil`
+CLI ([building.md](../building.md#release-packages)). A static link
+takes every archive in `static/`.
+
+A CMake project can build sigil from source in its own tree instead.
+Take a recursive clone of the release tag, or the release's
+`sigil-<tag>-source.tar.gz`, which holds the submodules, and add it as a
+subdirectory ([building.md](../building.md#embedding)):
+
+```cmake
+add_subdirectory(third_party/sigil)
+target_link_libraries(app PRIVATE sigil)
+```
+
 ## 1. Identify the game
 
 Once, at import. Skip when the result is already stored.
@@ -294,13 +312,20 @@ the artifact for you. One round trip, with `romm_*`, `stored_state`,
 storage and UI:
 
 ```c
+/* Lists root and fills the callbacks. The listing is root as it is now, so open one folder per call. */
+static int open_root(const char *root, sigil_sync_request *req, sigil_save_folder **folder) {
+    req->save.listing = NULL;         /* the folder fills both; a freed folder's pointers dangle */
+    req->save.root_path = NULL;
+    return sigil_sync_folder_open(root, req, folder);
+}
+
 sigil_sync_request req = { .struct_version = SIGIL_SYNC_REQUEST_V5 };
-req.save = save_request;              /* as for sigil_save_resolve, listing left NULL */
+req.save = save_request;              /* as for sigil_save_resolve */
 sigil_save_folder *folder = NULL;
-if (sigil_sync_folder_open(root, &req, &folder) != SIGIL_OK) return;   /* lists root, fills the callbacks */
-req.state = stored_state(game, &req.state_len);
 
 /* After the game closes: collect, upload what changed, then keep the state. */
+if (open_root(root, &req, &folder) != SIGIL_OK) return;
+req.state = stored_state(game, &req.state_len);
 sigil_sync_result *r = NULL;
 if (sigil_collect(&req, &r) == SIGIL_OK && r->changed && r->data) {
     if (romm_upload(game, r->artifact, r->data, r->len, r->content_hash) == 0) {
@@ -308,10 +333,12 @@ if (sigil_collect(&req, &r) == SIGIL_OK && r->changed && r->data) {
     }
 }
 sigil_sync_result_free(r);
+sigil_save_folder_free(folder);
 
 /* Before the next launch: put the server's save back. */
 size_t unit_len = 0;
 uint8_t *unit = romm_download(game, &unit_len);
+if (open_root(root, &req, &folder) != SIGIL_OK) return;
 req.state = stored_state(game, &req.state_len);
 r = NULL;
 int rc = sigil_restore(&req, unit, unit_len, &r);
@@ -328,6 +355,8 @@ if (rc == SIGIL_ERR_CONFLICT) {
 if (rc == SIGIL_ERR_CONFLICT || rc == SIGIL_ERR_AMBIGUOUS) {
     sigil_sync_result_free(r);
     r = NULL;
+    sigil_save_folder_free(folder);
+    if (open_root(root, &req, &folder) != SIGIL_OK) return;
     rc = sigil_restore(&req, unit, unit_len, &r);
 }
 if (rc == SIGIL_OK) store_state(game, r->state, r->state_len);
