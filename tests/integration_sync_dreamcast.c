@@ -386,6 +386,53 @@ static void check_no_target(void) {
     free(b1);
 }
 
+/* A game's saves on B1 alone travel as the raw VMU named vmu_B1.bin. Restore
+ * puts a raw VMU on the port its stored name places (the unit's name, a
+ * layout file's tail, RomM's tag in it or not) and on A1 when the name
+ * places nothing or there is none. */
+static void check_name_places_vmu(void) {
+    size_t len = 0;
+    uint8_t *vmu = sample("gundam-0079-flycast", &len);
+    if (!vmu) return;
+    mem_root root = {0};
+    root_put(&root, GAME_ID ".B1.bin", vmu, len);
+    game g;
+    make_game(&g, &root, "flycast", GAME_ID);
+    add_option(&g, PER_GAME, "All VMUs");
+    sigil_sync_result *unit = NULL;
+    if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit->data || unit->shape != SIGIL_SAVE_SHAPE_SINGLE ||
+        strcmp(unit->artifact, "vmu_B1.bin") != 0) {
+        fail("name places vmu", "saves on B1 alone aren't the raw VMU named vmu_B1.bin");
+    } else {
+        static const struct { const char *name; const char *path; } CASES[] = {
+            { "vmu_B1.bin", GAME_ID ".B1.bin" },
+            { "vmu_B1 [2026-12-16_10-00-00-123].bin", GAME_ID ".B1.bin" },
+            { "Gundam.B1.bin", GAME_ID ".B1.bin" },
+            { "vmu_save_B1.bin", GAME_ID ".B1.bin" },
+            { NULL, GAME_ID ".A1.bin" },
+            { "save.bin", GAME_ID ".A1.bin" },
+        };
+        for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+            mem_root empty = {0};
+            game fresh;
+            make_game(&fresh, &empty, "flycast", GAME_ID);
+            add_option(&fresh, PER_GAME, "All VMUs");
+            fresh.req.unit_name = CASES[i].name;
+            sigil_sync_result *r = NULL;
+            mem_file *f = NULL;
+            if (sigil_restore(&fresh.req, unit->data, unit->len, &r) != SIGIL_OK || empty.count != 1 ||
+                !(f = root_find(&empty, CASES[i].path)) || !same_save(f->data, vmu, GUNDAM_SAVE)) {
+                fail(CASES[i].name ? CASES[i].name : "(no name)", "the raw VMU didn't go to the port its name places");
+            }
+            sigil_sync_result_free(r);
+            root_free(&empty);
+        }
+    }
+    sigil_sync_result_free(unit);
+    root_free(&root);
+    free(vmu);
+}
+
 /* Under "VMU A1" only A1 is per game; a per-game B1 file there isn't the
  * game's. */
 static void check_a1_only(void) {
@@ -843,6 +890,7 @@ int main(void) {
     check_argosy_uploads();
     check_a1_only();
     check_no_target();
+    check_name_places_vmu();
     check_id_file_wins();
     check_unwritten_fat();
     check_identity();
