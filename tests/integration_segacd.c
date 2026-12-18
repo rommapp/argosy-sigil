@@ -13,7 +13,6 @@ static const struct { const char *disc; const char *save; const char *with[3]; }
     { "Annett Futatabi (Japan)", "AISLE_LORD_", { "T-32074", "T-141014", NULL } },
     { "Dark Wizard - Yomigaeri Shiyami no Madoushi (Japan)", "DW__DATA_01", { NULL } },
     { "Devastator (Japan)", "AISLE_LORD_", { "T-32104", "T-141014", NULL } },
-    { "Dungeon Explorer (USA)", "BACKUP_DBG0", { NULL } },
     { "Dungeon Explorer (USA)", "DUN_EXPL_00", { NULL } },
     { "FIFA International Soccer (USA)", "FIFASOCCD94", { NULL } },
     { "Game no Kandume Vol. 1 (Japan)", "KAN_FLICKY_", { NULL } },

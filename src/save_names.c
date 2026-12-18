@@ -77,8 +77,6 @@ const sigil_save_name_row sigil_save_name_table[] = {
     { "saturn", "T-8117H", "DRAGON_H_" },       /* DragonHeart - Fire & Steel (USA): scan */
     { "saturn", "T-8132H", "PB2X_STATUS" },     /* Bust-A-Move 2 - Arcade Edition (USA): scan */
     { "saturn", "T-8136H", "QTRBCK97SAV" },     /* NFL Quarterback Club 97 (USA): scan */
-    { "saturn", "T-8138H", "DUMMYDAT" },        /* Frank Thomas Big Hurt Baseball (USA): scan */
-    { "saturn", "T-8150H", "DUMMYDAT" },        /* All-Star Baseball '97 Featuring Frank Thomas (USA): scan */
     { "saturn", "T-9501H-50", "PARODIUS___" },  /* Parodius (Europe): scan */
     { "saturn", "T-9509G", "GRADIUS_DP_" },     /* Gradius Deluxe Pack (Japan): scan */
     { "segacd", "G-6005", "DW__DATA_" },        /* Dark Wizard (Japan): scan; sample dark-wizard-brm (USA) */
@@ -89,7 +87,6 @@ const sigil_save_name_row sigil_save_name_table[] = {
     { "segacd", "G-6034", "F1_HEAVENLY" },      /* Heavenly Symphony - Formula One World Championship 1993 (Japan): scan */
     { "segacd", "MK-4201", "JOE1_CD_001" },     /* Joe Montana's NFL Football (USA): scan */
     { "segacd", "MK-4442", "POWER_RANGR" },     /* Mighty Morphin Power Rangers (USA): scan */
-    { "segacd", "MK-4657", "BACKUP_DBG0" },     /* Dungeon Explorer (USA): scan */
     { "segacd", "MK-4657", "DUN_EXPL_00" },     /* Dungeon Explorer (USA): scan */
     { "segacd", "T-110035", "SEGAUSRISE1" },    /* Rise of the Dragon (USA) (RE): scan */
     { "segacd", "T-141014", "AISLE_LORD_" },    /* Kamen Rider ZO (Japan): scan */

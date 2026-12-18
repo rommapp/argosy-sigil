@@ -112,8 +112,9 @@ for each client, from the calls it makes today.
   ([identification.md](docs/identification.md#playlists)).
 - `sigil_result_from_id` takes a Saturn or Sega CD product number as the
   disc reader gives it (`T-17701G`, `G-6005-00`).
-- Save-name rows scanned from disc code: the table now covers 62 of the
-  282 Saturn discs and 15 of the 71 Sega CD sets in the test corpus
+- Save-name rows scanned from disc code: the table now gives a save name
+  to 58 of the 282 Saturn discs and 12 of the 71 Sega CD sets in the test
+  corpus
   ([saturn](docs/platforms/saturn.md#open-items),
   [segacd](docs/platforms/segacd.md#open-items)).
 - Prebuilt packages on each GitHub release, beside the C archives:

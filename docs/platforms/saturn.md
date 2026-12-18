@@ -107,5 +107,5 @@ cart file.
 
 ## Open items
 
-- The save-name table has rows for 62 of the 282 Saturn discs in the test corpus, 58 of them with a name no other product writes. A save no name matches comes back in `unowned` for the user to claim. The rows come from real saves and from `scripts/scan_save_names.py`, which finds the names a disc's code copies into the BupDir it passes to `BUP_Write`. The scan finds nothing on a disc whose code builds the name somewhere it doesn't follow: in another function, in an overlay whose load address no pointer in it gives away, or behind a function pointer table.
+- The save-name table has rows for 60 of the 282 Saturn discs in the test corpus, 58 of them with a name no other product writes (the Japanese and US boxing releases share `BOXING_____`, which matches only when the request passes both product codes). A save no name matches comes back in `unowned` for the user to claim. The rows come from real saves and from `scripts/scan_save_names.py`, which finds the names a disc's code copies into the BupDir it passes to `BUP_Write`. The scan finds nothing on a disc whose code builds the name somewhere it doesn't follow: in another function, in an overlay whose load address no pointer in it gives away, or behind a function pointer table.
 - ST-V under Kronos (`kronos/stv/{stem}.ram`) is not a Saturn volume and has no row.

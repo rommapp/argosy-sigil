@@ -11,7 +11,6 @@
 static const struct { const char *disc; const char *save; const char *with[3]; } NAMED[] = {
     { "Rayman (USA) (R2)", "RAYMAN_NTS1", { NULL } },
     { "Three Dirty Dwarves (USA) (RE)", "THREE_DIRTY", { NULL } },
-    { "All-Star Baseball '97 Featuring Frank Thomas (USA)", "DUMMYDAT", { "T-8138H", NULL } },
     { "Battle Arena Toshinden Remix (USA)", "TOSHINDEN__", { NULL } },
     { "BrainDead 13 (USA)", "BRAINDEAD01", { NULL } },
     { "BreakThru! (Japan)", "BRE_THRU_01", { NULL } },
@@ -24,7 +23,6 @@ static const struct { const char *disc; const char *save; const char *with[3]; }
     { "Darius II (Europe)", "DAR2_CONFIG", { NULL } },
     { "DragonHeart - Fire & Steel (USA)", "DRAGON_H_", { NULL } },
     { "Final Fight Revenge (Japan)", "F_F_REVENGE", { NULL } },
-    { "Frank Thomas Big Hurt Baseball (USA)", "DUMMYDAT", { "T-8150H", NULL } },
     { "Frankenstein - Through the Eyes of the Monster (Europe)", "FRANKENSTN", { NULL } },
     { "G Vector (Japan)", "GVECTOR____", { NULL } },
     { "Gale Racer (Japan) (En,Ja) (1A)", "GALE_RACER_", { NULL } },
