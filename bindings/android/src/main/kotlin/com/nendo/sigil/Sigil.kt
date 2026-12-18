@@ -496,6 +496,19 @@ interface SigilRenameFileAccess : SigilFileAccess {
     fun rename(root: String, from: String, to: String): Boolean
 }
 
+/**
+ * A [SigilFileAccess] that can make a folder. Some games keep empty folders in their save and call
+ * it corrupted without them (Mario Kart 7 on 3DS); a restore given one makes the empty folders the
+ * unit carries. Without it a restore leaves them out.
+ */
+interface SigilFolderFileAccess : SigilFileAccess {
+    /**
+     * Makes the folder at [path], which has no '/' at its end, with the folders above it. True once
+     * the folder is there, one that was there already included.
+     */
+    fun makeFolder(root: String, path: String): Boolean
+}
+
 /** One entry of a folder, as [SigilFileAccess.list] returns it. */
 data class SigilFileEntry(val name: String, val isDirectory: Boolean)
 
@@ -505,7 +518,7 @@ data class SigilFileEntry(val name: String, val isDirectory: Boolean)
  * lists, reads and writes the files itself and refuses a link that leads outside the root; these
  * methods serve a [SigilFileAccess] that delegates to them.
  */
-object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess, SigilRenameFileAccess {
+object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess, SigilRenameFileAccess, SigilFolderFileAccess {
     private const val COPY_CHUNK = 1 shl 20
 
     private class FileReadable(private val channel: java.nio.channels.FileChannel) : SigilReadable {
@@ -596,6 +609,9 @@ object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess, SigilRename
     }
 
     override fun remove(root: String, path: String): Boolean = file(root, path.trimEnd('/')).delete()
+
+    override fun makeFolder(root: String, path: String): Boolean =
+        runCatching { java.nio.file.Files.createDirectories(file(root, path).toPath()) }.isSuccess
 
     /** The file keeps the target's POSIX permissions. */
     override fun rename(root: String, from: String, to: String): Boolean = runCatching {
@@ -1301,7 +1317,8 @@ object Sigil {
     /**
      * Root-relative paths of the files directly in [root] plus those under the layout's
      * subfolders, the listing [locateSaves] expects. On a layout with profiles whose base sits
-     * below [root], the subfolders under each such base. Raises [SigilException] with
+     * below [root], the subfolders under each such base; there an empty folder is listed too, its
+     * path ending in '/'. Raises [SigilException] with
      * [SigilException.IO] when [fileAccess] fails to list a folder. With [PosixFileAccess] the
      * C library lists the folder itself (sigil.h, "Save folders") and leaves out a link that
      * leads outside [root]; another [SigilFileAccess], such as one over Android's
@@ -1320,7 +1337,7 @@ object Sigil {
         for (base in bases) {
             layoutSubdirs(layout).forEach { subdir ->
                 val relative = if (base.isEmpty()) subdir else "$base/$subdir"
-                listRecursive(fileAccess, root, relative, SUBDIR_LIST_DEPTH, out)
+                listRecursive(fileAccess, root, relative, SUBDIR_LIST_DEPTH, top != null, out)
             }
         }
         return out
@@ -1357,13 +1374,20 @@ object Sigil {
         return found
     }
 
+    /** True when the folder at [relative] was read and holds nothing. */
     private fun listRecursive(fileAccess: SigilFileAccess, root: String, relative: String, depth: Int,
-                              out: MutableList<String>) {
-        if (depth == 0) return
-        entries(fileAccess, root, relative)?.forEach { entry ->
+                              emptyFolders: Boolean, out: MutableList<String>): Boolean {
+        if (depth == 0) return false
+        val children = entries(fileAccess, root, relative) ?: return false
+        children.forEach { entry ->
             val rel = "$relative/${entry.name}"
-            if (entry.isDirectory) listRecursive(fileAccess, root, rel, depth - 1, out) else out.add(rel)
+            if (!entry.isDirectory) {
+                out.add(rel)
+            } else if (listRecursive(fileAccess, root, rel, depth - 1, emptyFolders, out) && emptyFolders) {
+                out.add("$rel/")
+            }
         }
+        return children.isEmpty()
     }
 
     private const val SUBDIR_LIST_DEPTH = 12

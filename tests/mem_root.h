@@ -41,6 +41,8 @@ typedef struct {
                                     the file, or a system that locks an open one, would */
     int         renames;
     int         fail_rename;     /* the rename (1-based) that reports failure; 0 for none */
+    int         dirs_made;
+    int         fail_make_dir;   /* the new folder (1-based) that reports failure; 0 for none */
 } mem_root;
 
 static mem_file *root_find(mem_root *r, const char *path) {
@@ -62,8 +64,8 @@ static void root_put(mem_root *r, const char *path, const uint8_t *data, size_t 
     } else {
         free(f->data);
     }
-    f->data = (uint8_t *)malloc(len);
-    memcpy(f->data, data, len);
+    f->data = (uint8_t *)malloc(len ? len : 1);
+    if (len) memcpy(f->data, data, len);
     f->len = len;
     for (size_t i = 0; i < r->count; i++) r->listing[i] = r->files[i].path;
 }
@@ -173,6 +175,22 @@ static int root_rename(void *ctx, const char *from, const char *to) {
     r->count--;
     memset(&r->files[r->count], 0, sizeof(mem_file));
     for (size_t i = 0; i < r->count; i++) r->listing[i] = r->files[i].path;
+    return 0;
+}
+
+/* Lists an empty folder as a client does, by a path ending in '/'. */
+static void root_put_dir(mem_root *r, const char *path) {
+    char listed[SIGIL_SAVE_PATH_MAX];
+    snprintf(listed, sizeof(listed), "%s/", path);
+    root_put(r, listed, NULL, 0);
+}
+
+static int root_make_dir(void *ctx, const char *path) {
+    mem_root *r = (mem_root *)ctx;
+    r->dirs_made++;
+    size_t len = strlen(path);
+    if (r->dirs_made == r->fail_make_dir || !len || path[len - 1] == '/' || root_find(r, path)) return -1;
+    root_put_dir(r, path);
     return 0;
 }
 

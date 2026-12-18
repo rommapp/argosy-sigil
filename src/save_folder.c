@@ -38,6 +38,7 @@ struct sigil_save_folder {
     size_t listing_count;
     size_t listing_cap;
     bool   sweep;      /* the listing deletes the temporary files it passes */
+    bool   empty_folders;   /* the layout has profiles, so the listing names empty folders */
 };
 
 static char *dup_str(const char *s) {
@@ -677,6 +678,14 @@ static int folder_remove(void *ctx, const char *rel) {
     return rc;
 }
 
+static int folder_make_dir(void *ctx, const char *rel) {
+    sigil_save_folder *f = (sigil_save_folder *)ctx;
+    char *path = resolve(f, rel, true);
+    int rc = path && make_dirs(path, strlen(f->root_real)) == 0 && kind_of(path) == KIND_DIR ? 0 : -1;
+    free(path);
+    return rc;
+}
+
 /* ---- the listing ---------------------------------------------------------------- */
 
 static int add_listed(sigil_save_folder *f, const char *rel) {
@@ -711,43 +720,55 @@ typedef struct {
     const char        *relative;  /* its root-relative path, "" for the root */
     int                depth;     /* levels left to read, below this one */
     bool               recurse;
+    bool               empty;     /* nothing in the folder so far but sigil's temporary files */
     int                rc;
 } list_walk;
 
-static int list_dir(sigil_save_folder *f, const char *dir, const char *relative, int depth, bool recurse);
+static int list_dir(sigil_save_folder *f, const char *dir, const char *relative, int depth, bool recurse, bool *empty);
 
 static bool list_entry(void *ctx, const char *name) {
     list_walk *w = (list_walk *)ctx;
     char *path = join(w->dir, name);
     size_t rlen = strlen(w->relative);
-    char *rel = (char *)malloc(rlen + strlen(name) + 2);
+    char *rel = (char *)malloc(rlen + strlen(name) + 3);
     if (!path || !rel) {
         free(path);
         free(rel);
         w->rc = SIGIL_ERR_OOM;
         return false;
     }
-    snprintf(rel, rlen + strlen(name) + 2, "%s%s%s", w->relative, rlen ? "/" : "", name);
+    snprintf(rel, rlen + strlen(name) + 3, "%s%s%s", w->relative, rlen ? "/" : "", name);
     int kind = entry_kind(w->folder, path);
-    if (kind == KIND_FILE && sigil_sync_temp_name(name)) {
+    bool temp = kind == KIND_FILE && sigil_sync_temp_name(name);
+    if (!temp) w->empty = false;
+    if (temp) {
         if (w->folder->sweep) remove_file(path);
     } else if (kind == KIND_FILE) {
         w->rc = add_listed(w->folder, rel);
     } else if (kind == KIND_DIR && w->recurse) {
-        w->rc = list_dir(w->folder, path, rel, w->depth - 1, true);
+        bool empty = false;
+        w->rc = list_dir(w->folder, path, rel, w->depth - 1, true, &empty);
+        if (w->rc == SIGIL_OK && empty && w->folder->empty_folders) {
+            strcat(rel, "/");
+            w->rc = add_listed(w->folder, rel);
+        }
     }
     free(path);
     free(rel);
     return w->rc == SIGIL_OK;
 }
 
-/* Lists the files in `dir`, and with `recurse` those in its folders, `depth` levels in all. */
-static int list_dir(sigil_save_folder *f, const char *dir, const char *relative, int depth, bool recurse) {
+/* Lists the files in `dir`, and with `recurse` those in its folders, `depth`
+ * levels in all. `*empty` is true when `dir` was read and holds nothing. */
+static int list_dir(sigil_save_folder *f, const char *dir, const char *relative, int depth, bool recurse, bool *empty) {
+    *empty = false;
     if (depth == 0) return SIGIL_OK;
-    list_walk w = { f, dir, relative, depth, recurse, SIGIL_OK };
+    list_walk w = { f, dir, relative, depth, recurse, true, SIGIL_OK };
     int rc = each_entry(dir, list_entry, &w);
     if (w.rc != SIGIL_OK) return w.rc;
-    return rc < 0 ? SIGIL_ERR_IO : SIGIL_OK;
+    if (rc < 0) return SIGIL_ERR_IO;
+    *empty = w.empty;
+    return SIGIL_OK;
 }
 
 typedef struct {
@@ -811,13 +832,15 @@ static void find_bases(sigil_save_folder *f, const char *dir, const char *relati
 }
 
 static int list_layout(sigil_save_folder *f, const char *layout) {
-    int rc = list_dir(f, f->root_real, "", 1, false);
+    bool empty = false;
+    int rc = list_dir(f, f->root_real, "", 1, false, &empty);
     if (rc != SIGIL_OK) return rc;
     const char *subdirs[SUBDIR_CAP];
     size_t subdir_count = layout ? sigil_save_layout_subdirs(layout, subdirs, SUBDIR_CAP) : 0;
     char **bases = NULL;
     size_t base_count = 0;
     const char *top = layout ? sigil_save_layout_top(layout) : NULL;
+    f->empty_folders = top != NULL;
     if (top && subdir_count) {
         char *at = join(f->root_real, top);
         if (!at) return SIGIL_ERR_OOM;
@@ -845,7 +868,7 @@ static int list_layout(sigil_save_folder *f, const char *layout) {
             char *real = dir ? real_path(dir) : NULL;
             if (!dir) rc = SIGIL_ERR_OOM;
             else if (real && inside(f->root_real, real) && kind_of(dir) == KIND_DIR) {
-                rc = list_dir(f, dir, rel, LIST_DEPTH, true);
+                rc = list_dir(f, dir, rel, LIST_DEPTH, true, &empty);
             }
             free(real);
             free(dir);
@@ -919,6 +942,7 @@ int sigil_sync_folder_open(const char *root, sigil_sync_request *req, sigil_save
     req->write_from = folder_write_from;
     req->remove = folder_remove;
     req->rename = folder_rename;
+    req->make_dir = folder_make_dir;
     req->write_ctx = *out;
     return SIGIL_OK;
 }

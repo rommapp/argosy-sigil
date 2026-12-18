@@ -369,6 +369,79 @@ static void test_remove(void) {
     sigil_save_folder_free(folder);
 }
 
+static bool is_folder(const char *rel) {
+    char dir[1024];
+    path_of(dir, sizeof(dir), rel);
+    test_entries e = { NULL, NULL, 0, 0 };
+    bool there = test_dir_each(dir, test_gather_entry, &e) == 0;
+    free(e.names);
+    free(e.dirs);
+    return there;
+}
+
+#define MK7_DATA "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/" \
+                 "title/00040000/00030800/data/00000001/"
+
+/* A 3DS save with two empty folders, from one real folder to another. */
+static void test_empty_folders(void) {
+    put("mk7/" MK7_DATA "system1.dat", "one");
+    put("mk7/" MK7_DATA "system2.dat", "two");
+    put("mk7/" MK7_DATA "replay_/.sigil-0badf00d.tmp", "a write that never finished");
+    make_dirs_for("mk7/" MK7_DATA "replay/");
+    make_dirs_for("mk7/" MK7_DATA "full/inner/");
+    sigil_result game = { .struct_version = SIGIL_RESULT_V3, .platform = sigil_platform_from_slug("3ds"),
+                          .save_id = "00040000/00030800" };
+    sigil_sync_request req;
+    sigil_save_folder *folder = NULL;
+    open_sync("mk7", &req, &folder, "azahar");
+    CHECK(listed(&req.save, MK7_DATA "replay/"), "an empty folder was not listed");
+    CHECK(listed(&req.save, MK7_DATA "replay_/"), "a folder holding a temporary file was not listed");
+    CHECK(listed(&req.save, MK7_DATA "full/inner/") && !listed(&req.save, MK7_DATA "full/"), "a folder that isn't empty was listed");
+    req.save.platform = "3ds";
+    req.save.content_path = "game.3ds";
+    req.save.result = &game;
+    sigil_sync_result *unit = NULL, *restored = NULL;
+    CHECK(sigil_collect(&req, &unit) == SIGIL_OK && unit->data, "collect failed");
+    sigil_save_folder_free(folder);
+
+    open_sync("mk7copy", &req, &folder, "azahar");
+    req.save.platform = "3ds";
+    req.save.content_path = "game.3ds";
+    req.save.result = &game;
+    CHECK(unit && sigil_restore(&req, unit->data, unit->len, &restored) == SIGIL_OK, "restore failed");
+    CHECK(strcmp(read_text("mk7copy/" MK7_DATA "system1.dat"), "one") == 0, "a file was not restored");
+    CHECK(is_folder("mk7copy/" MK7_DATA "replay") && is_folder("mk7copy/" MK7_DATA "replay_"), "an empty folder was not restored");
+    CHECK(is_folder("mk7copy/" MK7_DATA "full/inner"), "a nested empty folder was not restored");
+    sigil_sync_result_free(restored);
+    sigil_sync_result_free(unit);
+
+    CHECK(req.make_dir(req.write_ctx, "sdmc") == 0, "making a folder that is there failed");
+    CHECK(req.make_dir(req.write_ctx, MK7_DATA "system1.dat") != 0, "a folder was made over a file");
+    CHECK(req.make_dir(req.write_ctx, "../mk7out") != 0 && !is_folder("mk7out"), "make_dir left the root");
+    sigil_save_folder_free(folder);
+
+    /* Dolphin's layout id has a profile row for the Wii, so its empty GCI folder is listed; it is no GameCube save. */
+    make_dirs_for("gci/User/GC/USA/Card A/");
+    open_sync("gci", &req, &folder, "dolphin");
+    CHECK(listed(&req.save, "User/GC/USA/Card A/"), "the empty GCI folder was not listed");
+    sigil_result cube = { .struct_version = SIGIL_RESULT_V3, .platform = sigil_platform_from_slug("ngc"), .raw_serial = "GFZE" };
+    req.save.platform = "ngc";
+    req.save.content_path = "game (USA).iso";
+    req.save.result = &cube;
+    sigil_save_unit *none = NULL;
+    CHECK(sigil_save_resolve(&req.save, &none) == SIGIL_OK, "resolving over an empty GCI folder failed");
+    CHECK(none && none->member_count == 0 && none->unkeyed_count == 0, "an empty GCI folder counts as a save file");
+    sigil_save_unit_free(none);
+    sigil_save_folder_free(folder);
+
+    put("ps2/memcards/Mcd001.ps2", "card");
+    make_dirs_for("ps2/memcards/empty/");
+    open_sync("ps2", &req, &folder, "pcsx2_standalone");
+    CHECK(listed(&req.save, "memcards/Mcd001.ps2") && !listed(&req.save, "memcards/empty/"),
+          "a layout without profiles listed an empty folder");
+    sigil_save_folder_free(folder);
+}
+
 static void test_dot_dot_refused(void) {
     put("dots/root/in.srm", "in");
     put("dots/outside.srm", "outside");
@@ -482,6 +555,7 @@ int main(void) {
     test_write_from();
     test_write_at();
     test_remove();
+    test_empty_folders();
     test_dot_dot_refused();
 #ifndef _WIN32
     test_symlinks();

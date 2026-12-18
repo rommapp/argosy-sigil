@@ -297,6 +297,20 @@ int sigil_zip_writer_add(sigil_zip_writer *w, const char *name, const sigil_io *
     return SIGIL_OK;
 }
 
+int sigil_zip_writer_add_folder(sigil_zip_writer *w, const char *name) {
+    size_t name_len = name ? strlen(name) : 0;
+    if (name_len == 0 || name_len >= SIGIL_SAVE_ENTRY_MAX || name[name_len - 1] != '/') return SIGIL_ERR_INVALID_ARG;
+    uint64_t start = w->at, end = start + LOCAL_SIZE + name_len;
+    if (w->count >= SIGIL_ZIP32_FILES || end > SIGIL_ZIP32_MAX) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    uint8_t h[LOCAL_SIZE];
+    local_header(h, METHOD_STORED, (uint16_t)name_len);
+    int rc = emit(w, start, h, sizeof(h));
+    if (rc == SIGIL_OK) rc = emit(w, start + LOCAL_SIZE, name, name_len);
+    if (rc == SIGIL_OK) rc = note_file(w, name, METHOD_STORED, 0, 0, 0, (uint32_t)start);
+    if (rc == SIGIL_OK) w->at = end;
+    return rc;
+}
+
 int sigil_zip_writer_finish(sigil_zip_writer *w) {
     uint64_t central = w->at, dir = 0;
     for (size_t i = 0; i < w->count; i++) dir += CENTRAL_SIZE + strlen(w->files[i].name);

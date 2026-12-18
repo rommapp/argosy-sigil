@@ -134,6 +134,12 @@ static bool expand(const char *template_, folder_vars *v, const char *rest, char
     return snprintf(out + n, cap - n, "%s", rest) < (int)(cap - n);
 }
 
+/* A listed path that ends in '/' is an empty folder, any other a file. */
+static bool names_folder(const char *path) {
+    size_t n = strlen(path);
+    return n > 0 && path[n - 1] == '/';
+}
+
 /* A file the emulator keeps in a save folder for itself. */
 static bool ignored(const sigil_layout_profiles *row, const char *rest) {
     for (size_t i = 0; i < row->ignored_count; i++) {
@@ -350,7 +356,7 @@ static int find_above(sigil_profile_root *p, char problem[SIGIL_SAVE_PATH_MAX]) 
     bool more = false;
     for (size_t i = 0; i < req->listing_count; i++) {
         size_t at = 0;
-        if (!req->listing[i] || !layout_path(p->row, req->listing[i], &at)) continue;
+        if (!req->listing[i] || names_folder(req->listing[i]) || !layout_path(p->row, req->listing[i], &at)) continue;
         bool known = false;
         for (size_t s = 0; s < seen_count && !known; s++) {
             known = strlen(seen[s]) == at && strncmp(seen[s], req->listing[i], at) == 0;
@@ -559,7 +565,7 @@ static void add_profile(sigil_profile_root *p, const char *id, const char *name)
 static void folder_profiles(sigil_profile_root *p) {
     for (size_t i = 0; i < p->req->listing_count; i++) {
         char path[SIGIL_SAVE_PATH_MAX];
-        if (!p->req->listing[i] || !to_base(p, p->req->listing[i], path)) continue;
+        if (!p->req->listing[i] || names_folder(p->req->listing[i]) || !to_base(p, p->req->listing[i], path)) continue;
         for (size_t a = 0; a < p->row->area_count; a++) {
             folder_vars v;
             const char *rest = NULL;
@@ -758,7 +764,7 @@ static int load_index(sigil_profile_root *p) {
 }
 
 /* The folder `path` (relative to the base) names when it is
- * <saves>/<16 hex>/0/<file>: its id, and the file inside. */
+ * <saves>/<16 hex>/0/<file>: its id, and the file or empty folder inside. */
 static bool indexed_path(const char *path, uint64_t *id, const char **rest) {
     static const char SAVES[] = "bis/user/save/";
     size_t n = sizeof(SAVES) - 1;
@@ -766,7 +772,7 @@ static bool indexed_path(const char *path, uint64_t *id, const char **rest) {
     for (size_t i = 0; i < 16; i++) {
         if (!isxdigit((unsigned char)path[n + i])) return false;
     }
-    if (strncmp(path + n + 16, "/0/", 3) != 0 || !path[n + 19] || path[strlen(path) - 1] == '/') return false;
+    if (strncmp(path + n + 16, "/0/", 3) != 0 || !path[n + 19]) return false;
     if (sscanf(path + n, "%16" SCNx64, id) != 1) return false;
     *rest = path + n + 19;
     return true;
@@ -1101,7 +1107,7 @@ static const sigil_layout_area *area_of(const sigil_profile_root *p, const char 
         if (area->area == SIGIL_SAVE_AREA_ACCOUNT && !profile[0]) continue;
         if (!in_folder(p->row, area->template_, base_path, &v, &rest) || !game_fits(p, &v)) continue;
         if (area->area == SIGIL_SAVE_AREA_ACCOUNT && strcmp(folder_profile(p->row, &v), profile) != 0) continue;
-        if (ignored(p->row, rest) || rest[strlen(rest) - 1] == '/') return NULL;
+        if (ignored(p->row, rest)) return NULL;
         char folder[SIGIL_SAVE_PATH_MAX];
         if (p->row->savedata_only && expand(area->template_, &v, "", folder, sizeof(folder)) &&
             game_data_install(p, folder)) {
@@ -1116,14 +1122,17 @@ static int by_entry(const void *a, const void *b) {
     return strcmp(((const sigil_profile_file *)a)->entry, ((const sigil_profile_file *)b)->entry);
 }
 
-int sigil_profile_files(const sigil_profile_root *p, const char *profile, sigil_profile_file **out, size_t *count) {
+/* The game's files in the listing, or with `folders` its empty folders. */
+static int gather(const sigil_profile_root *p, const char *profile, bool folders, sigil_profile_file **out,
+                  size_t *count) {
     *count = 0;
     *out = (sigil_profile_file *)calloc(p->req->listing_count ? p->req->listing_count : 1, sizeof(**out));
     if (!*out) return SIGIL_ERR_OOM;
     for (size_t i = 0; i < p->req->listing_count; i++) {
         char base_path[SIGIL_SAVE_PATH_MAX];
         sigil_profile_file *f = &(*out)[*count];
-        if (!p->req->listing[i] || !to_base(p, p->req->listing[i], base_path)) continue;
+        if (!p->req->listing[i] || names_folder(p->req->listing[i]) != folders) continue;
+        if (!to_base(p, p->req->listing[i], base_path)) continue;
         const sigil_layout_area *area = area_of(p, profile, base_path, f->entry);
         if (!area) continue;
         f->area = area->area;
@@ -1135,10 +1144,20 @@ int sigil_profile_files(const sigil_profile_root *p, const char *profile, sigil_
     return SIGIL_OK;
 }
 
+int sigil_profile_files(const sigil_profile_root *p, const char *profile, sigil_profile_file **out, size_t *count) {
+    return gather(p, profile, false, out, count);
+}
+
+int sigil_profile_empty_folders(const sigil_profile_root *p, const char *profile, sigil_profile_file **out,
+                                size_t *count) {
+    return gather(p, profile, true, out, count);
+}
+
 static bool holds_game(const sigil_profile_root *p, const char *profile) {
     for (size_t i = 0; i < p->req->listing_count; i++) {
         char base_path[SIGIL_SAVE_PATH_MAX], entry[SIGIL_SAVE_ENTRY_MAX];
-        if (!p->req->listing[i] || !to_base(p, p->req->listing[i], base_path)) continue;
+        if (!p->req->listing[i] || names_folder(p->req->listing[i])) continue;
+        if (!to_base(p, p->req->listing[i], base_path)) continue;
         const sigil_layout_area *area = area_of(p, profile, base_path, entry);
         if (area && area->area == SIGIL_SAVE_AREA_ACCOUNT) return true;
     }

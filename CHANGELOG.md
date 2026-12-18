@@ -139,6 +139,13 @@ for each client, from the calls it makes today.
 - `sigil_sync_request.rename` (`sigil_save_rename_fn`), and in Kotlin
   `SigilRenameFileAccess`, which `PosixFileAccess` implements: give it,
   and a restore commits its files all or none.
+- Empty folders in a save travel on layouts with profiles, which Mario
+  Kart 7 on 3DS needs. A listing names one by a path ending in `/`, as the
+  save folder and Kotlin's walker do; the unit carries it as a zip folder
+  entry that no hash covers; and restore makes it through the new
+  `sigil_sync_request.make_dir` (`sigil_save_make_dir_fn`), in Kotlin
+  `SigilFolderFileAccess`, which `PosixFileAccess` implements
+  ([save-units.md](docs/save-units.md#profiles)).
 - A card platform's collect result lists in `other_ids` (`OtherIDs` in
   Go, `otherIds` in Kotlin and Dart) the ids on the game's own card that
   are neither the game's, a disc id in `game_ids`, nor a companion's, each

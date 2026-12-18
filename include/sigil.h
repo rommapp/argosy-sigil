@@ -427,7 +427,11 @@ typedef struct {
     uint32_t                  features;         /* SIGIL_FEATURE_* when result is NULL (persisted earlier) */
     const sigil_save_option  *options;
     size_t                    option_count;
-    const char *const        *listing;          /* relative paths under the root */
+    const char *const        *listing;          /* relative paths of the files under the root. On a layout with
+                                                   profiles a path ending in '/' is a folder with nothing in it:
+                                                   collect carries one inside a save folder in the unit as a zip
+                                                   folder entry, which no hash covers (docs/save-units.md,
+                                                   "Profiles"). A folder that holds anything isn't listed */
     size_t                    listing_count;
     sigil_save_open_fn        open;             /* NULL resolves names only; see sigil_save_hash */
     void                     *open_ctx;
@@ -677,6 +681,11 @@ typedef int (*sigil_save_write_from_fn)(void *ctx, const char *relative_path, co
  * they were. */
 typedef int (*sigil_save_rename_fn)(void *ctx, const char *from, const char *to);
 
+/* Makes the folder `relative_path` of the save root, with the folders above
+ * it; the path has no trailing '/'. Returns 0 once the folder is there, one
+ * that was there already included. */
+typedef int (*sigil_save_make_dir_fn)(void *ctx, const char *relative_path);
+
 /* Where sigil_collect_to puts the unit. write_at stores `len` bytes at byte
  * `offset` of the unit and returns 0, anything else to stop the collect with
  * SIGIL_ERR_IO. Collect writes the unit front to back, except that it writes
@@ -775,6 +784,10 @@ typedef struct {
                                                write each file in place, one after another, so a failure can
                                                leave some files new and some old (docs/sync.md, "Writing and
                                                removing") */
+    sigil_save_make_dir_fn make_dir;        /* restore, optional: called with write_ctx. On a layout with profiles
+                                               restore makes each empty folder the unit carries that the listing
+                                               doesn't show, after the files, also when the files on disk already
+                                               match the unit. NULL leaves the empty folders out */
 } sigil_sync_request;
 
 typedef struct {
@@ -956,9 +969,12 @@ typedef struct sigil_save_folder sigil_save_folder;
  *                           directory spells it, under the subfolder as the
  *                           layout spells it, so on a case-insensitive file
  *                           system a subfolder found under another case is
- *                           listed in the layout's case. The temporary
+ *                           listed in the layout's case. On a layout with
+ *                           profiles an empty folder is listed too, its path
+ *                           ending in '/'. The temporary
  *                           files sigil writes, named `.sigil-<...>.tmp`,
- *                           are never listed.
+ *                           are never listed, and a folder holding only those
+ *                           is empty.
  *   open, open_ctx          opens a listed file for reading.
  *   root_path               `root`, when NULL.
  * The folder need not exist: it lists as empty. `root` is taken as given;
@@ -973,7 +989,7 @@ typedef struct sigil_save_folder sigil_save_folder;
  * listed; SIGIL_ERR_INVALID_ARG for a NULL argument. */
 SIGIL_API int  sigil_save_folder_open(const char *root, sigil_save_request *req, sigil_save_folder **out);
 /* sigil_save_folder_open for `req->save`, also filling write, write_at,
- * write_from, remove, rename and write_ctx, and deleting the `.sigil-<...>.tmp`
+ * write_from, remove, rename, make_dir and write_ctx, and deleting the `.sigil-<...>.tmp`
  * files a write that never finished left in the folders it lists. rename moves
  * the file over its target, which keeps its permissions, and stores the
  * folder. write and write_from write a temporary file

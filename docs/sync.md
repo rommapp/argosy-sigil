@@ -317,6 +317,17 @@ saves the unit lacks through `remove`; it refuses with
 `remove` is `NULL`. A path ending in `/` is a directory sigil emptied (a
 dropped PCSX2 save folder, which PCSX2 would still show): remove it.
 
+Some games keep empty folders in their save and call it corrupted without
+them, as Mario Kart 7 on 3DS does. On a layout with profiles a unit carries
+them ([Profiles](save-units.md#profiles)), and restore makes the ones the
+listing doesn't show through `make_dir`, after the files. It makes them
+also when the files on disk already match the unit, so a save that lost
+its empty folders gets them back. Restore never removes an empty folder the
+unit lacks. Without `make_dir` it leaves the unit's empty folders out and
+restores the files. The save folder and `PosixFileAccess` give `make_dir`;
+a Kotlin `SigilFileAccess` gives it by implementing
+`SigilFolderFileAccess`.
+
 `write` takes a whole file. Where every game's saves sit inside one large
 file, an Xbox hard-disk image, a request may also give `write_at`,
 which writes part of a file that is there at a
@@ -347,7 +358,8 @@ save folder's are.
 A client whose saves sit in a folder on a local file system doesn't write
 these callbacks itself. `sigil_sync_folder_open` opens the folder as the
 save root of a sync request, lists it when the request holds no listing,
-and fills `open`, `write`, `write_at`, `write_from`, `remove` and `rename`;
+and fills `open`, `write`, `write_at`, `write_from`, `remove`, `rename` and
+`make_dir`;
 `sigil_save_folder_open` does the same for a `sigil_save_request`, with
 `open` alone. `sigil_save_folder_free` ends both. The Python, Go and Dart
 bindings reach every save root through it, and so does Kotlin's
@@ -358,6 +370,10 @@ bindings reach every save root through it, and so does Kotlin's
   with profiles whose top folder (`nand`, `bis`, `mlc01`, ...) isn't in the
   root, it takes those folders under each folder up to 5 levels below the
   root that holds the top folder. Paths are `/` separated.
+- On a layout with profiles the listing also holds each empty folder, its
+  path ending in `/`. A folder holding only sigil's temporary files is empty.
+  A client that builds its own listing lists them the same way; one it
+  leaves out isn't collected.
 - Each name is as the directory spells it, under the subfolder as the layout
   spells it. On a case-insensitive file system a layout's `User/GC` found as
   `user/gc` lists as `User/GC/...`, and a write under another case reaches
@@ -375,7 +391,8 @@ bindings reach every save root through it, and so does Kotlin's
   making the folders above it. `write_at` writes in place and stores before
   it returns. `remove` with a trailing `/` removes an empty folder.
   `rename` moves a file over another the same way, keeping the target's
-  permissions, and stores the folder.
+  permissions, and stores the folder. `make_dir` makes a folder with the
+  folders above it, and succeeds when it is there already.
 - The temporary files sigil writes, named `.sigil-<...>.tmp`, are never
   listed, so a write the process never finished isn't collected or
   restored over. `sigil_sync_folder_open` deletes the ones it passes while
@@ -538,6 +555,6 @@ Restore also fails, once it has begun to write, with:
 
 | Code | When | `problem` |
 |---|---|---|
-| `SIGIL_ERR_IO` | a write, read-back, rename or removal failed. With `rename`, nothing changed unless a rename or removal failed after the first went through; without it, the files before the one named are written. Either way `*out` carries `state` to store, which records a restore that changed files as unfinished ([Writing and removing](#writing-and-removing)) | the file |
+| `SIGIL_ERR_IO` | a write, read-back, rename, removal or new folder failed. With `rename`, nothing changed unless a rename, removal or new folder failed after the first went through; without it, the files before the one named are written. Either way `*out` carries `state` to store, which records a restore that changed files as unfinished ([Writing and removing](#writing-and-removing)) | the file |
 sigil reports and the client decides: re-run with `overwrite_local` or
 `repair` once the user agreed, or leave the saves as they are.

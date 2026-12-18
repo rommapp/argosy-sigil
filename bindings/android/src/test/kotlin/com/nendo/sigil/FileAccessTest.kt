@@ -247,6 +247,58 @@ class FileAccessTest {
         assertEquals(2, access.renames)
     }
 
+    private val kart = SigilResult.persisted("3ds", "0004000000030800", "00040000/00030800", 0)
+    private val kartData = "sdmc/Nintendo 3DS/${"0".repeat(32)}/${"0".repeat(32)}/title/00040000/00030800/data/00000001"
+
+    /** A [MemoryAccess] with empty folders, which [made] adds to. */
+    private class FolderAccess(val memory: MemoryAccess, val made: MutableSet<String>) :
+        SigilFolderFileAccess, SigilFileAccess by memory {
+        override fun list(root: String, path: String): List<SigilFileEntry>? {
+            if (path in made) return emptyList()
+            val children = made.filter { it.substringBeforeLast('/') == path }
+                .map { SigilFileEntry(it.substringAfterLast('/'), true) }
+            return memory.list(root, path)?.plus(children)
+        }
+
+        override fun makeFolder(root: String, path: String): Boolean = made.add(path)
+    }
+
+    private fun kartAccess(vararg folders: String) = FolderAccess(
+        MemoryAccess(hashMapOf("$kartData/system1.dat" to "one".toByteArray())),
+        folders.map { "$kartData/$it" }.toMutableSet()
+    )
+
+    @Test
+    fun emptyFoldersTravelThroughAnAccessThatMakesThem() {
+        val from = kartAccess("replay", "replay_")
+        assertTrue(Sigil.listSaveRoot("mem:/source", "azahar", from).contains("$kartData/replay/"))
+        val unit = Sigil.collect(kart, "azahar", "game.3ds", "mem:/source", fileAccess = from)
+
+        val lost = kartAccess()
+        Sigil.restore(unit.data!!, kart, "azahar", "game.3ds", "mem:/target", fileAccess = lost)
+        assertEquals(setOf("$kartData/replay", "$kartData/replay_"), lost.made)
+
+        val plain = MemoryAccess()
+        Sigil.restore(unit.data!!, kart, "azahar", "game.3ds", "mem:/plain", fileAccess = plain)
+        assertEquals(setOf("$kartData/system1.dat"), plain.files.keys)
+    }
+
+    @Test
+    fun emptyFoldersTravelThroughTheRealFolderAccess() {
+        val source = java.nio.file.Files.createTempDirectory("sigil-kart").toFile()
+        val target = java.nio.file.Files.createTempDirectory("sigil-kart").toFile()
+        try {
+            java.io.File(source, "$kartData/replay").mkdirs()
+            java.io.File(source, "$kartData/system1.dat").writeText("one")
+            val unit = Sigil.collect(kart, "azahar", "game.3ds", source.path).data!!
+            Sigil.restore(unit, kart, "azahar", "game.3ds", target.path)
+            assertTrue(java.io.File(target, "$kartData/replay").isDirectory)
+        } finally {
+            source.deleteRecursively()
+            target.deleteRecursively()
+        }
+    }
+
     @Test
     fun theListingLeavesOutSigilsTemporaryFiles() {
         val stick = pspStick("data")

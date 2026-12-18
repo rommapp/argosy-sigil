@@ -449,7 +449,7 @@ size_t sigil_gpgx_cart_values(const char **out, size_t cap);
 /** A layout region option's values, the default first, at most `cap`; returns how many. */
 size_t sigil_region_option_values(const char **out, size_t cap);
 
-/** `path` is in the request's listing. */
+/** File `path` is in the request's listing; false for a folder path, one ending in '/'. */
 bool sigil_save_listed(const sigil_save_request *req, const char *path);
 
 /**
@@ -625,13 +625,16 @@ int sigil_zip_writer_open(sigil_zip_writer *w, const sigil_unit_sink *sink, uint
  * more or fewer bytes than its size states, a read fails, or the sink refuses.
  */
 int sigil_zip_writer_add(sigil_zip_writer *w, const char *name, const sigil_io *src, char md5[33]);
+/** Writes a folder entry: `name` ends in '/', and the entry holds no bytes. Errors as sigil_zip_writer_add. */
+int sigil_zip_writer_add_folder(sigil_zip_writer *w, const char *name);
 /** Writes the central directory and its end; w->at is then the zip's length. */
 int sigil_zip_writer_finish(sigil_zip_writer *w);
 void sigil_zip_writer_close(sigil_zip_writer *w);
 
-/** One file of a zip read through a sigil_io. */
+/** One file, or folder entry, of a zip read through a sigil_io. */
 typedef struct {
     char     name[SIGIL_SAVE_ENTRY_MAX];
+    bool     folder;     /* a folder entry: the name ends in '/' and the fields below are 0 */
     uint16_t method;     /* 0 stored, 8 deflated */
     uint32_t crc;
     uint64_t comp;       /* bytes in the zip */
@@ -648,6 +651,8 @@ typedef struct {
  * won't read.
  */
 int sigil_zip_index(const sigil_io *io, uint64_t max_member, sigil_zip_entry **out, size_t *count);
+/** As sigil_zip_index, the folder entries with the files left out. */
+int sigil_zip_index_folders(const sigil_io *io, uint64_t max_member, sigil_zip_entry **out, size_t *count);
 /**
  * Reads entry `e` of `zip` through in chunks into `md5`.
  * SIGIL_ERR_UNSUPPORTED_FORMAT when it doesn't inflate to exactly its size or

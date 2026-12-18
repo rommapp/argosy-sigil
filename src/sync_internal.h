@@ -200,6 +200,9 @@ int sigil_sync_put_from(const sigil_sync_request *req, const char *path, const s
 /** Removes `path` through the request; SIGIL_ERR_IO when that fails or
  *  `path` would leave the save root. */
 int sigil_sync_drop(const sigil_sync_request *req, const char *path);
+/** Makes folder `path`, with no trailing '/', through the request's make_dir;
+ *  SIGIL_ERR_IO when that fails or `path` would leave the save root. */
+int sigil_sync_make_dir(const sigil_sync_request *req, const char *path);
 /**
  * The name the unit was stored under, with RomM's version tags taken out of
  * it, so it ends as the name the unit was uploaded under. False, `out`
@@ -222,17 +225,20 @@ int sigil_sync_unmarked_len_io(const sigil_io *unit, uint64_t len, uint64_t *out
 /** `path`'s last segment is a temporary file sigil writes: `.sigil-<...>.tmp`. */
 bool sigil_sync_temp_name(const char *path);
 
+typedef enum { SIGIL_STAGE_WRITE, SIGIL_STAGE_REMOVE, SIGIL_STAGE_MAKE_DIR } sigil_sync_stage_kind;
+
 typedef struct {
-    bool remove;                          /* a removal, else a write to `staged` */
+    sigil_sync_stage_kind kind;
     char path[SIGIL_SAVE_PATH_MAX];
-    char staged[SIGIL_SAVE_PATH_MAX];
+    char staged[SIGIL_SAVE_PATH_MAX];     /* a write's temporary file */
 } sigil_sync_stage_op;
 
 /*
- * A restore's writes and removals. With the caller's rename callback they are
- * staged: each write goes to a temporary file beside its target and reads
- * back from there, each removal waits, and commit renames and removes in the
- * order the restore made them. Without it they go through as they come.
+ * A restore's writes, removals and new folders. With the caller's rename
+ * callback they are staged: each write goes to a temporary file beside its
+ * target and reads back from there, each removal and folder waits, and commit
+ * renames, removes and makes folders in the order the restore asked. Without
+ * it they go through as they come.
  */
 typedef struct {
     const sigil_sync_request *caller;
@@ -249,7 +255,7 @@ typedef struct {
 
 /** Fills s->req from `caller`, its callbacks routed through `s`. */
 void sigil_sync_stage_begin(sigil_sync_stage *s, const sigil_sync_request *caller);
-/** Renames and removes what was staged; SIGIL_ERR_IO, s->failed naming the
+/** Renames, removes and makes what was staged; SIGIL_ERR_IO, s->failed naming the
  *  file, when one fails, having removed the temporary files left. */
 int  sigil_sync_stage_commit(sigil_sync_stage *s);
 /** Removes the temporary files of a restore that won't commit. */

@@ -133,6 +133,10 @@ int sigil_sync_drop(const sigil_sync_request *req, const char *path) {
     return sigil_sync_path_inside(path) && req->remove(req->write_ctx, path) == 0 ? SIGIL_OK : SIGIL_ERR_IO;
 }
 
+int sigil_sync_make_dir(const sigil_sync_request *req, const char *path) {
+    return sigil_sync_path_inside(path) && req->make_dir(req->write_ctx, path) == 0 ? SIGIL_OK : SIGIL_ERR_IO;
+}
+
 /* The key the state keeps a game's sync under: the lowest of its ids, so
  * every disc of a set shares one entry, or `fallback` when it has none. */
 static void key_for(const sigil_sync_request *req, const sigil_sync_kind *kind, const char *first,

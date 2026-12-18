@@ -388,6 +388,8 @@ static bool expand_template(const expand_ctx *ctx, const char *template_, char *
 /* ---- listing --------------------------------------------------------------- */
 
 bool sigil_save_listed(const sigil_save_request *req, const char *path) {
+    size_t n = strlen(path);
+    if (n && path[n - 1] == '/') return false;
     for (size_t i = 0; i < req->listing_count; i++) {
         if (req->listing[i] && strcmp(req->listing[i], path) == 0) return true;
     }

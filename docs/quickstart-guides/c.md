@@ -375,15 +375,15 @@ file renamed over it, and refuses paths and links that leave the root
 call that lists, since the listing is taken when it opens.
 `sigil_save_folder_open` does the same for a `sigil_save_request` alone,
 for `sigil_save_resolve`, `sigil_save_hash` and `sigil_save_profiles`.
-Write your own `open`, `write`, `remove`, `rename`, `write_at` and
-`write_from` only when the saves sit somewhere no path reaches.
+Write your own `open`, `write`, `remove`, `rename`, `make_dir`, `write_at`
+and `write_from` only when the saves sit somewhere no path reaches.
 
 ```c
 int sigil_sync_folder_open(
     const char *root,             /* required. The save root, UTF-8, / or \ separated. It need not exist. */
     sigil_sync_request *req,      /* required. Fills save.listing when it is NULL, save.open, save.open_ctx,
                                      save.root_path when it is NULL, write, write_at, write_from, remove,
-                                     rename and write_ctx. Clear write_at to have restore write whole files.
+                                     rename, make_dir and write_ctx. Clear write_at to have restore write whole files.
                                      Deletes the .sigil-<...>.tmp files a killed write left as it lists. */
     sigil_save_folder **out       /* required. Free with sigil_save_folder_free once the call is done. */
 );                                /* SIGIL_ERR_IO when root is a file or can't be listed. */
@@ -474,6 +474,10 @@ typedef struct {
                                          restore writes every file to a temporary file first and renames
                                          them only once all are written and read back, so a failure changes
                                          none. docs/sync.md, "Writing and removing". */
+    sigil_save_make_dir_fn make_dir;  /* restore, optional: makes a folder of the save root and those above
+                                         it, 0 also when it is there (called with write_ctx). Some saves
+                                         need their empty folders; NULL leaves them out. docs/sync.md,
+                                         "Writing and removing". */
 } sigil_sync_request;
 
 typedef struct {

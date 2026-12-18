@@ -88,7 +88,10 @@ under the title id's two folders: `00040000/00033500/data/00000001/...`,
 `00040000/00033500/extdata/...`. Installed content beside them
 (`content/`) stays out. A unit without `extdata/` members leaves the
 extdata on disk alone, and restore doesn't count that extdata as a local
-change. The rules for folder layouts are in [sync](../sync.md) and
+change. Empty folders in the save travel too: Mario Kart 7
+(`00040000/00030800`) keeps `replay/` and `replay_/` empty beside its
+files and calls the save corrupted without them, as seen on an Android
+device. The rules for folder layouts are in [sync](../sync.md) and
 [profiles](../save-units.md#profiles).
 
 ## Open items

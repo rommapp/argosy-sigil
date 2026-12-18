@@ -255,6 +255,14 @@ it when a game binds its save to the profile. Collect reads it from the
 saves on disk, restore from the unit, and it is empty when the records name
 none or name different ones.
 
+A listing path ending in `/` names a folder with nothing in it. A unit
+carries each one inside the game's save folders as a zip folder entry, a
+name ending in `/` with no bytes, after its files. Neither `identity_hash` nor
+`content_hash` covers these entries, and RomM's own hash skips them, so a
+unit with them and one without are the same save: a unit stored without
+them settles as unchanged, and isn't uploaded again until a file in the
+save changes. Empty folders alone are no save and give no unit.
+
 A unit's member names never carry a profile id, so it restores under any
 profile. A
 yuzu-fork unit holds `<save_id>/...` for the account save and

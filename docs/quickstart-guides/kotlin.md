@@ -538,6 +538,13 @@ interface SigilRenameFileAccess : SigilFileAccess {
                                                                   //   both as they were.
 }
 
+interface SigilFolderFileAccess : SigilFileAccess {
+    fun makeFolder(root: String, path: String): Boolean           // Makes the folder and those above it;
+                                                                  //   true when it is there already. Without
+                                                                  //   this interface a restore leaves out
+                                                                  //   the empty folders a save carries.
+}
+
 interface SigilReadable : Closeable {
     val size: Long
     fun read(position: Long, buffer: ByteArray, offset: Int,      // Up to length bytes at position; how many

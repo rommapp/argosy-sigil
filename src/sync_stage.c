@@ -26,7 +26,7 @@ static void drop_op(sigil_sync_stage *s, sigil_sync_stage_op *op) {
     s->count--;
 }
 
-static sigil_sync_stage_op *push_op(sigil_sync_stage *s, const char *path, bool remove) {
+static sigil_sync_stage_op *push_op(sigil_sync_stage *s, const char *path, sigil_sync_stage_kind kind) {
     if (s->count == s->cap) {
         size_t cap = s->cap ? s->cap * 2 : 16;
         sigil_sync_stage_op *grown = (sigil_sync_stage_op *)realloc(s->ops, cap * sizeof(*grown));
@@ -36,19 +36,19 @@ static sigil_sync_stage_op *push_op(sigil_sync_stage *s, const char *path, bool 
     }
     sigil_sync_stage_op *op = &s->ops[s->count++];
     memset(op, 0, sizeof(*op));
-    op->remove = remove;
+    op->kind = kind;
     snprintf(op->path, sizeof(op->path), "%s", path);
     return op;
 }
 
 static void unstage(sigil_sync_stage *s, const sigil_sync_stage_op *op) {
-    if (!op->remove && op->staged[0] && s->caller->remove) s->caller->remove(s->caller->write_ctx, op->staged);
+    if (op->staged[0] && s->caller->remove) s->caller->remove(s->caller->write_ctx, op->staged);
 }
 
 static sigil_io *stage_open(void *ctx, const char *path) {
     sigil_sync_stage *s = (sigil_sync_stage *)ctx;
     sigil_sync_stage_op *op = find_op(s, path);
-    if (op && op->remove) return NULL;
+    if (op && op->kind != SIGIL_STAGE_WRITE) return NULL;
     return s->caller->save.open(s->caller->save.open_ctx, op ? op->staged : path);
 }
 
@@ -56,9 +56,9 @@ static sigil_io *stage_open(void *ctx, const char *path) {
  * place of a removal of it. */
 static sigil_sync_stage_op *write_op(sigil_sync_stage *s, const char *path) {
     sigil_sync_stage_op *op = find_op(s, path);
-    if (op && !op->remove) return op;
+    if (op && op->kind == SIGIL_STAGE_WRITE) return op;
     if (op) drop_op(s, op);
-    op = push_op(s, path, false);
+    op = push_op(s, path, SIGIL_STAGE_WRITE);
     if (!op) return NULL;
     const char *slash = strrchr(path, '/');
     int dir = slash ? (int)(slash - path + 1) : 0;
@@ -71,7 +71,7 @@ static sigil_sync_stage_op *write_op(sigil_sync_stage *s, const char *path) {
     return op;
 }
 
-/* Counts a write or removal made in place, or names the file it failed on. */
+/* Counts a write, removal or new folder made in place, or names the path it failed on. */
 static int noted(sigil_sync_stage *s, const char *path, int rc) {
     if (rc == 0) s->changed++;
     else snprintf(s->failed, sizeof(s->failed), "%s", path);
@@ -112,12 +112,19 @@ static int stage_remove(void *ctx, const char *path) {
     const sigil_sync_request *c = s->caller;
     if (!s->staging) return noted(s, path, c->remove(c->write_ctx, path));
     sigil_sync_stage_op *op = find_op(s, path);
-    if (op && op->remove) return 0;
+    if (op && op->kind == SIGIL_STAGE_REMOVE) return 0;
     if (op) {
         unstage(s, op);
         drop_op(s, op);
     }
-    return push_op(s, path, true) ? 0 : -1;
+    return push_op(s, path, SIGIL_STAGE_REMOVE) ? 0 : -1;
+}
+
+static int stage_make_dir(void *ctx, const char *path) {
+    sigil_sync_stage *s = (sigil_sync_stage *)ctx;
+    const sigil_sync_request *c = s->caller;
+    if (!s->staging) return noted(s, path, c->make_dir(c->write_ctx, path));
+    return push_op(s, path, SIGIL_STAGE_MAKE_DIR) ? 0 : -1;
 }
 
 void sigil_sync_stage_begin(sigil_sync_stage *s, const sigil_sync_request *caller) {
@@ -132,17 +139,25 @@ void sigil_sync_stage_begin(sigil_sync_stage *s, const sigil_sync_request *calle
     s->req.write_at = caller->write_at ? stage_write_at : NULL;
     s->req.remove = caller->remove ? stage_remove : NULL;
     s->req.rename = NULL;
+    s->req.make_dir = caller->make_dir ? stage_make_dir : NULL;
     s->req.write_ctx = s;
 }
 
+static int commit_op(const sigil_sync_request *c, const sigil_sync_stage_op *op) {
+    switch (op->kind) {
+    case SIGIL_STAGE_REMOVE: return c->remove(c->write_ctx, op->path);
+    case SIGIL_STAGE_MAKE_DIR: return c->make_dir(c->write_ctx, op->path);
+    case SIGIL_STAGE_WRITE: break;
+    }
+    return c->rename(c->write_ctx, op->staged, op->path);
+}
+
 int sigil_sync_stage_commit(sigil_sync_stage *s) {
-    const sigil_sync_request *c = s->caller;
     size_t i = 0;
     int rc = SIGIL_OK;
     for (; i < s->count && rc == SIGIL_OK; i++) {
         const sigil_sync_stage_op *op = &s->ops[i];
-        int done = op->remove ? c->remove(c->write_ctx, op->path) : c->rename(c->write_ctx, op->staged, op->path);
-        if (noted(s, op->path, done) != 0) rc = SIGIL_ERR_IO;
+        if (noted(s, op->path, commit_op(s->caller, op)) != 0) rc = SIGIL_ERR_IO;
     }
     for (size_t k = rc == SIGIL_OK ? s->count : i - 1; k < s->count; k++) unstage(s, &s->ops[k]);
     s->count = 0;

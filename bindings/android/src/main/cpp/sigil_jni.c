@@ -511,6 +511,7 @@ typedef struct {
     jstring root;
     bool streams;
     bool renames;
+    bool makes_folders;
     bool posix;
     sigil_save_folder *folder;
     sigil_sync_request direct;
@@ -557,6 +558,20 @@ static bool access_renames(JNIEnv *env, jobject access) {
             "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z");
     }
     return g_rename_access_rename && (*env)->IsInstanceOf(env, access, g_rename_access_class);
+}
+
+/* SigilFolderFileAccess, looked up only to tell whether an access makes folders. */
+static jclass g_folder_access_class = NULL;
+static jmethodID g_folder_access_make = NULL;
+
+static bool access_makes_folders(JNIEnv *env, jobject access) {
+    if (!g_folder_access_class) g_folder_access_class = global_class(env, "com/nendo/sigil/SigilFolderFileAccess");
+    if (!g_folder_access_class) return false;
+    if (!g_folder_access_make) {
+        g_folder_access_make = find_method(env, g_folder_access_class, "makeFolder",
+            "(Ljava/lang/String;Ljava/lang/String;)Z");
+    }
+    return g_folder_access_make && (*env)->IsInstanceOf(env, access, g_folder_access_class);
 }
 
 /* A failed or throwing call is an I/O error to sigil; the Java exception is
@@ -659,6 +674,7 @@ static access_ctx access_for(JNIEnv *env, jobject access, jstring root) {
         a.posix = true;
         a.streams = true;
         a.renames = true;
+        a.makes_folders = true;
         a.direct.struct_version = SIGIL_SYNC_REQUEST_V5;
         a.direct.save.struct_version = SIGIL_SAVE_REQUEST_V1;
         a.direct.save.listing = no_listing;
@@ -668,6 +684,7 @@ static access_ctx access_for(JNIEnv *env, jobject access, jstring root) {
     }
     a.streams = access && load_stream_classes(env) && (*env)->IsInstanceOf(env, access, g_stream_access_class);
     a.renames = access && access_renames(env, access);
+    a.makes_folders = access && access_makes_folders(env, access);
     return a;
 }
 
@@ -1325,6 +1342,16 @@ static int rename_member(void *ctx, const char *from, const char *to) {
     return !access_threw(env) && ok ? 0 : -1;
 }
 
+static int make_member_dir(void *ctx, const char *relative_path) {
+    access_ctx *a = (access_ctx *)ctx;
+    if (a->posix) return a->folder ? a->direct.make_dir(a->direct.write_ctx, relative_path) : -1;
+    JNIEnv *env = a->env;
+    jstring jpath = jni_string(env, relative_path);
+    jboolean ok = jpath ? (*env)->CallBooleanMethod(env, a->access, g_folder_access_make, a->root, jpath) : JNI_FALSE;
+    if (jpath) (*env)->DeleteLocalRef(env, jpath);
+    return !access_threw(env) && ok ? 0 : -1;
+}
+
 /* Hands `src` to SigilStreamFileAccess.writeFrom as a Sigil.NativeReadable, closed once writeFrom
  * returns, since `src` is valid only for this call. */
 static int write_member_from(void *ctx, const char *relative_path, const sigil_io *src) {
@@ -1582,6 +1609,7 @@ static bool sync_begin(JNIEnv *env, const sync_args *a, sync_call *c) {
     req->write_at = a->writes_parts ? write_member_at : NULL;
     req->write_from = c->actx.streams ? write_member_from : NULL;
     req->rename = c->actx.renames ? rename_member : NULL;
+    req->make_dir = c->actx.makes_folders ? make_member_dir : NULL;
     c->valid = claims_valid && c->companions != NULL;
     return true;
 }

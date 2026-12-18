@@ -310,6 +310,12 @@ Argosy builds the Kotlin binding from its `sigil` submodule.
   volume and cart) writes them all or none. The storage framework's
   `renameDocument` won't replace a file; copy the staged file over the
   target with `write` and remove it if no move does.
+- Implement `SigilFolderFileAccess` on the storage-framework access.
+  Mario Kart 7 on 3DS calls its save corrupted without its two empty
+  folders, and a restore makes them only through `makeFolder`. A unit
+  stored without the folders still settles as unchanged, so it goes
+  without them until the game writes its save again and collect uploads
+  it.
 - Claim from `unownedChanged`. `claimNewSaves` (`SigilSaveHandler.kt:862`)
   claims names absent from the previous collect's `unowned`, which misses
   an unclaimed save the session rewrote. Collect before launch and claim
