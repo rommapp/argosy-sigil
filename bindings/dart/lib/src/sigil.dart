@@ -22,11 +22,12 @@ int platformFromSlug(String slug) => using((arena) => sigil.sigil_platform_from_
 /// The canonical slug of a platform value; "auto" for one sigil doesn't know.
 String platformToSlug(int platform) => readString(sigil.sigil_platform_to_slug(platform));
 
-SigilException _error(int code, {String problem = '', List<SigilProfile> profiles = const [], int blocksShort = 0}) {
+SigilException _error(int code,
+    {String problem = '', List<SigilProfile> profiles = const [], int blocksShort = 0, Uint8List? state}) {
   final message = readString(sigil.sigil_strerror(code));
   return switch (code) {
     SIGIL_ERR_INVALID_ARG => SigilInvalidArgException(code, message, problem: problem, profiles: profiles),
-    SIGIL_ERR_IO => SigilIoException(code, message, problem: problem, profiles: profiles),
+    SIGIL_ERR_IO => SigilIoException(code, message, problem: problem, profiles: profiles, state: state),
     SIGIL_ERR_UNKNOWN_PLATFORM => SigilUnknownPlatformException(code, message, problem: problem, profiles: profiles),
     SIGIL_ERR_UNSUPPORTED_FORMAT =>
       SigilUnsupportedFormatException(code, message, problem: problem, profiles: profiles),
@@ -550,6 +551,7 @@ SigilSyncResult _sync(
             problem: readNameChars(result.ref.problem, SIGIL_SAVE_PATH_MAX),
             profiles: _profiles(result.ref.profiles, result.ref.profile_count),
             blocksShort: result.ref.blocks_short,
+            state: copyBytes(result.ref.state, result.ref.state_len),
           );
         }
         final s = result.ref;
@@ -723,8 +725,12 @@ SigilSyncResult collectTo(
 /// Puts [unit] back under [saveRoot] and reads it back. On a card platform a
 /// save in the unit carrying another game's id is carried: written only where
 /// no save of that id is there, and left out of the conflict check, whatever
-/// [companions] lists. Files are written whole, each through a temporary file
-/// renamed over it. With [writesParts], a file every game's saves sit in (an
+/// [companions] lists. Files are written whole, each to a temporary file
+/// beside it and read back; only once every file is written are they renamed
+/// over their files, so a restore that fails changes none of them. A rename
+/// that fails is [SigilIoException] naming the file, with a state to store:
+/// the next collect then sets restoreAgain. With [writesParts], a file every
+/// game's saves sit in (an
 /// Xbox drive image) gets only the parts that change, written in place;
 /// docs/sync.md, "Writing and removing", says what a restore stopped part
 /// way leaves.

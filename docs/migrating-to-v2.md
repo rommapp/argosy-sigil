@@ -289,6 +289,15 @@ Argosy builds the Kotlin binding from its `sigil` submodule.
   has no collect behind it, so collect it once first.
 - Act on `restoreAgain`. `collect` (`SigilSaveHandler.kt:874`) logs it and
   still returns the unit for upload; restore the game's unit again instead.
+- Store `SigilException.state` when a restore raises `SigilException.IO`
+  with it set, as after a restore that succeeded. A restore that stopped
+  with some files written records that there, so the next collect asks
+  for the restore again instead of uploading the mix.
+- Implement `SigilRenameFileAccess` on the storage-framework access, so a
+  restore of several files (two PPSSPP save folders, a Saturn's internal
+  volume and cart) writes them all or none. The storage framework's
+  `renameDocument` won't replace a file; copy the staged file over the
+  target with `write` and remove it if no move does.
 - Claim from `unownedChanged`. `claimNewSaves` (`SigilSaveHandler.kt:862`)
   claims names absent from the previous collect's `unowned`, which misses
   an unclaimed save the session rewrote. Collect before launch and claim

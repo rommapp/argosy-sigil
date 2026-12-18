@@ -16,7 +16,7 @@ static int hand_back(sigil_sync_result *r, int rc, sigil_sync_result **out) {
     bool reports = rc == SIGIL_OK || rc == SIGIL_ERR_CONFLICT || rc == SIGIL_ERR_NO_SPACE || rc == SIGIL_ERR_REGION ||
                    rc == SIGIL_ERR_DAMAGED || rc == SIGIL_ERR_NO_TARGET || rc == SIGIL_ERR_AMBIGUOUS ||
                    rc == SIGIL_ERR_EXISTS || rc == SIGIL_ERR_UNCOLLECTED ||
-                   (rc == SIGIL_ERR_INVALID_ARG && r && r->problem[0]);
+                   ((rc == SIGIL_ERR_INVALID_ARG || rc == SIGIL_ERR_IO) && r && r->problem[0]);
     if (reports && r) *out = r;
     else sigil_sync_result_free(r);
     return rc;
@@ -129,13 +129,22 @@ static int collect_any(sigil_sync_ctx *x, sigil_sync_result *r) {
 }
 
 /* Sets `changed` and the new state. After a restore, a collect that finds
- * the saves the restore replaced asks for the restore again. */
+ * the saves the restore replaced, or the files of a restore that stopped
+ * part way, asks for the restore again. */
 static int finish(sigil_sync_ctx *x, sigil_sync_result *r, bool collecting) {
     const char *last = sigil_sync_state_get(&x->state, "synced", x->game);
     r->changed = strcmp(last ? last : "", r->identity_hash) != 0;
     int rc = SIGIL_OK;
-    const char *restored = collecting ? sigil_sync_state_get(&x->state, "restored", x->game) : NULL;
-    if (restored) {
+    const char *unfinished = sigil_sync_state_get(&x->state, "unfinished", x->game);
+    if (unfinished && collecting && strcmp(unfinished, r->identity_hash) != 0) {
+        r->restore_again = 1;
+        r->changed = 0;
+    } else if (unfinished) {
+        r->changed = 0;
+        rc = sigil_sync_state_put(&x->state, "unfinished", x->game, NULL);
+    }
+    const char *restored = collecting && rc == SIGIL_OK ? sigil_sync_state_get(&x->state, "restored", x->game) : NULL;
+    if (restored && !r->restore_again) {
         const char *tab = strchr(restored, '\t');
         size_t new_len = tab ? (size_t)(tab - restored) : strlen(restored);
         const char *old = tab ? tab + 1 : "";
@@ -297,7 +306,8 @@ bool sigil_sync_blocks_restore(const sigil_sync_ctx *x, const char *local, const
                                bool *same) {
     *same = strcmp(local, incoming) == 0;
     bool changed = local[0] && strcmp(local, last ? last : "") != 0;
-    return !*same && changed && !x->req->overwrite_local;
+    bool unfinished = sigil_sync_state_get(&x->state, "unfinished", x->game) != NULL;
+    return !*same && changed && !unfinished && !x->req->overwrite_local;
 }
 
 int sigil_sync_check_restore(const sigil_sync_ctx *x, const sigil_sync_saves *local, sigil_sync_result *r,
@@ -474,6 +484,20 @@ static int restore_saves(sigil_sync_ctx *x, const sigil_layout *layout, const si
     return rc;
 }
 
+/* A restore that failed with SIGIL_ERR_IO names the file a callback failed
+ * on, or else the one it wrote last, whose read-back failed. When it changed
+ * files, the state records it as unfinished under the identity it would have
+ * left. With a file named, the result carries the state to store. */
+static int report_failed_write(sigil_sync_ctx *x, const sigil_sync_stage *stage, sigil_sync_result *r) {
+    if (!r->problem[0]) {
+        snprintf(r->problem, sizeof(r->problem), "%s", stage->failed[0] ? stage->failed : stage->last);
+    }
+    if (!r->problem[0]) return SIGIL_ERR_IO;
+    int rc = stage->changed ? sigil_sync_state_put(&x->state, "unfinished", x->game, r->identity_hash) : SIGIL_OK;
+    if (rc == SIGIL_OK) rc = sigil_sync_state_blob(&x->state, &r->state, &r->state_len);
+    return rc == SIGIL_OK ? SIGIL_ERR_IO : rc;
+}
+
 /* Restore from the `len` bytes of `unit`; `data` holds the same bytes when
  * the caller gave the unit in memory, else NULL. */
 static int restore_unit(const sigil_sync_request *req, const sigil_io *unit, uint64_t len, const uint8_t *data,
@@ -482,8 +506,10 @@ static int restore_unit(const sigil_sync_request *req, const sigil_io *unit, uin
     sigil_sync_kind files;
     const sigil_sync_kind *kind = kind_for(req, layout, &files);
     if (!kind) return plain_files(req, layout) ? SIGIL_ERR_INVALID_ARG : SIGIL_ERR_UNSUPPORTED_FORMAT;
+    sigil_sync_stage stage;
+    sigil_sync_stage_begin(&stage, req);
     sigil_sync_ctx x;
-    int rc = sigil_sync_ctx_open(&x, req, kind);
+    int rc = sigil_sync_ctx_open(&x, &stage.req, kind);
     x.streaming = streaming;
     sigil_sync_result *r = rc == SIGIL_OK ? new_result() : NULL;
     if (rc == SIGIL_OK && !r) rc = SIGIL_ERR_OOM;
@@ -503,6 +529,8 @@ static int restore_unit(const sigil_sync_request *req, const sigil_io *unit, uin
     /* RomM hashes the unit as it came, Argosy's hardcore marker included. */
     if (rc == SIGIL_OK) rc = sigil_content_hash_io(unit, r->content_hash);
     if (rc == SIGIL_OK) rc = restore_saves(&x, layout, unit, len, data, saves_len, r, local_identity);
+    if (rc == SIGIL_OK) rc = sigil_sync_stage_commit(&stage);
+    else sigil_sync_stage_abort(&stage);
     if (rc == SIGIL_OK) {
         char both[80];
         snprintf(both, sizeof(both), "%s\t%s", r->identity_hash, local_identity);
@@ -510,6 +538,8 @@ static int restore_unit(const sigil_sync_request *req, const sigil_io *unit, uin
     }
     if (rc == SIGIL_OK) rc = finish(&x, r, false);
     if (rc == SIGIL_OK) r->changed = 0;
+    if (rc == SIGIL_ERR_IO && r) rc = report_failed_write(&x, &stage, r);
+    sigil_sync_stage_free(&stage);
     sigil_sync_ctx_close(&x);
     return hand_back(r, rc, out);
 }

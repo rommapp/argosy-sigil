@@ -198,6 +198,65 @@ class FileAccessTest {
             back.identityHash)
     }
 
+    /** A [MemoryAccess] that renames, and refuses writes under [refused]. */
+    private class RenamingAccess(val memory: MemoryAccess, var refused: String? = null) :
+        SigilRenameFileAccess, SigilFileAccess by memory {
+        var renames = 0
+
+        override fun write(root: String, path: String, data: ByteArray): Boolean =
+            refused?.let { path.startsWith(it) } != true && memory.write(root, path, data)
+
+        override fun rename(root: String, from: String, to: String): Boolean {
+            renames++
+            memory.files[to] = memory.files.remove(from) ?: return false
+            return true
+        }
+    }
+
+    private val outrun = SigilResult.persisted("psp", "ULUS10064", "ULUS10064", 0)
+
+    private fun pspStick(text: String) = MemoryAccess(
+        hashMapOf(
+            "PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN" to text.toByteArray(),
+            "PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN" to text.toByteArray()
+        )
+    )
+
+    @Test
+    fun aRestoreThroughARenamingAccessChangesNoFileWhenOneWriteFails() {
+        val unit = Sigil.collect(outrun, "ppsspp", "game.iso", "mem:/source", fileAccess = pspStick("new")).data!!
+        val target = pspStick("old")
+        val access = RenamingAccess(target, refused = "PSP/SAVEDATA/ULUS10064SETTINGS/")
+        val local = Sigil.collect(outrun, "ppsspp", "game.iso", "mem:/target", fileAccess = access)
+        val failed = try {
+            Sigil.restore(unit, outrun, "ppsspp", "game.iso", "mem:/target", state = local.state, fileAccess = access)
+            null
+        } catch (e: SigilException) {
+            e
+        }
+        assertEquals(SigilException.IO, failed?.code)
+        assertEquals("PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN", failed?.problem)
+        assertNotNull("the failed restore gave no state", failed?.state)
+        assertEquals("old", String(target.files["PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN"]!!))
+        assertEquals(0, access.renames)
+        assertTrue("a temporary file stayed", target.files.keys.none { it.contains("/.sigil-") })
+
+        access.refused = null
+        Sigil.restore(unit, outrun, "ppsspp", "game.iso", "mem:/target", state = failed!!.state, fileAccess = access)
+        assertEquals("new", String(target.files["PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN"]!!))
+        assertEquals(2, access.renames)
+    }
+
+    @Test
+    fun theListingLeavesOutSigilsTemporaryFiles() {
+        val stick = pspStick("data")
+        stick.files["PSP/SAVEDATA/ULUS10064DATA00/.sigil-0badf00d.tmp"] = "half a write".toByteArray()
+        stick.files["PSP/SAVEDATA/ULUS10064DATA00/sigil-kept.tmp"] = "a name sigil doesn't write".toByteArray()
+        val listed = Sigil.listSaveRoot("mem:/stick", "ppsspp", stick)
+        assertFalse(listed.any { it.endsWith(".sigil-0badf00d.tmp") })
+        assertTrue(listed.contains("PSP/SAVEDATA/ULUS10064DATA00/sigil-kept.tmp"))
+    }
+
     private fun expectIo(call: () -> Unit) {
         try {
             call()

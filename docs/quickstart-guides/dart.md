@@ -370,8 +370,9 @@ class SigilSyncResult {
                                           //   is. They stay on the volume; pass them to claimed as they are.
   final int unownedChanged;               // How many names at the front of unowned are new or rewritten
                                           //   since the last collect.
-  final bool restoreAgain;                // The saves the last restore wrote were overwritten.
-                                          //   Restore again instead of uploading.
+  final bool restoreAgain;                // The saves the last restore wrote were overwritten, or it
+                                          //   stopped with some files written. Restore again instead
+                                          //   of uploading.
   final List<SigilOtherId> otherIds;      // collect, card platforms: other ids on the game's own card.
   final List<SigilProfile> profiles;      // Layouts with profiles: every profile the emulator lists.
   final String profile;                   // The profile whose saves were taken or written; "" for none.

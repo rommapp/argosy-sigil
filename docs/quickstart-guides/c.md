@@ -346,15 +346,16 @@ file renamed over it, and refuses paths and links that leave the root
 call that lists, since the listing is taken when it opens.
 `sigil_save_folder_open` does the same for a `sigil_save_request` alone,
 for `sigil_save_resolve`, `sigil_save_hash` and `sigil_save_profiles`.
-Write your own `open`, `write`, `remove`, `write_at` and `write_from`
-only when the saves sit somewhere no path reaches.
+Write your own `open`, `write`, `remove`, `rename`, `write_at` and
+`write_from` only when the saves sit somewhere no path reaches.
 
 ```c
 int sigil_sync_folder_open(
     const char *root,             /* required. The save root, UTF-8, / or \ separated. It need not exist. */
     sigil_sync_request *req,      /* required. Fills save.listing when it is NULL, save.open, save.open_ctx,
-                                     save.root_path when it is NULL, write, write_at, write_from, remove
-                                     and write_ctx. Clear write_at to have restore write whole files. */
+                                     save.root_path when it is NULL, write, write_at, write_from, remove,
+                                     rename and write_ctx. Clear write_at to have restore write whole files.
+                                     Deletes the .sigil-<...>.tmp files a killed write left as it lists. */
     sigil_save_folder **out       /* required. Free with sigil_save_folder_free once the call is done. */
 );                                /* SIGIL_ERR_IO when root is a file or can't be listed. */
 int sigil_save_folder_open(const char *root, sigil_save_request *req, sigil_save_folder **out);
@@ -439,6 +440,11 @@ typedef struct {
                                          pak or a raw volume off the main device, and picks N64 SRAM's and
                                          flash's byte order; the unit's bytes decide its kind. docs/sync.md,
                                          "The unit's stored name". */
+    sigil_save_rename_fn rename;      /* restore, optional: moves one file of the save root over another in
+                                         the same folder in one step (called with write_ctx). With it a
+                                         restore writes every file to a temporary file first and renames
+                                         them only once all are written and read back, so a failure changes
+                                         none. docs/sync.md, "Writing and removing". */
 } sigil_sync_request;
 
 typedef struct {
@@ -475,8 +481,9 @@ typedef struct {
     size_t unowned_count;
     size_t unowned_changed;           /* How many names at the front of unowned are new or rewritten
                                          since the last collect (further down the struct). */
-    int restore_again;                /* collect: the saves the last restore wrote were overwritten.
-                                         Restore again instead of uploading. */
+    int restore_again;                /* collect: the saves the last restore wrote were overwritten, or it
+                                         stopped with some files written. Restore again instead of
+                                         uploading. */
     char problem[512];                /* The save or file at fault; see the refusals below. */
     uint32_t blocks_short;            /* SIGIL_ERR_NO_SPACE: the blocks the save lacked; 0 when there were
                                          enough free blocks but no directory slot, or other saves hold

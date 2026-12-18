@@ -495,8 +495,9 @@ class SigilSyncResult {
   /// the last collect saw their volume.
   final int unownedChanged;
 
-  /// Collect: the saves the last restore wrote were overwritten. Restore
-  /// again instead of uploading.
+  /// Collect: the saves the last restore wrote were overwritten, or it
+  /// stopped with some of its files written. Restore again instead of
+  /// uploading.
   final bool restoreAgain;
 
   /// Collect, card platforms: the ids on the game's own card that are
@@ -552,9 +553,13 @@ class SigilInvalidArgException extends SigilException {
 }
 
 /// A file couldn't be read or written, a file the listing holds won't open,
-/// or a unit member's path would leave the save root.
+/// or a unit member's path would leave the save root. After a restore whose
+/// write, read-back, rename or removal failed, [problem] names the file and
+/// [state] is the state to store, as after a restore that succeeded.
 class SigilIoException extends SigilException {
-  SigilIoException(super.code, super.message, {super.problem, super.profiles});
+  SigilIoException(super.code, super.message, {super.problem, super.profiles, this.state});
+
+  final Uint8List? state;
 }
 
 class SigilUnknownPlatformException extends SigilException {

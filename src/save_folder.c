@@ -37,6 +37,7 @@ struct sigil_save_folder {
     char **listing;
     size_t listing_count;
     size_t listing_cap;
+    bool   sweep;      /* the listing deletes the temporary files it passes */
 };
 
 static char *dup_str(const char *s) {
@@ -627,6 +628,23 @@ static int folder_write_at(void *ctx, const char *rel, uint64_t offset, const ui
     return rc;
 }
 
+/* `from` must be a file; `to` resolves as a write's target does. */
+static int folder_rename(void *ctx, const char *from, const char *to) {
+    sigil_save_folder *f = (sigil_save_folder *)ctx;
+    char *source = resolve(f, from, false);
+    char *target = source && kind_of(source) == KIND_FILE ? write_target(f, to) : NULL;
+    int rc = -1;
+    if (target && kind_of(target) != KIND_DIR) {
+        temp_file t;
+        memset(&t, 0, sizeof(t));
+        t.path = source;
+        rc = temp_rename(&t, target);
+    }
+    free(target);
+    free(source);
+    return rc;
+}
+
 /* The link itself goes, not what it leads to, so only the folder above it is resolved. */
 static int folder_remove(void *ctx, const char *rel) {
     sigil_save_folder *f = (sigil_save_folder *)ctx;
@@ -711,7 +729,9 @@ static bool list_entry(void *ctx, const char *name) {
     }
     snprintf(rel, rlen + strlen(name) + 2, "%s%s%s", w->relative, rlen ? "/" : "", name);
     int kind = entry_kind(w->folder, path);
-    if (kind == KIND_FILE) {
+    if (kind == KIND_FILE && sigil_sync_temp_name(name)) {
+        if (w->folder->sweep) remove_file(path);
+    } else if (kind == KIND_FILE) {
         w->rc = add_listed(w->folder, rel);
     } else if (kind == KIND_DIR && w->recurse) {
         w->rc = list_dir(w->folder, path, rel, w->depth - 1, true);
@@ -848,7 +868,7 @@ void sigil_save_folder_free(sigil_save_folder *folder) {
     free(folder);
 }
 
-int sigil_save_folder_open(const char *root, sigil_save_request *req, sigil_save_folder **out) {
+static int open_folder(const char *root, sigil_save_request *req, bool sweep, sigil_save_folder **out) {
     if (out) *out = NULL;
     if (!root || !root[0] || !req || !out) return SIGIL_ERR_INVALID_ARG;
     sigil_save_folder *f = (sigil_save_folder *)calloc(1, sizeof(*f));
@@ -857,6 +877,7 @@ int sigil_save_folder_open(const char *root, sigil_save_request *req, sigil_save
         return SIGIL_ERR_OOM;
     }
     f->listing_cap = 1;
+    f->sweep = sweep;
     char *abs = long_form(root);
     if (!abs) {
         sigil_save_folder_free(f);
@@ -884,15 +905,20 @@ int sigil_save_folder_open(const char *root, sigil_save_request *req, sigil_save
     return SIGIL_OK;
 }
 
+int sigil_save_folder_open(const char *root, sigil_save_request *req, sigil_save_folder **out) {
+    return open_folder(root, req, false, out);
+}
+
 int sigil_sync_folder_open(const char *root, sigil_sync_request *req, sigil_save_folder **out) {
     if (out) *out = NULL;
     if (!req) return SIGIL_ERR_INVALID_ARG;
-    int rc = sigil_save_folder_open(root, &req->save, out);
+    int rc = open_folder(root, &req->save, true, out);
     if (rc != SIGIL_OK) return rc;
     req->write = folder_write;
     req->write_at = folder_write_at;
     req->write_from = folder_write_from;
     req->remove = folder_remove;
+    req->rename = folder_rename;
     req->write_ctx = *out;
     return SIGIL_OK;
 }

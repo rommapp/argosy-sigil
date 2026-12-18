@@ -185,6 +185,88 @@ static void test_atomic_replace(void) {
     sigil_save_folder_free(folder);
 }
 
+static void test_rename(void) {
+    put("mv/sub/card.mcd", "old");
+    sigil_sync_request req;
+    sigil_save_folder *folder = NULL;
+    open_sync("mv", &req, &folder, NULL);
+    CHECK(req.rename, "rename not filled");
+    put("mv/sub/.sigil-stage-0.tmp", "new");
+#ifndef _WIN32
+    char path[1024];
+    path_of(path, sizeof(path), "mv/sub/card.mcd");
+    chmod(path, 0640);
+#endif
+    CHECK(req.rename && req.rename(req.write_ctx, "sub/.sigil-stage-0.tmp", "sub/card.mcd") == 0, "rename failed");
+    CHECK(strcmp(read_text("mv/sub/card.mcd"), "new") == 0, "rename did not replace the file");
+    CHECK(!exists("mv/sub/.sigil-stage-0.tmp"), "rename left its source");
+#ifndef _WIN32
+    struct stat after;
+    stat(path, &after);
+    CHECK((after.st_mode & 07777) == 0640, "rename lost the file's permissions");
+#endif
+    CHECK(req.rename && req.rename(req.write_ctx, "sub/missing.tmp", "sub/card.mcd") != 0, "renaming a missing file worked");
+    CHECK(req.rename && req.rename(req.write_ctx, "sub/card.mcd", "../out.mcd") != 0, "rename left the root");
+    CHECK(strcmp(read_text("mv/sub/card.mcd"), "new") == 0, "a failed rename changed the file");
+    sigil_save_folder_free(folder);
+}
+
+/* `data` holds `needle`. */
+static bool holds_text(const uint8_t *data, size_t len, const char *needle) {
+    size_t n = strlen(needle);
+    for (size_t i = 0; data && i + n <= len; i++) {
+        if (memcmp(data + i, needle, n) == 0) return true;
+    }
+    return false;
+}
+
+/* The temporary files a killed write leaves are never listed or collected,
+ * and opening the folder for sync deletes them. */
+static void test_temp_files(void) {
+    put("tmpf/PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN", "data");
+    put("tmpf/PSP/SAVEDATA/ULUS10064DATA00/.sigil-0badf00d.tmp", "half a write");
+    put("tmpf/PSP/SAVEDATA/ULUS10064DATA00/.sigil-stage-3.tmp", "a staged file");
+    put("tmpf/.sigil-1234abcd.tmp", "half a write");
+    put("tmpf/sigil-kept.tmp", "a name sigil doesn't write");
+
+    sigil_result game = { .struct_version = SIGIL_RESULT_V3 };
+    game.platform = sigil_platform_from_slug("psp");
+    snprintf(game.title_id, sizeof(game.title_id), "ULUS10064");
+    snprintf(game.save_id, sizeof(game.save_id), "ULUS10064");
+    sigil_sync_request req;
+    memset(&req, 0, sizeof(req));
+    req.struct_version = SIGIL_SYNC_REQUEST_V5;
+    req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
+    req.save.layout = "ppsspp";
+    req.save.platform = "psp";
+    req.save.content_path = "game.iso";
+    req.save.result = &game;
+    char root[1024];
+    path_of(root, sizeof(root), "tmpf");
+    sigil_save_folder *folder = NULL;
+    CHECK(sigil_save_folder_open(root, &req.save, &folder) == SIGIL_OK, "sigil_save_folder_open failed");
+    CHECK(listed(&req.save, "PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN"), "the save isn't listed");
+    CHECK(listed(&req.save, "sigil-kept.tmp"), "a file sigil didn't write isn't listed");
+    CHECK(!listed(&req.save, "PSP/SAVEDATA/ULUS10064DATA00/.sigil-0badf00d.tmp") &&
+          !listed(&req.save, "PSP/SAVEDATA/ULUS10064DATA00/.sigil-stage-3.tmp") && !listed(&req.save, ".sigil-1234abcd.tmp"),
+          "a temporary file is listed");
+    sigil_sync_result *r = NULL;
+    CHECK(sigil_collect(&req, &r) == SIGIL_OK && r && r->data, "collect failed");
+    CHECK(r && !holds_text(r->data, r->len, ".sigil-"), "collect took a temporary file into the unit");
+    CHECK(exists("tmpf/.sigil-1234abcd.tmp"), "a listing not opened for sync deleted a temporary file");
+    sigil_save_folder_free(folder);
+
+    sigil_sync_request sync;
+    open_sync("tmpf", &sync, &folder, "ppsspp");
+    CHECK(!exists("tmpf/.sigil-1234abcd.tmp") && !exists("tmpf/PSP/SAVEDATA/ULUS10064DATA00/.sigil-0badf00d.tmp") &&
+          !exists("tmpf/PSP/SAVEDATA/ULUS10064DATA00/.sigil-stage-3.tmp"),
+          "opening for sync kept a temporary file");
+    CHECK(exists("tmpf/sigil-kept.tmp") && strcmp(read_text("tmpf/PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN"), "data") == 0,
+          "opening for sync deleted a save");
+    sigil_save_folder_free(folder);
+    sigil_sync_result_free(r);
+}
+
 static int failing_read(void *ctx, uint64_t off, void *buf, size_t len) {
     (void)ctx;
     if (off > 0) return -1;
@@ -395,6 +477,8 @@ int main(void) {
     test_bases_below();
     test_missing_root();
     test_atomic_replace();
+    test_rename();
+    test_temp_files();
     test_write_from();
     test_write_at();
     test_remove();

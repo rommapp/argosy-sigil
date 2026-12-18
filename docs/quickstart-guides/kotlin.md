@@ -352,8 +352,9 @@ class SigilSyncResult(
                                 //   volume; pass them to `claimed` as they are.
     unownedChanged: Int,        // How many names at the front of unowned are new or rewritten since
                                 //   the last collect.
-    restoreAgain: Boolean,      // The saves the last restore wrote were overwritten.
-                                //   Restore again instead of uploading.
+    restoreAgain: Boolean,      // The saves the last restore wrote were overwritten, or it
+                                //   stopped with some files written. Restore again instead of
+                                //   uploading.
     otherIds: List<SigilOtherId>, // collect, card platforms: other ids on the game's own card.
     profiles: List<SigilProfile>,   // Layouts with profiles: every profile the emulator lists.
     profile: String,            // The profile whose saves were taken or written; "" for none.
@@ -508,6 +509,12 @@ interface SigilStreamFileAccess : SigilFileAccess {
                                                                   //   after this returns.
 }
 
+interface SigilRenameFileAccess : SigilFileAccess {
+    fun rename(root: String, from: String, to: String): Boolean   // Moves from over to, both in one folder,
+                                                                  //   in one step; a move that fails leaves
+                                                                  //   both as they were.
+}
+
 interface SigilReadable : Closeable {
     val size: Long
     fun read(position: Long, buffer: ByteArray, offset: Int,      // Up to length bytes at position; how many
@@ -528,6 +535,17 @@ path or link that leads outside the root
 ([sync.md, Save folders](../sync.md#save-folders)). Any other
 `SigilFileAccess` is walked and called from Kotlin as described here,
 since Android's storage access framework names files by URI, not path.
+
+A restore through a `SigilRenameFileAccess`, as `PosixFileAccess` is,
+changes every file or none: it writes each to `.sigil-stage-<n>.tmp`
+beside it, reads it back, and renames them all only once every one is
+written. Without `rename` it writes each file in place, so a failure part
+way leaves some new and some old. Either way a write that fails raises
+`SigilException.IO` with `problem` naming the file and `state` to store as
+after a restore that succeeded; when files had changed, the next collect
+sets `restoreAgain` ([sync](../sync.md#writing-and-removing)). The
+listing leaves out files named `.sigil-<...>.tmp`, so a write a killed
+process never finished isn't collected.
 
 A restore writes whole files. `restore(..., writesParts = true)` with an
 access that implements `SigilPartFileAccess`, as `PosixFileAccess` does,

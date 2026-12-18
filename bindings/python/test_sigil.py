@@ -341,6 +341,31 @@ def test_restore_writes_the_unit_and_refuses_over_unsynced_changes(tmp_path):
     assert not forced.hardcore_marker
 
 
+@pytest.mark.skipif(not _CAN_DENY_WRITES, reason="write permission doesn't bind here")
+def test_a_restore_that_cant_write_one_folder_changes_neither(tmp_path):
+    game = sigil.result_from_id("psp", "ULUS10064")
+    source, target = tmp_path / "source", tmp_path / "target"
+    for root, text in ((source, b"new"), (target, b"old")):
+        for folder in ("ULUS10064DATA00", "ULUS10064SETTINGS"):
+            (root / "PSP/SAVEDATA" / folder).mkdir(parents=True)
+            (root / "PSP/SAVEDATA" / folder / "DATA.BIN").write_bytes(text)
+    unit = sigil.collect(game, "ppsspp", "game.iso", source)
+    local = sigil.collect(game, "ppsspp", "game.iso", target)
+    locked = target / "PSP/SAVEDATA/ULUS10064SETTINGS"
+    locked.chmod(0o555)
+    try:
+        with pytest.raises(sigil.SigilIOError) as failed:
+            sigil.restore(unit.data, game, "ppsspp", "game.iso", target, state=local.state)
+    finally:
+        locked.chmod(0o755)
+    assert failed.value.problem == "PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN"
+    assert failed.value.state
+    assert (target / "PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN").read_bytes() == b"old"
+    assert not [p for p in target.rglob(".sigil-*")]
+    restored = sigil.restore(unit.data, game, "ppsspp", "game.iso", target, state=failed.value.state)
+    assert restored.identity_hash == unit.identity_hash
+
+
 def test_a_unit_streams_through_a_file_from_collect_to_to_restore_from(tmp_path):
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()

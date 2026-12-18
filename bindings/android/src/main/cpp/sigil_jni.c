@@ -88,9 +88,9 @@ static void load_exception_class(JNIEnv *env) {
     if (g_exception_class) return;
     g_exception_class = global_class(env, "com/nendo/sigil/SigilException");
     if (!g_exception_class) return;
-    /* SigilException(code, message, problem, blocksShort, profiles) */
+    /* SigilException(code, message, problem, blocksShort, state, profiles) */
     g_exception_ctor = find_method(env, g_exception_class, "<init>",
-        "(ILjava/lang/String;Ljava/lang/String;ILjava/util/List;)V");
+        "(ILjava/lang/String;Ljava/lang/String;I[BLjava/util/List;)V");
 }
 
 static bool profile_classes_ready(void) {
@@ -127,10 +127,10 @@ static jobject profile_list(JNIEnv *env, const sigil_save_profile *profiles, siz
 }
 
 /* Throws SigilException for `code`, naming what is at fault when `problem`
- * is given, for a save that didn't fit the blocks it lacked, and the profiles
- * the emulator lists. */
+ * is given, for a save that didn't fit the blocks it lacked, the profiles
+ * the emulator lists, and the state a failed restore hands back, or NULL. */
 static void throw_sigil_problem(JNIEnv *env, int code, const char *problem, uint32_t blocks_short,
-                                const sigil_save_profile *profiles, size_t profile_count) {
+                                const sigil_save_profile *profiles, size_t profile_count, jbyteArray jstate) {
     if ((*env)->ExceptionCheck(env)) return;
     load_exception_class(env);
     jobject jprofiles = g_exception_class && g_exception_ctor ? profile_list(env, profiles, profile_count) : NULL;
@@ -140,7 +140,7 @@ static void throw_sigil_problem(JNIEnv *env, int code, const char *problem, uint
         jstring jmessage = jni_string(env,sigil_strerror(code));
         jstring jproblem = jni_string(env,escaped);
         jobject ex = (*env)->NewObject(env, g_exception_class, g_exception_ctor, (jint)code, jmessage, jproblem,
-                                       (jint)blocks_short, jprofiles);
+                                       (jint)blocks_short, jstate, jprofiles);
         (*env)->DeleteLocalRef(env, jmessage);
         (*env)->DeleteLocalRef(env, jproblem);
         (*env)->DeleteLocalRef(env, jprofiles);
@@ -154,7 +154,7 @@ static void throw_sigil_problem(JNIEnv *env, int code, const char *problem, uint
     if (fallback) (*env)->ThrowNew(env, fallback, sigil_strerror(code));
 }
 
-static void throw_sigil(JNIEnv *env, int code) { throw_sigil_problem(env, code, NULL, 0, NULL, 0); }
+static void throw_sigil(JNIEnv *env, int code) { throw_sigil_problem(env, code, NULL, 0, NULL, 0, NULL); }
 
 static bool jni_pending(JNIEnv *env) { return (*env)->ExceptionCheck(env); }
 
@@ -510,6 +510,7 @@ typedef struct {
     jobject access;
     jstring root;
     bool streams;
+    bool renames;
     bool posix;
     sigil_save_folder *folder;
     sigil_sync_request direct;
@@ -541,6 +542,21 @@ static bool load_part_access_class(JNIEnv *env) {
     if (!g_part_access_class) return false;
     g_part_access_write_at = find_method(env, g_part_access_class, "writeAt", "(Ljava/lang/String;Ljava/lang/String;J[B)Z");
     return g_part_access_write_at != NULL;
+}
+
+/* SigilRenameFileAccess, looked up only to tell whether an access renames, so a restore through it
+ * stages its writes and commits them all or none. */
+static jclass g_rename_access_class = NULL;
+static jmethodID g_rename_access_rename = NULL;
+
+static bool access_renames(JNIEnv *env, jobject access) {
+    if (!g_rename_access_class) g_rename_access_class = global_class(env, "com/nendo/sigil/SigilRenameFileAccess");
+    if (!g_rename_access_class) return false;
+    if (!g_rename_access_rename) {
+        g_rename_access_rename = find_method(env, g_rename_access_class, "rename",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z");
+    }
+    return g_rename_access_rename && (*env)->IsInstanceOf(env, access, g_rename_access_class);
 }
 
 /* A failed or throwing call is an I/O error to sigil; the Java exception is
@@ -642,6 +658,7 @@ static access_ctx access_for(JNIEnv *env, jobject access, jstring root) {
         const char *path = root ? jni_utf8(env, root) : NULL;
         a.posix = true;
         a.streams = true;
+        a.renames = true;
         a.direct.struct_version = SIGIL_SYNC_REQUEST_V5;
         a.direct.save.struct_version = SIGIL_SAVE_REQUEST_V1;
         a.direct.save.listing = no_listing;
@@ -650,6 +667,7 @@ static access_ctx access_for(JNIEnv *env, jobject access, jstring root) {
         return a;
     }
     a.streams = access && load_stream_classes(env) && (*env)->IsInstanceOf(env, access, g_stream_access_class);
+    a.renames = access && access_renames(env, access);
     return a;
 }
 
@@ -1294,6 +1312,19 @@ static int remove_member(void *ctx, const char *relative_path) {
     return !access_threw(env) && ok ? 0 : -1;
 }
 
+static int rename_member(void *ctx, const char *from, const char *to) {
+    access_ctx *a = (access_ctx *)ctx;
+    if (a->posix) return a->folder ? a->direct.rename(a->direct.write_ctx, from, to) : -1;
+    JNIEnv *env = a->env;
+    jstring jfrom = jni_string(env, from);
+    jstring jto = jfrom ? jni_string(env, to) : NULL;
+    jboolean ok = jto ? (*env)->CallBooleanMethod(env, a->access, g_rename_access_rename, a->root, jfrom, jto)
+                      : JNI_FALSE;
+    if (jfrom) (*env)->DeleteLocalRef(env, jfrom);
+    if (jto) (*env)->DeleteLocalRef(env, jto);
+    return !access_threw(env) && ok ? 0 : -1;
+}
+
 /* Hands `src` to SigilStreamFileAccess.writeFrom as a Sigil.NativeReadable, closed once writeFrom
  * returns, since `src` is valid only for this call. */
 static int write_member_from(void *ctx, const char *relative_path, const sigil_io *src) {
@@ -1550,6 +1581,7 @@ static bool sync_begin(JNIEnv *env, const sync_args *a, sync_call *c) {
     req->write_ctx = &c->actx;
     req->write_at = a->writes_parts ? write_member_at : NULL;
     req->write_from = c->actx.streams ? write_member_from : NULL;
+    req->rename = c->actx.renames ? rename_member : NULL;
     c->valid = claims_valid && c->companions != NULL;
     return true;
 }
@@ -1591,7 +1623,9 @@ static jobject sync_finish(JNIEnv *env, sync_call *c, int rc, sigil_sync_result 
     uint32_t blocks_short = 0;
     sigil_save_profile *profiles = NULL;
     size_t profile_count = 0;
+    jbyteArray jfailed_state = NULL;
     if (rc != SIGIL_OK && r) {
+        if (r->state && !jni_pending(env)) jfailed_state = byte_array(env, r->state, r->state_len);
         memcpy(problem, r->problem, sizeof(problem));
         problem[sizeof(problem) - 1] = '\0';
         blocks_short = r->blocks_short;
@@ -1623,7 +1657,7 @@ static jobject sync_finish(JNIEnv *env, sync_call *c, int rc, sigil_sync_result 
     jni_free(c->unit_name);
     free(c->goodname);
 
-    if (rc != SIGIL_OK) throw_sigil_problem(env, rc, problem, blocks_short, profiles, profile_count);
+    if (rc != SIGIL_OK) throw_sigil_problem(env, rc, problem, blocks_short, profiles, profile_count, jfailed_state);
     free(profiles);
     if (rc != SIGIL_OK) return NULL;
     if (binding_broken) throw_binding_broken(env, "SigilSyncResult or SigilProfile");

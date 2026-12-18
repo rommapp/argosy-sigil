@@ -1278,6 +1278,16 @@ typedef Dartsigil_save_write_from_fnFunction = int Function(
     ffi.Pointer<sigil_io> src);
 typedef sigil_save_write_from_fn
     = ffi.Pointer<ffi.NativeFunction<sigil_save_write_from_fnFunction>>;
+typedef sigil_save_rename_fnFunction = ffi.Int Function(
+    ffi.Pointer<ffi.Void> ctx,
+    ffi.Pointer<ffi.Char> from,
+    ffi.Pointer<ffi.Char> to);
+typedef Dartsigil_save_rename_fnFunction = int Function(
+    ffi.Pointer<ffi.Void> ctx,
+    ffi.Pointer<ffi.Char> from,
+    ffi.Pointer<ffi.Char> to);
+typedef sigil_save_rename_fn
+    = ffi.Pointer<ffi.NativeFunction<sigil_save_rename_fnFunction>>;
 
 final class sigil_unit_sink extends ffi.Struct {
   @ffi.Uint32()
@@ -1349,6 +1359,8 @@ final class sigil_sync_request extends ffi.Struct {
   external sigil_save_write_from_fn write_from;
 
   external ffi.Pointer<ffi.Char> unit_name;
+
+  external sigil_save_rename_fn rename;
 }
 
 final class sigil_sync_result extends ffi.Struct {

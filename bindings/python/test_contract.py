@@ -160,6 +160,12 @@ _SYNC_FIELDS = {
     "other ids": ("otherIds", "other_ids", "OtherIDs", "final List<SigilOtherId> otherIds;"),
     "other id save count": ("val saves: Int", "saves: int", "Saves int", "final int saves;"),
     "problem": ("problem", "problem", "Problem:", "final String problem;"),
+    "state of a failed restore": (
+        "val state: ByteArray? = null,",
+        "state: bytes | None = None",
+        "State       []byte",
+        "final Uint8List? state;",
+    ),
     "blocks short": ("blocksShort", "blocks_short", "BlocksShort", "final int blocksShort;"),
     "repair": ("repair", "repair", "Repair", "bool repair ="),
     "ask for part writes": (
@@ -744,6 +750,26 @@ def test_dart_maps_every_error_code_to_its_exception():
     assert sorted(dart) == sorted(codes), f"Dart maps {sorted(dart)}"
     for code, name in dart.items():
         assert name.lower() == code.replace("_", "").lower(), f"SIGIL_ERR_{code} throws Sigil{name}Exception"
+
+
+def _c_struct_fields(text: str, struct: str) -> list[str]:
+    block = re.search(rf"typedef struct \{{((?:(?!typedef struct).)*?)\}} {struct};", text, re.DOTALL)
+    assert block, f"{struct} not found"
+    body = re.sub(r"/\*.*?\*/", "", block.group(1), flags=re.DOTALL)
+    return [re.findall(r"(\w+)(?:\[[^\]]*\])?\s*$", decl.strip())[0] for decl in body.split(";") if decl.strip()]
+
+
+def test_the_sync_request_has_the_header_fields_in_every_mirror():
+    """build_sigil.py and bindings.g.dart restate sigil_sync_request; a field the header adds and a
+    mirror lacks makes the binding's struct shorter than the one sigil reads, so sigil reads the
+    missing callback (rename) from past its end."""
+    header = _c_struct_fields(HEADER.read_text(), "sigil_sync_request")
+    cdef = _c_struct_fields((ROOT / "bindings" / "python" / "build_sigil.py").read_text(), "sigil_sync_request")
+    assert cdef == header, f"build_sigil.py declares {cdef}, sigil.h {header}"
+    dart = re.search(r"final class sigil_sync_request extends ffi\.Struct \{(.*?)\n\}", DART_GENERATED.read_text(), re.DOTALL)
+    assert dart, "sigil_sync_request not in bindings.g.dart"
+    dart_fields = re.findall(r"external [\w.<>]+ (\w+);", dart.group(1))
+    assert dart_fields == header, f"bindings.g.dart declares {dart_fields}, sigil.h {header}; run ffigen"
 
 
 def test_dart_ffi_declarations_cover_the_header():

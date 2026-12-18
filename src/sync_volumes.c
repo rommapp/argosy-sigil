@@ -246,9 +246,12 @@ int sigil_sync_collect_volumes(sigil_sync_ctx *x, sigil_sync_result *r) {
 /* A shared volume takes an inject only when nothing on it changed since the
  * last collect or restore saw it: SIGIL_ERR_UNCOLLECTED, naming the volume
  * in r->problem, otherwise. A volume holding saves that neither has seen is
- * refused the same way; an empty one is not. */
+ * refused the same way; an empty one is not. After a restore of the game
+ * that stopped with some of its files written, the volumes hold sigil's own
+ * writes and are taken as they are. */
 static int check_unchanged(const sigil_sync_ctx *x, const volume_set *s, const sigil_sync_saves *local,
                            sigil_sync_result *r) {
+    if (sigil_sync_state_get(&x->state, "unfinished", x->game)) return SIGIL_OK;
     for (size_t v = 0; v < s->count; v++) {
         if (s->files[v].target.per_game || sigil_sync_count_where(local, -1, v) == 0) continue;
         char all[33];

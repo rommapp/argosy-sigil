@@ -408,8 +408,9 @@ type SyncResult struct {
     Unowned      []string  // Saturn, Sega CD, Dreamcast: the saves on a shared volume no owner rule gives
                            //   a game, for the user to claim. They stay on the volume.
     UnownedChanged int     // How many names at the front of Unowned are new or rewritten since the last collect.
-    RestoreAgain bool      // The saves the last Restore wrote were overwritten.
-                           //   Restore again instead of uploading.
+    RestoreAgain bool      // The saves the last Restore wrote were overwritten, or it
+                           //   stopped with some files written. Restore again instead of
+                           //   uploading.
     OtherIDs     []OtherID         // Collect, card platforms: other ids on the game's own card.
     Profiles     []Profile         // Layouts with profiles: every profile the emulator lists.
     Profile      string            // The profile whose saves were taken or written; "" for none.

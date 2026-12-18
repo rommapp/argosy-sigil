@@ -671,6 +671,12 @@ typedef int (*sigil_save_write_at_fn)(void *ctx, const char *relative_path, uint
  * stays valid only for the call. */
 typedef int (*sigil_save_write_from_fn)(void *ctx, const char *relative_path, const sigil_io *src);
 
+/* Moves the file `from` over the file `to`, both of the save root and in one
+ * folder, replacing `to` in one step, as rename(2) and MoveFileExW do;
+ * returns 0 once the move is stored. A move that fails leaves both files as
+ * they were. */
+typedef int (*sigil_save_rename_fn)(void *ctx, const char *from, const char *to);
+
 /* Where sigil_collect_to puts the unit. write_at stores `len` bytes at byte
  * `offset` of the unit and returns 0, anything else to stop the collect with
  * SIGIL_ERR_IO. Collect writes the unit front to back, except that it writes
@@ -758,6 +764,16 @@ typedef struct {
                                                unit's bytes do. NULL, or a name that matches none of these, has
                                                a lone pak go to pak 1, SRAM and flash read in bus order, and a
                                                raw volume go to the platform's main device */
+    sigil_save_rename_fn  rename;           /* restore, optional: called with write_ctx. With it a restore is all
+                                               or nothing: it writes each file to a temporary file beside it
+                                               (`.sigil-stage-<n>.tmp`), through write or write_from, and reads it
+                                               back; only once every file is written and verified does it rename
+                                               each over its file and make the removals, in the order it wrote
+                                               them. A restore that fails before then removes its temporary files
+                                               through `remove` and leaves every file as it was. NULL has restore
+                                               write each file in place, one after another, so a failure can
+                                               leave some files new and some old (docs/sync.md, "Writing and
+                                               removing") */
 } sigil_sync_request;
 
 typedef struct {
@@ -779,8 +795,12 @@ typedef struct {
                                                   claim (docs/sync.md, "Unclaimed saves"). They stay on the volume */
     size_t    unowned_count;
     int       restore_again;                   /* collect: 1 when the saves the last restore wrote were overwritten,
-                                                  as a core does when it unloads after the restore */
-    char      problem[SIGIL_SAVE_PATH_MAX];    /* with SIGIL_ERR_NO_SPACE or _REGION, the save at fault; with
+                                                  as a core does when it unloads after the restore, or when the
+                                                  last restore stopped with some of its files written; `changed`
+                                                  is then 0 */
+    char      problem[SIGIL_SAVE_PATH_MAX];    /* with SIGIL_ERR_IO from restore, the file a write, read-back,
+                                                  rename or removal failed on, or empty when none did; with
+                                                  SIGIL_ERR_NO_SPACE or _REGION, the save at fault; with
                                                   SIGIL_ERR_DAMAGED, the damaged file; with
                                                   SIGIL_ERR_UNCOLLECTED, the volume; with
                                                   SIGIL_ERR_NO_TARGET, the unit member with no file; with
@@ -881,7 +901,12 @@ SIGIL_API int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_
  *                          send, or sends empty, and the emulator has no default for (xemu's
  *                          hdd_path); `problem` names the option's key. Collect refuses the same
  *                          way. Any other bad request returns it with `problem` empty and *out NULL.
- * With these, *out is set as well; free it as usual. */
+ * With these, *out is set as well; free it as usual.
+ * A write, read-back, rename or removal that fails is SIGIL_ERR_IO with *out set, `problem`
+ * naming the file and `state` filled: store it as after a restore that succeeded. With
+ * req->rename nothing was written unless a rename or removal failed. When files were written,
+ * the state records the restore as unfinished: the next collect sets `restore_again` instead of
+ * `changed`, and the next restore takes the files on disk as sigil's own, raising no conflict. */
 SIGIL_API int  sigil_restore(const sigil_sync_request *req, const uint8_t *unit, size_t unit_len,
                              sigil_sync_result **out);
 /* sigil_restore, reading the unit through `unit`, whose size must be known. On a layout with
@@ -920,7 +945,9 @@ typedef struct sigil_save_folder sigil_save_folder;
  *                           directory spells it, under the subfolder as the
  *                           layout spells it, so on a case-insensitive file
  *                           system a subfolder found under another case is
- *                           listed in the layout's case.
+ *                           listed in the layout's case. The temporary
+ *                           files sigil writes, named `.sigil-<...>.tmp`,
+ *                           are never listed.
  *   open, open_ctx          opens a listed file for reading.
  *   root_path               `root`, when NULL.
  * The folder need not exist: it lists as empty. `root` is taken as given;
@@ -933,7 +960,10 @@ typedef struct sigil_save_folder sigil_save_folder;
  * listed; SIGIL_ERR_INVALID_ARG for a NULL argument. */
 SIGIL_API int  sigil_save_folder_open(const char *root, sigil_save_request *req, sigil_save_folder **out);
 /* sigil_save_folder_open for `req->save`, also filling write, write_at,
- * write_from, remove and write_ctx. write and write_from write a temporary file
+ * write_from, remove, rename and write_ctx, and deleting the `.sigil-<...>.tmp`
+ * files a write that never finished left in the folders it lists. rename moves
+ * the file over its target, which keeps its permissions, and stores the
+ * folder. write and write_from write a temporary file
  * in the target's folder, store it (fsync, FlushFileBuffers), then rename it
  * over the target (rename(2), ReplaceFileW), keeping the target's permissions,
  * and make the folders above it. A target that is a link inside `root` is
