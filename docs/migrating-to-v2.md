@@ -328,7 +328,7 @@ the release image and the root `Dockerfile:77` for the dev image.
 
 - Pin `SIGIL_VERSION` to the `v2.0.0` tag in both Dockerfiles, which must
   name the same version, or install the release's musllinux abi3 wheel,
-  and run the backend tests against `v2.0.0-rc.1` first.
+  and run the backend tests against `v2.0.0-rc.2` first.
 - Drop `mode`. `sigil_restore.py:20` (`_UNMANAGED`), the `mode` parameter
   and argument at `:212` and `:225`, and the `mode=_UNMANAGED` collect and
   restore in `_merge` at `:339` and `:351`; also `mode="unmanaged"` in
