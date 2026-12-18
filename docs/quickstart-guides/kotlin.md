@@ -54,11 +54,11 @@ open the content (a key file older than the dump, or a wrong header key)
 
 Store `titleId`, `saveId`, `rawSerial`, `platformSlug`, `features` and,
 for N64, the three `n64*` fields. Rebuild the result from them later, or
-build one for a platform sigil cannot extract (Sega CD returns null):
+build one for a platform sigil cannot extract (Nintendo DS returns null):
 
 ```kotlin
 SigilResult.persisted(
-    platformSlug: String,     // required. Slug from identification.md, or segacd, fds.
+    platformSlug: String,     // required. Slug from identification.md, or nds, fds.
     titleId: String,          // required. Stored titleId, or "" when the platform has none.
     saveId: String,           // required. Stored saveId, or "" when the platform has none.
     features: Int,            // required. Stored features, or 0.

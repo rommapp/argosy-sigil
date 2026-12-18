@@ -201,6 +201,8 @@ const (
 	PlatformSNES      Platform = C.SIGIL_PLATFORM_SNES
 	PlatformN64       Platform = C.SIGIL_PLATFORM_N64
 	PlatformGBA       Platform = C.SIGIL_PLATFORM_GBA
+	PlatformSaturn    Platform = C.SIGIL_PLATFORM_SATURN
+	PlatformSegaCD    Platform = C.SIGIL_PLATFORM_SEGACD
 )
 
 // FeatureRTC marks a cart with a real-time clock; a libretro frontend

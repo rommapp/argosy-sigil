@@ -110,7 +110,7 @@ void main() {
   test('platform slugs round trip', () {
     for (final slug in [
       'psp', 'psx', 'ps2', 'psvita', 'switch', '3ds', 'wii', 'wiiu', 'gamecube', 'ps3', //
-      'xbox360', 'dreamcast', 'xbox', 'gb', 'gbc', 'snes', 'gba',
+      'xbox360', 'dreamcast', 'xbox', 'gb', 'gbc', 'snes', 'gba', 'saturn', 'segacd',
     ]) {
       final platform = platformFromSlug(slug);
       expect(platform, isNot(0), reason: slug);

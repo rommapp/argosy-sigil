@@ -61,11 +61,11 @@ file older than the dump, or a wrong header key)
 
 Store `TitleID`, `SaveID`, `RawSerial`, `PlatformSlug`, `Features` and,
 for N64, the three `N64*` fields. Rebuild the result from them later, or
-build one for a platform sigil cannot extract (Sega CD returns an error):
+build one for a platform sigil cannot extract (Nintendo DS returns an error):
 
 ```go
 sigil.PersistedResult(
-    platformSlug string,   // required. Slug from identification.md, or segacd, fds.
+    platformSlug string,   // required. Slug from identification.md, or nds, fds.
     titleID string,        // required. Stored TitleID, or "" when the platform has none.
     saveID string,         // required. Stored SaveID, or "" when the platform has none.
     features uint32,       // required. Stored Features, or 0.

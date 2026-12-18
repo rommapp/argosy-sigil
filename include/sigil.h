@@ -120,7 +120,15 @@ typedef enum {
     SIGIL_PLATFORM_N64,
     /* Like GB: saves key on the content file's stem, and extraction reads
      * the ROM only for SIGIL_FEATURE_* facts. */
-    SIGIL_PLATFORM_GBA
+    SIGIL_PLATFORM_GBA,
+    /* title_id and raw_serial are the disc header's product number. Saturn
+     * and Sega CD emulators name saves after the content file; the save-name
+     * table reads the id to give a shared volume's saves their game. */
+    SIGIL_PLATFORM_SATURN,
+    /* raw_serial is the disc header's type and product field as it is
+     * spelled (`GM G-6005  -00`); title_id is that product field without
+     * its spaces (`G-6005-00`). */
+    SIGIL_PLATFORM_SEGACD
 } sigil_platform;
 
 /* Cart facts read from the ROM header that change what a save unit holds.

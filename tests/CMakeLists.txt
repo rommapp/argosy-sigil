@@ -42,6 +42,8 @@ sigil_add_test(unit_result_from_id)
 sigil_add_test(unit_ps2)
 set_tests_properties(unit_ps2 PROPERTIES TIMEOUT 30)
 sigil_add_test(unit_dreamcast)
+sigil_add_test(unit_saturn)
+sigil_add_test(unit_segacd)
 sigil_add_test(unit_xbox)
 sigil_add_test(unit_ps3_iso)
 sigil_add_test(unit_ps3_pkg)
@@ -127,7 +129,7 @@ foreach(t integration_card_ps1 integration_card_ps2 integration_card_gamecube
           integration_sync_companions integration_sync_profiles integration_sync_n64 integration_sync_gb
           integration_sync_nds integration_sync_genesis integration_sync_gba integration_sync_xbox
           integration_sync_cdi
-          integration_ps3)
+          integration_ps3 integration_saturn integration_segacd)
     sigil_add_test(${t})
     target_include_directories(${t} PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_compile_definitions(${t} PRIVATE

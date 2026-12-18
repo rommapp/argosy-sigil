@@ -129,6 +129,8 @@ set(SIGIL_SOURCES
     src/wii_disc.c
     src/xbox360.c
     src/dreamcast.c
+    src/saturn.c
+    src/segacd.c
     src/xbox.c
     src/xdvdfs.c
     src/threeds.c

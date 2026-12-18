@@ -5,14 +5,32 @@ sigil collects and restores genesis_plus_gx's backup RAM volumes, per game and s
 
 ## Identification
 
-sigil has no Sega CD extractor. Rebuild a result later, or build for a
-platform sigil cannot extract (Sega CD returns
-`SIGIL_ERR_UNKNOWN_PLATFORM`), by filling a zeroed result with the stored
-`title_id`, `save_id` and `features` (see [Identification](../identification.md)).
+sigil reads the product field from the header in the first sector of the
+disc's data track, from a `.chd`, a `.cue` and its data track, a
+data-track `.bin` or an `.iso`. These extensions are shared with other
+consoles, so the platform has to be named (`segacd`). The sector must
+start with `SEGADISCSYSTEM`. Genesis Plus GX reads it as a Mega Drive
+header: a 2-byte type at 0x180 and a 12-byte product field at 0x182.
 
-Row platforms use the slugs in the platform table plus `segacd` and
-`fds`. Callers may pass their own forms: `scd`, `sega_cd`, `sega-cd`,
-`mega_cd`, `mega-cd`, `megacd` resolve to `segacd`.
+- `raw_serial` is the 14 bytes from 0x180 as the disc spells them, trailing
+  spaces trimmed: `GM G-6005  -00`.
+- `title_id` (and `save_id`) is the product field with every space
+  removed: `G-6005-00`. Discs place the spaces anywhere (`T-93175 -00`,
+  `G-6034- 00`), so removing them is the only form two spellings of
+  one code share. The version suffix stays: some discs have none
+  (`MK-4657`), and on others the product runs past 0x18D and the field cuts
+  it (`T-153015-0` for Loadstar (USA), `T-23015-` for Mansion of Hidden
+  Souls (USA)), so nothing in the field says where the code ends.
+
+The save-name table keys Sega CD rows by the code alone (`G-6005`) and
+matches an id that is that code followed by nothing or by `-` and a
+version, after dropping spaces and a `GM ` or `AI ` type, so it matches
+`title_id` and `raw_serial` alike. A header with no printable product
+field gives no id.
+
+`sigil_platform_from_slug` and layout rows both take `segacd` and the
+caller's own forms: `scd`, `sega_cd`, `sega-cd`, `mega_cd`, `mega-cd`,
+`megacd` resolve to `segacd`.
 
 ## Save layouts
 
@@ -98,4 +116,5 @@ Karlsson, used under the MIT license; the notice is in
 
 ## Open items
 
+- A `.m3u` isn't read for an id; extract each disc it lists.
 - The save-name table covers some games only: a scan of Saturn discs found the names a game writes for about 44% of them, and Sega CD is unmeasured. A save no name matches comes back in `holding` for the user to claim.

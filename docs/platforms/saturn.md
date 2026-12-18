@@ -5,9 +5,19 @@ sigil collects and restores the backup RAM volumes of Beetle Saturn, Kronos, yab
 
 ## Identification
 
-sigil has no Saturn extractor. Build the result from the stored `title_id`
-and `features` as for Sega CD (see [Identification](../identification.md)).
-Layout rows take `saturn` as the platform slug.
+sigil reads the product number from the IP.BIN header in the first sector
+of the disc's data track, from a `.chd`, a `.cue` and its data track, a
+data-track `.bin` or an `.iso`. These extensions are shared with other
+consoles, so the platform has to be named (`saturn`). The header must start
+with `SEGA SEGASATURN`; the product number begins at 0x20 and ends at the
+version that follows it (`T-17701G  V1.000` gives `T-17701G`), as Beetle
+Saturn reads it. The version doesn't sit at the same offset on every disc
+(`MK-81029V1.000` on Battle Arena Toshinden Remix (USA)), and a disc with
+no version gives the 16 bytes from 0x20, trimmed. A header with no
+printable product number gives no id. `title_id`, `raw_serial` and
+`save_id` are all the product number; `usage` is `file-prefix`, since the
+cores name saves after the content file. The save-name table reads
+`title_id` as it is. Layout rows take `saturn` as the platform slug.
 
 ## Save layouts
 
@@ -101,5 +111,6 @@ cart file.
 
 ## Open items
 
+- A `.m3u` isn't read for an id; extract each disc it lists.
 - The save-name table covers some games only: a scan of Saturn discs found the names a game writes for about 44% of them, and Sega CD is unmeasured. A save no name matches comes back in `holding` for the user to claim.
 - ST-V under Kronos (`kronos/stv/{stem}.ram`) is not a Saturn volume and has no row.

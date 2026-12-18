@@ -75,11 +75,11 @@ the content (a key file older than the dump, or a wrong header key)
 
 Store `titleId`, `saveId`, `rawSerial`, `platformSlug`, `features` and, for
 N64, the three `n64*` fields. Rebuild the result from them later, or build
-one for a platform sigil cannot extract (Sega CD throws):
+one for a platform sigil cannot extract (Nintendo DS throws):
 
 ```dart
 SigilResult.persisted({
-  required String platformSlug,  // Slug from identification.md, or segacd, fds.
+  required String platformSlug,  // Slug from identification.md, or nds, fds.
   required String titleId,       // Stored titleId, or "" when the platform has none.
   required String saveId,        // Stored saveId, or "" when the platform has none.
   required int features,         // Stored features, or 0.

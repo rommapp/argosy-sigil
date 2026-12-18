@@ -67,8 +67,8 @@ standalone N64 emulators name saves from them.
 
 Store `title_id`, `save_id`, `raw_serial`, the platform slug, `features`
 and, for N64, the three `n64_*` fields. Rebuild the result from them
-later, or build one for a platform sigil cannot extract (Sega CD returns
-`SIGIL_ERR_UNKNOWN_PLATFORM`), by filling a zeroed result:
+later, or build one for a platform sigil cannot extract (Nintendo DS
+returns `SIGIL_ERR_UNKNOWN_PLATFORM`), by filling a zeroed result:
 
 ```c
 sigil_result game = { .struct_version = SIGIL_RESULT_V4, .features = stored_features };
@@ -105,7 +105,7 @@ typedef struct {
     uint32_t struct_version;              /* SIGIL_SAVE_REQUEST_V1 */
     const char *layout;                   /* required. Layout id of the emulator running the game; see
                                              below. */
-    const char *platform;                 /* optional. Slug from identification.md, or segacd, fds.
+    const char *platform;                 /* optional. Slug from identification.md, or nds, fds.
                                              Rows limited to one platform match only when it is given. */
     const char *content_path;             /* required. The path you handed the emulator, verbatim: rom,
                                              .m3u, .cue, .chd, or archive.zip#member.ext when a member was

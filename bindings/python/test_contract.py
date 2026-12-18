@@ -619,10 +619,14 @@ def _dart_enum(name: str, prefix: str) -> dict[str, str]:
     return {c_name: dart_name for dart_name, c_name in pairs}
 
 
-def _c_enum_names(enum: str, prefix: str) -> list[str]:
-    block = re.search(rf"typedef enum\s*\{{(.*?)\}}\s*{enum};", HEADER.read_text(), re.DOTALL)
-    assert block, f"{enum} not found in sigil.h"
+def _c_enum_names_in(source: Path, enum: str, prefix: str) -> list[str]:
+    block = re.search(rf"typedef enum\s*\{{(.*?)\}}\s*{enum};", source.read_text(), re.DOTALL)
+    assert block, f"{enum} not found in {source.name}"
     return re.findall(rf"{prefix}_(\w+)", block.group(1))
+
+
+def _c_enum_names(enum: str, prefix: str) -> list[str]:
+    return _c_enum_names_in(HEADER, enum, prefix)
 
 
 @pytest.mark.parametrize(
@@ -645,6 +649,21 @@ def test_dart_enums_take_every_c_value(dart_enum, c_enum, prefix):
     assert sorted(dart) == sorted(_c_enum_names(c_enum, prefix)), f"{dart_enum} covers {sorted(dart)}"
     for c_name, dart_name in dart.items():
         assert dart_name == _lower_camel(c_name), f"{dart_enum}.{dart_name} takes {prefix}_{c_name}"
+
+
+def test_every_binding_names_every_platform():
+    """Kotlin and Dart pass platforms as slugs, which sigil.c's slug table names; Python and Go take
+    the values from the C enum, which cffi knows only when build_sigil.py declares it. A platform
+    added in C and missed in one of them can't be named there."""
+    platforms = _c_enum_names("sigil_platform", "SIGIL_PLATFORM")
+    slugs = set(re.findall(r"\{ SIGIL_PLATFORM_(\w+),\s*\"", (ROOT / "src" / "sigil.c").read_text()))
+    assert slugs == set(platforms), f"sigil.c slugs cover {sorted(slugs)}, sigil.h {sorted(platforms)}"
+    cdef = _c_enum_names_in(ROOT / "bindings" / "python" / "build_sigil.py", "sigil_platform", "SIGIL_PLATFORM")
+    assert cdef == platforms, f"build_sigil.py declares {cdef}, sigil.h {platforms}"
+    go = re.findall(r"\bPlatform\w+\s+Platform = C\.SIGIL_PLATFORM_(\w+)", GO.read_text())
+    assert go == platforms, f"Go Platform* constants {go} disagree with sigil.h {platforms}"
+    dart = re.findall(r"static const SIGIL_PLATFORM_(\w+) = \d+;", DART_GENERATED.read_text())
+    assert dart == platforms, f"bindings.g.dart {dart} disagrees with sigil.h {platforms}; run ffigen in bindings/dart"
 
 
 def test_dart_names_every_feature_bit():

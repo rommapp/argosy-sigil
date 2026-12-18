@@ -335,7 +335,8 @@ static int parse_stem(const char *stem, size_t len, sigil_platform platform, sig
         break;
     default:
         /* A named platform with no naming pattern of its own: Dreamcast,
-         * whose filenames carry no bracketed product number, Xbox, Xbox 360
+         * Saturn and Sega CD, whose filenames carry no bracketed product
+         * number, Xbox, Xbox 360
          * and the cartridge consoles. The patterns above would hand back
          * another console's serial under it (a PS2 or PSP serial for a
          * Dreamcast disc). No pattern is better than a wrong one, and the

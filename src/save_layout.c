@@ -757,9 +757,12 @@ const char *sigil_layout_platform(const char *slug) {
     if (strcmp(slug, "ps1") == 0 || strcmp(slug, "playstation") == 0) return "psx";
     if (strcmp(slug, "famicom_disk_system") == 0 || strcmp(slug, "fds") == 0) return "fds";
     if (strcmp(slug, "dc") == 0) return "dreamcast";
-    if (strcmp(slug, "switch2") == 0) return "switch";
+    if (strcmp(slug, "switch2") == 0 || strcmp(slug, "nsw") == 0) return "switch";
     if (strcmp(slug, "ngc") == 0 || strcmp(slug, "gc") == 0) return "gamecube";
     if (strcmp(slug, "vita") == 0) return "psvita";
+    if (strcmp(slug, "n3ds") == 0) return "3ds";
+    if (strcmp(slug, "x360") == 0) return "xbox360";
+    if (strcmp(slug, "xbx") == 0) return "xbox";
     if (strcmp(slug, "sega32") == 0) return "32x";
     if (strcmp(slug, "mastersystem") == 0) return "sms";
     if (strcmp(slug, "gg") == 0) return "gamegear";

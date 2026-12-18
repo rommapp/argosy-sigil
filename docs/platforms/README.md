@@ -35,8 +35,8 @@ save folder; sigil never searches the drive.
 | Wii U | [wiiu](wiiu.md) | `wiiu` | yes | synced |
 | Switch | [switch](switch.md) | `switch` | yes | synced |
 | Mega Drive, 32X, Master System, Game Gear | [genesis](genesis.md) | `genesis`, `32x`, `sms`, `gamegear` | no | synced |
-| Sega CD | [segacd](segacd.md) | `segacd` (layout rows) | no | synced |
-| Saturn | [saturn](saturn.md) | `saturn` (layout rows) | no | synced |
+| Sega CD | [segacd](segacd.md) | `segacd` | yes | synced |
+| Saturn | [saturn](saturn.md) | `saturn` | yes | synced |
 | Dreamcast | [dreamcast](dreamcast.md) | `dreamcast` | yes | synced |
 | Xbox | [xbox](xbox.md) | `xbox` | yes | synced |
 | Xbox 360 | [xbox360](xbox360.md) | `xbox360` | yes | synced |

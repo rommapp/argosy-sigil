@@ -82,6 +82,8 @@ func TestPlatformSlugRoundtrip(t *testing.T) {
 		{PlatformGBC, "gbc"},
 		{PlatformSNES, "snes"},
 		{PlatformGBA, "gba"},
+		{PlatformSaturn, "saturn"},
+		{PlatformSegaCD, "segacd"},
 	}
 	for _, c := range cases {
 		if got := c.p.Slug(); got != c.slug {

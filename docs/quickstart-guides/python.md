@@ -54,11 +54,11 @@ file older than the dump, or a wrong header key)
 
 Store `title_id`, `save_id`, `raw_serial`, `platform`, `features` and,
 for N64, the three `n64_*` fields. Rebuild the result from them later, or
-build one for a platform sigil cannot extract (Sega CD raises):
+build one for a platform sigil cannot extract (Nintendo DS raises):
 
 ```python
 sigil.SigilResult.persisted(
-    platform: str,      # required. Slug from identification.md, or segacd, fds.
+    platform: str,      # required. Slug from identification.md, or nds, fds.
     title_id: str,      # required. Stored title_id, or "" when the platform has none.
     save_id: str,       # required. Stored save_id, or "" when the platform has none.
     features: int,      # required. Stored features, or 0.

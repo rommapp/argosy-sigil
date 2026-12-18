@@ -79,6 +79,8 @@ without you re-deriving it.
 | `xbox` | Xbox | `.xiso`, `.xiso.iso`, `.iso` (needs hint), extracted game folder or `.xbe` | `TT-027` (XBE certificate title id) | folder-exact | experimental |
 | `xbox360` | Xbox 360 | `.zar`, `.iso` (needs hint), extracted game folder or `.xex` | `4D5307DC` (4-byte XEX title_id, hex) | folder-exact | experimental |
 | `dreamcast` | Dreamcast | `.chd`, `.iso`, `.gdi`, `.cue`, data track `.bin` | `T-8111N` (IP.BIN product number) | file-prefix | experimental |
+| `saturn` | Saturn | `.chd`, `.iso`, `.cue`, data track `.bin` (needs hint) | `T-17701G` (IP.BIN product number) | file-prefix | |
+| `segacd` | Sega CD / Mega CD | `.chd`, `.iso`, `.cue`, data track `.bin` (needs hint) | `G-6005-00` (header product field without spaces; `raw_serial` `GM G-6005  -00`) | file-prefix | |
 | `gb` | Game Boy | `.gb`, `.sgb` | none; sets `features` | file-prefix | |
 | `gbc` | Game Boy Color | `.gbc` | none; sets `features` | file-prefix | |
 | `snes` | Super Nintendo | `.sfc`, `.smc` | none; sets `features` | file-prefix | |
@@ -97,7 +99,8 @@ still follows the file.
 
 The slugs are stable. Argosy's shorter internal identifiers (`dc`,
 `ngc`, `gc`, `vita`, `n3ds`, `nsw`, `x360`, `xbx`, `sfc`, `sfam`) and
-`ps1`, `playstation` resolve as aliases of the canonical slugs above.
+`ps1`, `playstation`, `scd`, `sega_cd`, `sega-cd`, `mega_cd`, `mega-cd`,
+`megacd` resolve as aliases of the canonical slugs above.
 
 A `.zip` holding any of the formats above is read in place, with no
 extraction step: sigil opens the archive's member, resolves the platform
@@ -125,8 +128,8 @@ only when you name nothing. Check `source` on the result: `binary` means
 the id came from file content, `filename` means every binary path failed
 and a naming pattern was scanned instead. Only the named platform's own
 pattern is scanned, whether you or the extension named it. PS3 reads the
-PSP pattern (`[BLUS31426]`); Xbox, Xbox 360, Dreamcast and the cartridge
-consoles have none, so a name gives them no id. Every pattern is tried
+PSP pattern (`[BLUS31426]`); Xbox, Xbox 360, Dreamcast, Saturn, Sega CD
+and the cartridge consoles have none, so a name gives them no id. Every pattern is tried
 only when nothing names the platform.
 
 ## Known ids

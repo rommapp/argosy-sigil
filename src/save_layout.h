@@ -147,7 +147,8 @@ typedef struct {
                                                  saves are its UDATA and TDATA folders on the image's E: */
 } sigil_layout;
 
-/* The slug layout rows use for `slug`: "scd" and "mega_cd" give "segacd",
+/* The canonical slug for `slug`, which layout rows and
+ * sigil_platform_from_slug both read: "scd" and "mega_cd" give "segacd",
  * "ps1" gives "psx", "sega32" "32x", "mastersystem" "sms", "gg" "gamegear".
  * Other slugs come back as given. */
 const char *sigil_layout_platform(const char *slug);

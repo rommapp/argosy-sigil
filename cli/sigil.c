@@ -88,7 +88,8 @@ static void print_usage(void) {
         "Options:\n"
         "  --platform=<slug>   Force a platform (psp, psx, ps2, ps3, switch, 3ds,\n"
         "                      wii, wiiu, gamecube, psvita, xbox, xbox360,\n"
-        "                      dreamcast, gb, gbc, gba, snes, n64).\n"
+        "                      dreamcast, saturn, segacd, gb, gbc, gba, snes,\n"
+        "                      n64).\n"
         "                      Default: auto-detect.\n"
         "  --prod-keys=<path>  Switch prod.keys file for NCA decryption.\n"
         "  --help              Show this message.\n",

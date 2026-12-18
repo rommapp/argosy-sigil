@@ -332,6 +332,16 @@ int sigil_extract_n64(const sigil_io *io, const char *filename_hint,
                       const sigil_options *opts, sigil_result *out);
 int sigil_extract_gba(const sigil_io *io, const char *filename_hint,
                       const sigil_options *opts, sigil_result *out);
+int sigil_extract_saturn(const sigil_io *io, const char *filename_hint,
+                         const sigil_options *opts, sigil_result *out);
+int sigil_extract_segacd(const sigil_io *io, const char *filename_hint,
+                         const sigil_options *opts, sigil_result *out);
+
+/* A fixed-width ASCII product field from a Sega disc header, trimmed of
+ * trailing whitespace and then cut at its first NUL. SIGIL_ERR_NOT_FOUND
+ * when what is left is empty, holds a byte that isn't printable ASCII, has
+ * no letter or digit, or doesn't fit `cap`. */
+int sigil_sega_product_field(const uint8_t *field, size_t field_len, char *out, size_t cap);
 
 typedef struct {
     uint32_t state[4];

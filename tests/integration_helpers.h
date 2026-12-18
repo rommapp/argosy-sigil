@@ -55,13 +55,24 @@ typedef struct {
     walk_fn      fn;
     const char **filter_exts;
     int          limit;
+    bool         descend;
     walk_stats   st;
 } walk_ctx;
 
 static bool walk_entry(void *ctx, const char *name, bool is_dir) {
     walk_ctx *w = (walk_ctx *)ctx;
     if (w->st.processed >= w->limit) return false;
-    if (name[0] == '.' || is_dir) return true;
+    if (name[0] == '.') return true;
+    if (is_dir) {
+        if (!w->descend) return true;
+        char sub[1024];
+        snprintf(sub, sizeof(sub), "%s/%s", w->dir, name);
+        const char *parent = w->dir;
+        w->dir = sub;
+        test_dir_each(sub, walk_entry, w);
+        w->dir = parent;
+        return w->st.processed < w->limit;
+    }
 
     char ext[16];
     ext_of(name, ext);
@@ -82,7 +93,15 @@ static bool walk_entry(void *ctx, const char *name, bool is_dir) {
 }
 
 static walk_stats walk_dir(const char *dir, walk_fn fn, const char *filter_exts[]) {
-    walk_ctx w = { dir, fn, filter_exts, sample_limit_from_env(25), {0} };
+    walk_ctx w = { dir, fn, filter_exts, sample_limit_from_env(25), false, {0} };
+    test_dir_each(dir, walk_entry, &w);
+    return w.st;
+}
+
+/* walk_dir, descending into every folder below `dir`, for sets that keep
+ * each game's sheet and tracks in a folder of their own. */
+static walk_stats walk_tree(const char *dir, walk_fn fn, const char *filter_exts[]) {
+    walk_ctx w = { dir, fn, filter_exts, sample_limit_from_env(25), true, {0} };
     test_dir_each(dir, walk_entry, &w);
     return w.st;
 }

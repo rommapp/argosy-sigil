@@ -80,6 +80,8 @@ typedef enum {
     SIGIL_PLATFORM_SNES,
     SIGIL_PLATFORM_N64,
     SIGIL_PLATFORM_GBA,
+    SIGIL_PLATFORM_SATURN,
+    SIGIL_PLATFORM_SEGACD,
     ...
 } sigil_platform;
 
