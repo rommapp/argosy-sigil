@@ -39,34 +39,44 @@ size its layout row names.
 
 ### The unit's stored name
 
-A unit of one raw file can't always say what it holds by its bytes: an
-N64 SRAM file and a controller pak are both 0x8000 bytes, flash and four
-paks 0x20000, and a Saturn cart or a Dreamcast VMU B1 reads as any other
-volume. Its name says it: collect names it in `artifact`, and RomM keeps
-that name as the save's `file_name`. Pass that name back to restore as
-`unit_name` (`unit_name=`, `UnitName`, `unitName` in the bindings),
-exactly as the server reports it. Restore's result describes the unit as
-it received it: its `content_hash` and `shape`, with `artifact` empty.
+A unit's bytes say what kind of save it holds. Its name is a hint: it
+places a save or picks a byte order, and never decides the kind. Collect
+names a unit in `artifact`, and RomM keeps that name as the save's
+`file_name`. Pass it back to restore as `unit_name` (`unit_name=`,
+`UnitName`, `unitName` in the bindings), exactly as the server reports
+it; a unit restores without it too. Restore's result describes the unit
+as it received it: its `content_hash` and `shape`, with `artifact` empty.
 
-Restore reads only the name's end. It first takes out the version tag
-RomM puts before the extension, ` [YYYY-MM-DD_HH-MM-SS-mmm]` with or
-without the milliseconds (`backend/utils/uploads.py`
-`DATETIME_TAG_PATTERN` at `11d04bf`), then:
+Restore first takes out the version tag RomM puts before the extension,
+` [YYYY-MM-DD_HH-MM-SS-mmm]` with or without the milliseconds
+(`backend/utils/uploads.py` `DATETIME_TAG_PATTERN` at `11d04bf`). It then
+reads the name as an exact neutral member name, an emulator file's
+extension, or the tail of a file name the layout row gives:
 
-- N64: a neutral member name (`eeprom`, `pak1` to `pak4`, `sram`,
-  `flash`) names the save type and says the bytes are in bus order. An
-  earlier sigil's name for the type's emulator file, its extension or
-  Project64's `_Cont_<n>.mpk`, names it as it does for a member of a zip of
-  emulator files. A `.mpk` without `_Cont_<n>` is mupen64plus's four-pak
-  file.
+- N64: a lone file of 0x8000 bytes is a controller pak when its id block
+  passes libdragon's check (`src/joybus/mempak.c` `__validate_header` at
+  `e356bf3`) and SRAM when it doesn't; one of 0x20000 bytes is four paks
+  when its first 0x8000 bytes pass and flash when they don't. EEPROM
+  (0x200 or 0x800 bytes) and a libretro `.srm` (0x48800 bytes or more)
+  read by their size. Any other size is refused with
+  `SIGIL_ERR_UNSUPPORTED_FORMAT`. The name places a lone pak: `pak2` or
+  Project64's `_Cont_2.mpk` puts it in pak 2, and any other name or none
+  in pak 1. The name picks SRAM's and flash's byte order: an emulator's
+  `.sra`, `.fla` or `.srm` means the emulators' word-swapped order, and
+  any other name or none means bus order, the neutral form collect
+  uploads. Where the name and the bytes disagree on pak or SRAM, the bytes
+  win.
 - Saturn, Sega CD, Dreamcast: the device name (`cart.ram`,
   `vmu_B1.bin`), or the end of a file name the layout row gives a device
-  (`.bcr`, `_cart.brm`, `.B1.bin`), names the volume.
+  (`.bcr`, `_cart.brm`, `.B1.bin`), places a raw volume on that device.
+  Any other name, or none, places it on the platform's main device
+  (internal memory, VMU A1). The volume's size never places it: Yaba
+  Sanshiro's 4 MiB internal volume is a 32 Mbit cart's size. A volume
+  whose saves don't fit where it goes is refused with
+  `SIGIL_ERR_NO_SPACE`, the save that didn't fit in `problem`.
 
-A name that says nothing, or no name, leaves restore reading the unit by
-its bytes: a raw volume is the platform's main one (internal memory, VMU
-A1), and an N64 file of 0x8000 or 0x20000 bytes is refused with
-`SIGIL_ERR_UNSUPPORTED_FORMAT`.
+A unit of one save file is that file raw, never a zip of one member. A
+zip unit holds two or more files, or a save folder under its paths.
 
 ### Units from before sigil
 
@@ -86,7 +96,7 @@ next collect then gives the save in sigil's form; upload that.
 | Xbox 360 | Xenia's `content/` folder zipped as it is (`<XUID>/<title id>/00000001/...`, `<XUID>/<title id>/Headers/00000001/...`, `0000000000000000/<title id>/...`); each profile folder and the gamer pictures (`<XUID>/FFFE07D1/`) are left out |
 | GB, GBC | a raw `.srm`, a `.sav` with its clock appended, or a zip of an emulator's `.srm` and `.rtc` |
 | GBA | any emulator's file (gpSP's 128 KiB, mGBA's 128 KiB with its clock inside when the ROM names the chip and the clock and the chip isn't 128 KiB flash, VBA Next's 136 KiB, a standalone mGBA `.sav` with its clock), a zip of one, or a zip of `save.sram` and a `clock.rtc` of any size (one that isn't mGBA's 16 bytes is left out) |
-| N64 | a libretro `.srm`, a lone `.eep`, any one emulator file its stored name names (`.sra`, `.fla`, `.mpk`, `_Cont_<n>.mpk`), or a zip of an emulator's files (`.srm`, `.eep`, `.sra`, `.fla`, `.mpk`, `_Cont_<n>.mpk`) |
+| N64 | a libretro `.srm`, or any one emulator file at its full size (`.eep`, `.sra`, `.fla`, `.mpk`, `_Cont_<n>.mpk`) read by its bytes as [The unit's stored name](#the-units-stored-name) says, or a zip of an emulator's files (`.srm`, `.eep`, `.sra`, `.fla`, `.mpk`, `_Cont_<n>.mpk`) |
 | DS | a raw save, or a DeSmuME `.dsv` with its footer |
 | Mega Drive, 32X, Master System, Game Gear | a raw `.srm` from genesis_plus_gx or picodrive, or a zip of the one save as `save.sram`, `.srm` or `.sav` |
 | Xbox | a zip of `UDATA/` and `TDATA/` as they sit on a drive's E:, in any case, other games' folders left out |
