@@ -1845,10 +1845,10 @@ static void check_unreadable_volume(const sigil_sync_result *lunar) {
     free(blank);
 }
 
-/* Unmanaged into a shared volume that already holds the game's saves: the
+/* Into a shared volume that already holds the game's saves: the
  * game's saves the unit lacks go, the others are replaced, and another
  * game's save stays, though each Sega CD delete moves the saves after it. */
-static void check_segacd_unmanaged_replace(void) {
+static void check_segacd_replace(void) {
     size_t dw_len = 0, lunar_len = 0, blank_len = 0;
     uint8_t *dw = segacd("dark-wizard-brm", &dw_len), *lunar = segacd("lunar-ecc-brm", &lunar_len);
     uint8_t *blank = segacd("blank-internal", &blank_len);
@@ -1884,10 +1884,10 @@ done:
     free(unit); free(dw0); free(vol); free(ga); free(blank); free(lunar); free(dw);
 }
 
-/* Unmanaged: restore injects beside other saves only when the volume is as
+/* Restore injects beside other saves only when the volume is as
  * the last collect saw it, and a core that overwrites the injected save on
  * unload makes the next collect ask for the restore again. */
-static void check_segacd_unmanaged(const sigil_sync_result *lunar) {
+static void check_segacd_inject(const sigil_sync_result *lunar) {
     size_t len = 0, dw_len = 0, blank_len = 0, save_len = 0, small_len = 0;
     uint8_t *multi = segacd("multi-titles-brm", &len);
     uint8_t *dw = segacd("dark-wizard-brm", &dw_len);
@@ -1895,7 +1895,7 @@ static void check_segacd_unmanaged(const sigil_sync_result *lunar) {
     uint8_t *save = multi ? segacd_save(multi, len, "SFCD_DAT_09", &save_len) : NULL;
     uint8_t *small = blank && save ? segacd_with(blank, blank_len, save, save_len, &small_len) : NULL;
     if (!lunar || !dw || !small) {
-        fail("segacd unmanaged", "setup failed");
+        fail("segacd inject", "setup failed");
         free(multi); free(dw); free(blank); free(save); free(small);
         return;
     }
@@ -1907,7 +1907,7 @@ static void check_segacd_unmanaged(const sigil_sync_result *lunar) {
     add_option(&from, "genesis_plus_gx_system_bram", "per game");
     sigil_sync_result *unit = NULL;
     if (sigil_collect(&from.req, &unit) != SIGIL_OK || !unit->data) {
-        fail("segacd unmanaged", "setup collect failed");
+        fail("segacd inject", "setup collect failed");
         sigil_sync_result_free(unit);
         root_free(&own);
         free(multi); free(dw); free(blank); free(save); free(small);
@@ -1920,24 +1920,24 @@ static void check_segacd_unmanaged(const sigil_sync_result *lunar) {
     make_game(&g, &root, "genesis_plus_gx", "segacd", sfcd);
     sigil_sync_result *r = NULL;
     if (sigil_restore(&g.req, unit->data, unit->len, &r) != SIGIL_ERR_UNCOLLECTED || root.writes != 0) {
-        fail("segacd unmanaged", "a volume no collect saw took an inject");
+        fail("segacd inject", "a volume no collect saw took an inject");
     }
     sigil_sync_result_free(r);
     r = NULL;
 
     sigil_sync_result *seen = NULL;
     if (sigil_collect(&g.req, &seen) != SIGIL_OK) {
-        fail("segacd unmanaged", "collect failed");
+        fail("segacd inject", "collect failed");
     } else {
         use_state(&g, seen);
         if (sigil_restore(&g.req, unit->data, unit->len, &r) != SIGIL_OK || root.writes != 1) {
-            fail("segacd unmanaged", "restore beside other saves failed");
+            fail("segacd inject", "restore beside other saves failed");
         } else {
             mem_file *f = root_find(&root, "scd_U.brm");
             sigil_card_listing *l = listing_of(f->data, f->len);
             if (!l || l->entry_count != entry_count(dw, dw_len) + 1 || !has_name(l, "SFCD_DAT_09") ||
                 !has_name(l, "DW__DATA_00") || !has_name(l, "DW__DATA_01")) {
-                fail("segacd unmanaged", "the inject didn't keep every other save");
+                fail("segacd inject", "the inject didn't keep every other save");
             }
             sigil_card_listing_free(l);
 
@@ -1945,7 +1945,7 @@ static void check_segacd_unmanaged(const sigil_sync_result *lunar) {
             use_state(&g, r);
             sigil_sync_result *after = NULL;
             if (sigil_collect(&g.req, &after) != SIGIL_OK || !after->restore_again || after->changed) {
-                fail("segacd unmanaged", "an overwritten inject didn't ask for the restore again");
+                fail("segacd inject", "an overwritten inject didn't ask for the restore again");
             }
             sigil_sync_result_free(after);
         }
@@ -1960,7 +1960,7 @@ static void check_segacd_unmanaged(const sigil_sync_result *lunar) {
         if (sigil_collect(&crowded.req, &looked) == SIGIL_OK) {
             use_state(&crowded, looked);
             if (sigil_restore(&crowded.req, lunar->data, lunar->len, &r) != SIGIL_ERR_NO_SPACE || full.writes != 0) {
-                fail("segacd unmanaged", "a save too big for the volume was written");
+                fail("segacd inject", "a save too big for the volume was written");
             }
             sigil_sync_result_free(r);
         }
@@ -2124,8 +2124,8 @@ int main(void) {
     check_segacd_unclaimed_and_claims();
     check_segacd_other_game(lunar);
     check_segacd_region();
-    check_segacd_unmanaged(lunar);
-    check_segacd_unmanaged_replace();
+    check_segacd_inject(lunar);
+    check_segacd_replace();
     check_unreadable_volume(lunar);
     check_corrupt_saves(lunar);
     check_argosy_uploads(lunar);

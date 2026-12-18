@@ -210,7 +210,7 @@ cmake -S . -B build-fuzz -DSIGIL_BUILD_FUZZERS=ON -DSIGIL_BUILD_TESTS=OFF \
 cmake --build build-fuzz --target fuzz_card
 ./build-fuzz/fuzz_card 1000000 1 tests/fixtures/saves/psx/files/*/*
 
-# Fuzz sync. fuzz_sync restores PS1 units with a companion; fuzz_sync_volumes
+# Fuzz sync. fuzz_sync restores PS1 units and collects them with a companion; fuzz_sync_volumes
 # runs each input through Sega CD and Saturn (per-game and shared volumes),
 # flycast, and Dolphin's GCI folder and raw card. Both abort when a unit that restored
 # doesn't collect back to the same saves, unchanged.
