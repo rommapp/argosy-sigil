@@ -335,9 +335,12 @@ from `docker/Dockerfile:142` (`SIGIL_VERSION`, a commit).
 - Playlists. `extract_title_id` (`sigil.py:186`) reads an `.m3u` by
   hand; `sigil.extract_discs` gives every disc's `title_id` for
   `playlist_title_ids`.
-- RomM 5.5.1 checks the member names of a unit uploaded as neutral, and
-  romm#6032 removes that check. On a RomM server without romm#6032,
-  clients upload GB, GBC, GBA, Mega Drive family and DS units as native.
+- RomM 5.5.1 checks the member names of a unit uploaded as neutral
+  (`backend/handler/snapshots/neutral.py` at 5.5.1), and every unit 2.0
+  collects passes it: a one-file cart or DS unit is `{stem}.srm`, an N64
+  unit's members are `eeprom`, `pak1` to `pak4`, `sram` and `flash`, and a
+  volume unit's are `backup.ram`, `cart.ram` and `vmu_A1.bin` to
+  `vmu_D2.bin`. romm#6032 removes the check.
 
 ### Batocera ES
 

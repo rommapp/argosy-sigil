@@ -10,6 +10,29 @@ and passes back. The calls and their fields are on each language's page
 A client written for sigil 1.x starts with
 [Migrating to 2.0](migrating-to-v2.md).
 
+## The rule
+
+A file that holds one game's save (cart SRAM, EEPROM or flash, a DS
+save, a per-game NVRAM) moves whole. Sigil converts its bytes only where
+emulators store the same save differently (N64's word order, DeSmuME's
+footer, a Game Boy clock), and a client can upload and restore that file
+as it is without sigil ([save-units.md](save-units.md)).
+
+A file that holds many games' saves (a memory card, a VMU, a backup RAM
+volume, a drive image) never moves whole. Sigil reads a file with a card
+or volume header as a container wherever it sits: collect takes the
+game's saves out of it into the unit, and restore merges them back beside
+the other games' saves. A file name never decides what a unit holds. The
+bytes, or a zip's member names, do; a stored name only places a save or
+picks a byte order ([The unit's stored name](#the-units-stored-name)).
+A zip holds a set of files, never one save alone.
+
+The client restores before it launches a game and collects after the game
+exits. Sigil trusts a unit as the client wrote it: every save in the unit
+is the game's or one it carries ([Companions](#companions)), and a save a session wrote that no rule gives a game comes
+back in `unowned` for the client to claim
+([Unclaimed saves](#unclaimed-saves)).
+
 ## What syncs
 
 | System | Unit | Page |
