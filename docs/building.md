@@ -110,12 +110,43 @@ library shares with the system zlib.
 
 ## Release packages
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`. It builds Linux
-x86_64, Linux arm64, macOS arm64 (11.0 and later) and Windows x86_64 (MSVC) and drafts a
-GitHub release with one archive per platform. Each archive holds the
-`sigil` CLI, `include/sigil.h`, `shared/` and `static/`. The version
-comes from `project()` in `CMakeLists.txt`; `bindings/python/pyproject.toml`
-carries the same number, and the contract tests fail when they differ.
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which drafts a
+GitHub release holding:
+
+- one C archive each for Linux x86_64, Linux arm64, macOS arm64 (11.0
+  and later) and Windows x86_64 (MSVC), with the `sigil` CLI,
+  `include/sigil.h`, `shared/` and `static/`;
+- Python wheels for Linux x86_64 and aarch64 (manylinux and musllinux),
+  macOS arm64 and Windows x86_64, one abi3 wheel each for CPython 3.10
+  and later, built by `cibuildwheel` from `[tool.cibuildwheel]` in
+  `bindings/python/pyproject.toml`;
+- `sigil-<tag>-android.aar`, the Kotlin binding built for arm64-v8a,
+  armeabi-v7a, x86_64 and x86.
+
+The draft stays unpublished until a maintainer publishes it. A tag with a
+pre-release suffix drafts a pre-release.
+
+### Versions
+
+A tag is `vMAJOR.MINOR.PATCH`, optionally followed by `-alpha.N`,
+`-beta.N` or `-rc.N`. Each package spells it its own way:
+
+| Tag | `CMakeLists.txt` | `pyproject.toml` | `pubspec.yaml` | `bindings/android/build.gradle.kts` |
+|---|---|---|---|---|
+| `v2.0.0` | `2.0.0` | `2.0.0` | `2.0.0` | `2.0.0` |
+| `v2.0.0-rc.1` | `2.0.0` | `2.0.0rc1` | `2.0.0-rc.1` | `2.0.0-rc.1` |
+
+CMake's `project()` takes numbers only, so a pre-release carries the
+version it leads to: `sigil_version()` and the CLI report `2.0.0` for
+`v2.0.0-rc.1`. The Dart plugin's podspec and Android build read their
+version from `pubspec.yaml`. Before tagging, run
+`python3 scripts/check_version.py <tag>`; the release's first job runs
+it with `--cli` against the CLI it builds and stops the release on any
+mismatch. Without a tag the script checks that the packages agree with
+`pubspec.yaml`, as the contract tests do.
+
+Integrator-facing changes go in [CHANGELOG.md](../CHANGELOG.md) before
+the tag.
 
 The shared library has its dependencies built in. The static library
 doesn't: link every archive in `static/`, sigil first.
