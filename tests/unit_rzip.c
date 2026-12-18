@@ -3,6 +3,7 @@
  * were made from, a damaged file doesn't, and a compressed save collects and
  * hashes as the same save uncompressed. */
 #include "legacy_units.h"
+#include "ps1_card_fixture.h"
 #include "rzip.h"
 #include <stdio.h>
 #include <zlib.h>
@@ -129,33 +130,10 @@ static void check_save(void) {
     free(rz);
 }
 
-/* A raw PS1 card holding one save of `blocks` blocks named `name`, as FileAccessTest builds one. */
-static void ps1_card(uint8_t card[128 * 1024], const char *name, int blocks) {
-    memset(card, 0, 128 * 1024);
-    card[0] = 'M';
-    card[1] = 'C';
-    for (int frame = 1; frame < 16; frame++) {
-        card[frame * 128] = 0xA0;
-        card[frame * 128 + 8] = 0xFF;
-        card[frame * 128 + 9] = 0xFF;
-    }
-    for (int i = 0; i < blocks; i++) {
-        uint8_t *f = card + (1 + i) * 128;
-        uint32_t state = i == 0 ? 0x51 : i == blocks - 1 ? 0x53 : 0x52;
-        uint32_t link = i == blocks - 1 ? 0xFFFF : (uint32_t)(1 + i);
-        sigil_write_le32(f, state);
-        sigil_write_le32(f + 4, i == 0 ? (uint32_t)blocks * 8192 : 0);
-        f[8] = (uint8_t)link;
-        f[9] = (uint8_t)(link >> 8);
-        if (i == 0) memcpy(f + 10, name, strlen(name));
-    }
-    for (int i = 0; i < blocks * 8192; i++) card[8192 + i] = (uint8_t)(i * 13);
-}
-
 /* A compressed card collects as the card does, on the card path rather than the file path. */
 static void check_card(void) {
-    static uint8_t card[128 * 1024];
-    ps1_card(card, "BASLUSP01041CROSS", 2);
+    static uint8_t card[PS1_FIXTURE_CARD_SIZE];
+    ps1_fixture_card(card, "BASLUSP01041CROSS", 2, 0);
     size_t rz_len = 0;
     uint8_t *rz = rzip_of(card, sizeof(card), 1, &rz_len);
     mem_root plain = {0}, packed = {0};

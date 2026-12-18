@@ -156,6 +156,8 @@ if(SIGIL_BUILD_CLI)
         SIGIL_SAVE_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/saves")
     add_test(NAME cli_sync COMMAND cli_sync $<TARGET_FILE:sigil_cli>)
     set_tests_properties(cli_sync PROPERTIES SKIP_RETURN_CODE 77)
+    add_executable(cli_sync_card cli_sync_card.c)
+    add_test(NAME cli_sync_card COMMAND cli_sync_card $<TARGET_FILE:sigil_cli>)
 endif()
 
 sigil_add_test(unit_save_names)
