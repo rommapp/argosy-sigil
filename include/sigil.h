@@ -741,14 +741,18 @@ typedef struct {
                                                length and MD5. NULL has restore read each member whole and hand it
                                                to `write` */
     const char           *unit_name;        /* restore, optional: the file name the unit was stored under (RomM's
-                                               file_name), as the
-                                               server reports it. A unit of one raw file says by its name alone
-                                               what it holds where its bytes can't: an N64 unit of 0x8000 bytes is
-                                               SRAM as `.sra` and controller pak 1 as `.mpk`, and a Saturn, Sega CD
-                                               or Dreamcast volume is the device its name ends in. Only the name's
-                                               end is read (its extension, or a layout file name's tail), so text a
-                                               server adds in front of the extension doesn't matter. NULL has
-                                               restore read the unit by its bytes alone */
+                                               file_name), as the server reports it. A hint: with RomM's version
+                                               tag taken out, it is read as an exact neutral member name (`pak2`,
+                                               `cart.ram`, `vmu_B1.bin`), an emulator file's extension (`.sra`,
+                                               `.bcr`), or the tail of a file name the layout row gives
+                                               (`_Cont_2.mpk`, `_cart.brm`, `.B1.bin`). It places a save (a lone
+                                               N64 pak in pak n, a raw Saturn, Sega CD or Dreamcast volume on a
+                                               device other than the main one) or picks a byte order (N64 SRAM or
+                                               flash in the emulators' word-swapped order for `.sra`, `.fla`,
+                                               `.srm`). It never decides what kind of save a unit holds: the
+                                               unit's bytes do. NULL, or a name that matches none of these, has
+                                               a lone pak go to pak 1, SRAM and flash read in bus order, and a
+                                               raw volume go to the platform's main device */
 } sigil_sync_request;
 
 typedef struct {

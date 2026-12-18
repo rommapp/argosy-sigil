@@ -97,10 +97,11 @@ Android. See [sync](../sync.md#damaged-files) for the flow.
 
 On Dreamcast
 it is the one VMU holding the game's saves (`vmu_A1.bin` to `vmu_D2.bin`),
-else a zip of them as present. A lone VMU other than A1 restores to its port only given the name
-it was stored under ([The unit's stored
-name](../sync.md#the-units-stored-name)); without it a raw VMU restores
-as A1. Every
+else a zip of them as present. A raw VMU goes to A1 unless the name it
+was stored under places it on another port (`vmu_B1.bin`, `.B1.bin`,
+`vmu_save_B1.bin`; [The unit's stored
+name](../sync.md#the-units-stored-name)), and is refused with
+`SIGIL_ERR_NO_SPACE` when its saves don't fit there. Every
 volume in a unit is raw, whatever form the emulator stores it in; restore
 writes each file back in the emulator's form, and a
 file the emulator hasn't created yet in the form and size its layout row

@@ -1003,7 +1003,7 @@ func TestAGoodnameNamesTheFirstMupen64plusSave(t *testing.T) {
 	}
 }
 
-func TestTheStoredNameSaysA32KiBN64UnitIsSRAM(t *testing.T) {
+func TestTheStoredNamePicksA32KiBN64SRAMsByteOrder(t *testing.T) {
 	game := PersistedResult("n64", "NTEA", "NTEA", 0)
 	sram := make([]byte, 0x8000)
 	for i := range sram {
@@ -1018,8 +1018,17 @@ func TestTheStoredNameSaysA32KiBN64UnitIsSRAM(t *testing.T) {
 	if err != nil || !bytes.Equal(srm[0x20800:0x28800], sram) {
 		t.Fatalf("the SRAM isn't at its place in the .srm: %v", err)
 	}
-	if _, err := Restore(sram, game, "mupen64plus_next", "1080.z64", t.TempDir(), &SyncOptions{OverwriteLocal: true}); !errors.Is(err, ErrUnsupportedFormat) {
-		t.Fatalf("err = %v, want ErrUnsupportedFormat without the name", err)
+	unnamed := t.TempDir()
+	if _, err := Restore(sram, game, "mupen64plus_next", "1080.z64", unnamed, &SyncOptions{OverwriteLocal: true}); err != nil {
+		t.Fatal(err)
+	}
+	swapped := make([]byte, len(sram))
+	for i := 0; i < len(sram); i += 4 {
+		swapped[i], swapped[i+1], swapped[i+2], swapped[i+3] = sram[i+3], sram[i+2], sram[i+1], sram[i]
+	}
+	srm, err = os.ReadFile(filepath.Join(unnamed, "1080.srm"))
+	if err != nil || !bytes.Equal(srm[0x20800:0x28800], swapped) {
+		t.Fatalf("without a name the SRAM isn't read in bus order: %v", err)
 	}
 }
 

@@ -64,10 +64,11 @@ are in [Sync](../sync.md).
 `.brm` or `.srm`, internal or cart).
 
 On Saturn and Sega CD it is the one volume holding the game's saves,
-`backup.ram` or `cart.ram`, else a zip named `<stem>.zip` holding both. A lone `cart.ram`
-restores to the cart only given the name it was stored under ([The unit's
-stored name](../sync.md#the-units-stored-name)); without it a raw volume
-restores as `backup.ram`. Every
+`backup.ram` or `cart.ram`, else a zip named `<stem>.zip` holding both. The size never
+places a volume. A raw volume goes to internal memory unless the name it
+was stored under places it on the cart (`cart.ram`, `_cart.brm`; [The
+unit's stored name](../sync.md#the-units-stored-name)), and is refused
+with `SIGIL_ERR_NO_SPACE` when its saves don't fit there. Every
 volume in a unit is raw, whatever form the emulator stores it in; restore
 writes each file back in the emulator's form (gzip, byte expansion), and a
 file the emulator hasn't created yet in the form and size its layout row

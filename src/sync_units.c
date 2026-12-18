@@ -487,7 +487,7 @@ static int build_file_unit(const sigil_sync_saves *saves, const char *stem, uint
  * carried ones. A volume platform's unit holding saves on one device alone
  * is that one volume, named for its device (backup.ram, cart.ram,
  * vmu_B1.bin), so the name the unit is stored under (the request's
- * unit_name) says which device it is; with saves on two or more devices it
+ * unit_name) places it on restore; with saves on two or more devices it
  * is a zip of them under those names. */
 int sigil_sync_build_unit(const sigil_sync_saves *saves, const sigil_sync_sources *src, const char *stem,
                           uint8_t **out, size_t *len, int *shape, char artifact[SIGIL_SAVE_ENTRY_MAX],
@@ -616,8 +616,9 @@ static int card_zip_saves(const sigil_sync_ctx *x, const uint8_t *unit, size_t l
     return rc;
 }
 
-/* The device a unit of one volume holds: the one the request's unit_name
- * names, else the platform's main device. */
+/* The device a unit of one volume goes to: the one the request's unit_name
+ * places it on, else the platform's main device. The volume's size never
+ * places it: Yaba Sanshiro's 4 MiB internal volume is a Kronos cart's size. */
 static int unit_device(const sigil_sync_ctx *x) {
     char name[SIGIL_SAVE_ENTRY_MAX];
     int device = sigil_sync_unit_name(x->req, name) ? device_from_name(x, name) : SIGIL_DEVICE_NONE;

@@ -602,10 +602,11 @@ SigilSyncResult collect(
 /// lacks.
 ///
 /// [unitName] is the file name the unit was stored under, as RomM reports it
-/// (its file_name). A unit of one raw file says by its name what it holds
-/// where its bytes can't: an N64 SRAM or controller pak file, a Saturn, Sega
-/// CD or Dreamcast volume other than the main one. Without it, restore reads
-/// the unit by its bytes alone.
+/// (its file_name). The name is a hint: it places a save (a lone N64 pak, a
+/// Saturn, Sega CD or Dreamcast volume off the main device) or picks N64
+/// SRAM's and flash's byte order, and never decides what kind of save the
+/// unit holds. Without it, a lone pak goes to pak 1 and a raw volume to the
+/// main device.
 ///
 /// The call blocks the isolate it runs on; run it in a background isolate
 /// (`Isolate.run`) from a Flutter UI.

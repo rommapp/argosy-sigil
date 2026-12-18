@@ -1360,7 +1360,9 @@ done:
 /* Every Saturn core keeps 32 KiB of internal backup RAM, so a unit whose
  * internal saves need more (the 4 MiB fallback) is refused with the blocks
  * the save lacks, counted at the volume's 64-byte blocks, and nothing is
- * written. Kronos formats any other size on boot. */
+ * written. Kronos formats any other size on boot. The unit's size never
+ * places it: with no name it goes to internal RAM even where Kronos has a
+ * 4 MiB cart it would fit. */
 static void check_too_big_for_internal(void) {
     size_t touge_len = 0;
     uint8_t *touge = sample(&g_saturn, "saturn", "touge-king-bup", NULL, &touge_len);
@@ -1388,15 +1390,17 @@ static void check_too_big_for_internal(void) {
     if (!unit || !need || !room || need <= room) {
         fail("too big for internal", "setup failed");
     } else {
-        static const char *const LAYOUTS[] = { "yabause", "kronos", "mednafen_saturn", "mednafen_saturn shared" };
-        for (size_t i = 0; i < 4; i++) {
+        static const char *const LAYOUTS[] = { "yabause", "kronos", "mednafen_saturn", "mednafen_saturn shared",
+                                               "kronos 4M cart" };
+        for (size_t i = 0; i < sizeof(LAYOUTS) / sizeof(LAYOUTS[0]); i++) {
             mem_root root = {0};
             game g;
             if (i == 3) {
                 make_shared(&g, &root, "Touge King the Spirits (Japan).cue", NULL, 0);
             } else {
-                make_game(&g, &root, LAYOUTS[i], "saturn", "Touge King the Spirits (Japan).cue");
+                make_game(&g, &root, i == 4 ? "kronos" : LAYOUTS[i], "saturn", "Touge King the Spirits (Japan).cue");
             }
+            if (i == 4) add_option(&g, "kronos_addon_cartridge", "4M_backup_ram");
             sigil_sync_result *r = NULL;
             if (sigil_restore(&g.req, unit, unit_len, &r) != SIGIL_ERR_NO_SPACE || root.writes != 0 || !r ||
                 strcmp(r->problem, "TGKRPLY_RP1") != 0 || r->blocks_short != need - room) {
@@ -1626,6 +1630,41 @@ static void check_cart_only_unit_is_raw(void) {
 done:
     sigil_sync_result_free(r);
     root_free(&root);
+    free(cart);
+}
+
+/* A raw cart volume goes on the cart when its stored name is the cart's
+ * file name under the layout (Beetle's .bcr, RomM's tag in it or not) and
+ * nowhere near the cart when the name says nothing or there is none. */
+static void check_name_places_volume(void) {
+    size_t cart_len = 0;
+    uint8_t *cart = rayman_cart_of(512u * 1024u, &cart_len);
+    if (!cart) { fail("name places", "setup failed"); return; }
+    static const struct { const char *name; bool on_cart; } CASES[] = {
+        { RAYMAN ".bcr", true },
+        { RAYMAN " [2026-12-16_10-00-00-123].bcr", true },
+        { "cart.ram", true },
+        { NULL, false },
+        { "save.bin", false },
+        { "pak1", false },
+    };
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        mem_root empty = {0};
+        game g;
+        make_game(&g, &empty, "mednafen_saturn", "saturn", RAYMAN ".cue");
+        if (CASES[i].name) stored_as(&g, CASES[i].name);
+        sigil_sync_result *r = NULL;
+        int rc = sigil_restore(&g.req, cart, cart_len, &r);
+        mem_file *bcr = root_find(&empty, RAYMAN ".bcr");
+        const char *where = CASES[i].name ? CASES[i].name : "(no name)";
+        if (CASES[i].on_cart && (rc != SIGIL_OK || !bcr || root_find(&empty, RAYMAN ".bkr"))) {
+            fail(where, "the named raw cart didn't go on the cart alone");
+        } else if (!CASES[i].on_cart && bcr) {
+            fail(where, "a raw volume whose name places nothing went on the cart");
+        }
+        sigil_sync_result_free(r);
+        root_free(&empty);
+    }
     free(cart);
 }
 
@@ -2199,6 +2238,7 @@ int main(void) {
     check_saturn_legacy_bkr();
     check_kronos();
     check_cart_only_unit_is_raw();
+    check_name_places_volume();
     check_cart_follows_option();
     check_saturn_inject();
     check_unowned_stay();

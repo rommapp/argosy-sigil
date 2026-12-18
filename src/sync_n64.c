@@ -227,23 +227,69 @@ static int take_member(void *ctx, const sigil_zip_member *m) {
     return take_file(s, m->name, m->data, m->len);
 }
 
-/* The save a unit carries: the neutral zip, one neutral member its stored
- * `name` names, one emulator file its stored `name` says the kind of, a
- * libretro .srm, or a lone EEPROM file. A lone 0x8000 or 0x20000-byte file
- * with no such name is SRAM or a pak, flash or four paks, and is refused. */
+/* What a lone file's stored name hints: the pak a lone pak goes to (a
+ * neutral pakN, or Project64's _Cont_<n>.mpk), pak 1 when it names none, and
+ * whether the bytes are in the emulators' word-swapped order (an emulator's
+ * .sra, .fla or .srm) rather than bus order. */
+typedef struct {
+    int  pak;
+    bool swapped;
+} name_hint;
+
+static name_hint hint_of(const char *name) {
+    name_hint h = { N64_PAK1, false };
+    if (!name) return h;
+    int region = n64_region_of(name);
+    if (region < 0) {
+        file_kind kind = kind_of(name, &region);
+        h.swapped = kind == FILE_BLOB || (kind == FILE_REGION && (region == N64_SRAM || region == N64_FLASH));
+    }
+    if (region >= N64_PAK1 && region <= N64_PAK4) h.pak = region;
+    return h;
+}
+
+/* One region from a lone file, present as the unit holds it, taken out of
+ * the word-swapped order when `swapped`. */
+static int take_lone(n64_save *s, int region, const uint8_t *data, size_t len, bool swapped) {
+    if (!n64_take_neutral(s, region, data, len)) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    size_t n = 0;
+    if (swapped) n64_swap32(n64_region_bytes(s, region, &n), n);
+    return SIGIL_OK;
+}
+
+/* A unit of one file, its kind read from its bytes: a libretro .srm by its
+ * size, EEPROM by its size and at the length the game uses, a controller
+ * pak where 0x8000 bytes carry a pak's id block and SRAM where they don't,
+ * four paks where 0x20000 bytes start with a pak and flash where they
+ * don't. The stored `name` only places a lone pak and picks SRAM's and
+ * flash's byte order. Any other size is refused. */
+static int read_lone(const uint8_t *unit, size_t len, const char *name, n64_save *s) {
+    name_hint h = hint_of(name);
+    if (len >= N64_BLOB_SIZE) {
+        n64_take_blob(s, unit, len);
+        return SIGIL_OK;
+    }
+    if (len == N64_EEPROM_4K || len == N64_EEPROM_MAX) {
+        n64_take(s, N64_EEPROM, unit, len);
+        return SIGIL_OK;
+    }
+    if (len == N64_PAK_SIZE) {
+        return n64_pak_valid(unit) ? take_lone(s, h.pak, unit, len, false) : take_lone(s, N64_SRAM, unit, len, h.swapped);
+    }
+    if (len != N64_FLASH_SIZE) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    if (!n64_pak_valid(unit)) return take_lone(s, N64_FLASH, unit, len, h.swapped);
+    for (size_t p = 0; p < N64_PAKS; p++) n64_take(s, N64_PAK1 + (int)p, unit + p * N64_PAK_SIZE, N64_PAK_SIZE);
+    return SIGIL_OK;
+}
+
+/* The save a unit carries: the neutral zip, a zip of an emulator's files, or one file. */
 static int read_unit(const uint8_t *unit, size_t len, const char *name, n64_save *s, sigil_sync_result *r) {
     memset(s, 0, sizeof(*s));
     s->eeprom_len = N64_EEPROM_4K;
     if (len >= 4 && sigil_read_le32(unit) == 0x04034b50u) {
         return sigil_sync_cart_read_zip(unit, len, N64_MAX_FILE, take_member, s, r);
     }
-    int region = name ? n64_region_of(name) : -1;
-    if (region >= 0) return n64_take_neutral(s, region, unit, len) ? SIGIL_OK : SIGIL_ERR_UNSUPPORTED_FORMAT;
-    if (name && kind_of(name, &region) != FILE_OTHER) return take_file(s, name, unit, len);
-    if (len >= N64_BLOB_SIZE) n64_take_blob(s, unit, len);
-    else if (len == N64_EEPROM_4K || len == N64_EEPROM_MAX) n64_take(s, N64_EEPROM, unit, len);
-    else return SIGIL_ERR_UNSUPPORTED_FORMAT;
-    return SIGIL_OK;
+    return read_lone(unit, len, name, s);
 }
 
 static bool any_present(const n64_save *s, int first, int last) {

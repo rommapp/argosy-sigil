@@ -405,9 +405,10 @@ typedef struct {
                                          the save root whole from a stream, under write's contract; a unit
                                          member never has to sit in memory. docs/sync.md, "Large saves". */
     const char *unit_name;            /* restore, optional: the file name the unit
-                                         was stored under, as RomM reports it. A raw N64 SRAM, flash or pak
-                                         file, or a lone Saturn, Sega CD or Dreamcast volume off the main
-                                         device, restores only by it. docs/sync.md, "The unit's stored name". */
+                                         was stored under, as RomM reports it. A hint: it places a lone N64
+                                         pak or a raw volume off the main device, and picks N64 SRAM's and
+                                         flash's byte order; the unit's bytes decide its kind. docs/sync.md,
+                                         "The unit's stored name". */
 } sigil_sync_request;
 
 typedef struct {

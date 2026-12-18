@@ -56,8 +56,10 @@ from inside a zip saves under the entry name, not the archive name. An
 ## Hash
 
 A unit [sync](sync.md) builds follows the same rule: one file travels raw,
-under a name that says what it holds (`cart.ram`, `vmu_B1.bin`, `sram`,
-`pak2`), and restore reads that name back from the request's `unit_name`
+never in a zip, under a name for what it holds (`cart.ram`, `vmu_B1.bin`,
+`sram`, `pak2`). Restore reads the kind of save from the bytes and takes
+the name back from the request's `unit_name` as a hint that places the
+save or picks its byte order
 ([The unit's stored name](sync.md#the-units-stored-name)). An N64 unit of
 one save type is that type's neutral member in bus order, so its
 `identity_hash` is its content hash.
