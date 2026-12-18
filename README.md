@@ -140,6 +140,8 @@ conflicts), [CLI](docs/cli.md), [building and testing](docs/building.md).
 don't change. New fields go at the end of a struct behind a new
 `struct_version`, so a consumer built against an older header keeps
 working. Releases are tagged (`v1.0.0`); pin a tag or a commit.
+[CHANGELOG.md](CHANGELOG.md) lists what each release changes for an
+application that calls sigil.
 
 ## Issues and contributing
 

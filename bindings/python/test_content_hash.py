@@ -59,8 +59,7 @@ def romm_content_hash(path: Path) -> str | None:
     try:
         if zipfile.is_zipfile(path) and (zip_hash := _zip_archive_hash(path)) is not None:
             return zip_hash
-        with open(path, "rb") as f:
-            return hashlib.file_digest(f, lambda: hashlib.md5(usedforsecurity=False)).hexdigest()
+        return hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
     except Exception:
         return None
 

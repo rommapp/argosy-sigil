@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/rommforge/argosy-sigil/bindings/go"
+	"github.com/rommapp/argosy-sigil/bindings/go/v2"
 )
 
 func main() {

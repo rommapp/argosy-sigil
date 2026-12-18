@@ -29,4 +29,5 @@ contract:
 
 clean:
 	rm -rf $(BUILD_DIR) sigil/_sigil.c sigil/_sigil.o sigil/_sigil.*.so \
-		sigil/_sigil.*.pyd __pycache__ sigil/__pycache__ .pytest_cache
+		sigil/_sigil.*.pyd __pycache__ sigil/__pycache__ .pytest_cache \
+		LICENSE THIRD_PARTY_LICENSES

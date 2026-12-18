@@ -13,6 +13,7 @@ toolchain) so a drift between any two copies fails in plain CI.
 """
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,10 @@ JNI = ROOT / "bindings" / "android" / "src" / "main" / "cpp" / "sigil_jni.c"
 DART_SRC = ROOT / "bindings" / "dart" / "lib" / "src"
 DART_GENERATED = DART_SRC / "bindings.g.dart"
 LANGUAGES = ("kotlin", "python", "go", "dart")
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import check_version  # noqa: E402
+import third_party_licenses  # noqa: E402
 
 
 def _dart_source() -> str:
@@ -212,11 +217,15 @@ def _kotlin_ctor_types(class_name: str) -> list[str]:
     return types
 
 
-def test_python_package_version_is_the_library_version():
-    cmake = re.search(r"project\(sigil VERSION (\S+)", (ROOT / "CMakeLists.txt").read_text())
-    pyproject = re.search(r'^version = "([^"]+)"', (ROOT / "bindings/python/pyproject.toml").read_text(), re.M)
-    assert cmake and pyproject
-    assert pyproject.group(1) == cmake.group(1)
+def test_package_versions_spell_one_release():
+    found = check_version.read_versions(ROOT)
+    release = check_version.Release.from_tag(f"v{found['dart']}")
+    assert check_version.mismatches(found, release) == []
+
+
+def test_third_party_licenses_is_current():
+    committed = third_party_licenses.OUTPUT.read_text(encoding="utf-8")
+    assert committed == third_party_licenses.render(), "run scripts/third_party_licenses.py"
 
 
 def test_python_usage_map_covers_c_enum():

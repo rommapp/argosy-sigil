@@ -4,6 +4,19 @@ cffi-based (API mode) Python binding for the sigil C library. The extension
 statically links libsigil and its bundled decompression/crypto libs, so the
 resulting module has no runtime dependency on the C build tree.
 
+## Install a release wheel
+
+Each GitHub release carries one wheel per platform, built against
+Python's stable ABI, so it installs on every CPython from 3.10 on: Linux
+x86_64 and aarch64 for glibc (manylinux) and musl (musllinux, Alpine),
+macOS arm64 and Windows x86_64.
+
+```sh
+pip install https://github.com/rommapp/argosy-sigil/releases/download/v2.0.0/argosy_sigil-2.0.0-cp310-abi3-musllinux_1_2_x86_64.whl
+```
+
+The release's asset list names each wheel.
+
 ## Build
 
 Requires Python >= 3.10, cffi, CMake, and a C compiler.
@@ -15,6 +28,10 @@ pip install cffi setuptools pytest
 make build        # cmake the static libs into ../../build-python, then compile the extension in-place
 make test         # build + pytest
 ```
+
+Once `make lib` has built the static libraries, `pip install .` or
+`python -m build --wheel` builds the extension into a wheel. The release
+wheels come from `cibuildwheel` with the settings in `pyproject.toml`.
 
 On Windows, without `make`, build sigil with MSVC and point
 `build_sigil.py` at the configuration's folder

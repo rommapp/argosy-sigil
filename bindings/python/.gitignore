@@ -5,3 +5,5 @@ sigil/_sigil.c
 sigil/_sigil.o
 sigil/_sigil.*.so
 sigil/_sigil.*.pyd
+/LICENSE
+/THIRD_PARTY_LICENSES
