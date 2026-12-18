@@ -26,6 +26,11 @@ for each client, from the calls it makes today.
 
 - Kotlin: the JNI library links with 16 KiB page alignment, so it loads
   on Android 15 devices that use 16 KiB pages.
+- Collect and restore for a game that gained an id (a Saturn or Sega CD
+  disc's product number, a `title_id` RomM now sends) take the state
+  sigil kept under the content's stem: saves claimed before stay the
+  game's, and its first restore is no false `SIGIL_ERR_CONFLICT`
+  ([sync.md](docs/sync.md#state)).
 
 ### Added
 

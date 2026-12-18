@@ -44,6 +44,14 @@ const char *sigil_sync_unowned_get(const sigil_sync_state *s, const char *volume
 int sigil_sync_unowned_put(sigil_sync_state *s, const char *volume, const char *name, const char *md5);
 /** Forgets every save with no known owner on `volume`. */
 int sigil_sync_unowned_clear(sigil_sync_state *s, const char *volume);
+/** The state holds a synced or restored record of `game`, or with `areas`
+ *  of one of its profile areas. Owner records don't count: another game's
+ *  collect writes them for its companions. */
+bool sigil_sync_state_has_game(const sigil_sync_state *s, const char *game, bool areas);
+/** Files every synced and restored record of game `from` (with `areas`, of
+ *  its profile areas too) under `to`, and gives `to` every save an owner
+ *  record gives `from`. */
+int sigil_sync_state_rekey(sigil_sync_state *s, const char *from, const char *to, bool areas);
 /** `in` with '%', tab, CR and newline written as %XX, as state fields need. */
 void sigil_sync_escape(const char *in, char *out, size_t cap);
 

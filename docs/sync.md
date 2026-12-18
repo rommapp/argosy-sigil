@@ -343,6 +343,23 @@ and claims, as in [Whose saves](#whose-saves), and stay on the volume.
 Layouts of plain files (carts, profiles, an Xbox drive) take no companions
 (`SIGIL_ERR_INVALID_ARG`).
 
+## State
+
+One state blob serves every game of a platform and emulator. It files a
+game's last sync and its last restore under the lowest of `title_id` and
+`game_ids`, so every disc of a set shares them, or under the content's
+stem when the request has no id. The owners it learned for saves on a
+shared volume name a game the same way.
+
+When a game first syncs with an id and the blob holds nothing under that
+id, sigil reads the records filed under the content's stem as the game's:
+the last sync, the last restore, and every save claimed or learned for it.
+The state that call returns holds them under the id and no longer under
+the stem, so a save claimed before the id appeared stays in the game's
+unit, and a restore compares against the last sync instead of reporting a
+conflict. For a disc set, that is the stem of the disc being synced; once
+the id holds records, another disc's stem records stay where they are.
+
 ## Refusals
 
 Restore refuses, writing nothing, with:

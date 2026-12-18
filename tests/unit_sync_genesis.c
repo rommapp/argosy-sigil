@@ -490,6 +490,94 @@ static void check_conflict(void) {
     free(theirs);
 }
 
+/* A game synced while it had no id, keyed by its content stem, restores
+ * once the id appears without reading the save it last synced as a
+ * conflict, and the state that restore returns keys it by the id alone. */
+static void check_synced_before_id(void) {
+    uint8_t *ours = window_of(0x4000, 0x200, true, 0x00), *theirs = window_of(0x4000, 0x200, true, 0x00);
+    theirs[1] ^= 0x55;
+    mem_root root = {0};
+    root_put(&root, "Game.srm", ours, 0x4000);
+    game g;
+    make_game(&g, &root, "genesis", "picodrive");
+    g.req.game_ids = NULL;
+    g.req.game_id_count = 0;
+    g.req.overwrite_local = 0;
+    sigil_sync_result *stem = NULL, *r = NULL, *again = NULL;
+    if (sigil_collect(&g.req, &stem) != SIGIL_OK) { fail("synced before id", "collect failed"); goto done; }
+    g.req.state = stem->state;
+    g.req.state_len = stem->state_len;
+    static const char *const ID[] = { "G-1" };
+    g.req.game_ids = ID;
+    g.req.game_id_count = 1;
+    if (sigil_restore(&g.req, theirs, 0x4000, &r) != SIGIL_OK) {
+        fail("synced before id", "the save last synced under the stem read as a conflict under the id");
+        goto done;
+    }
+    root_put(&root, "Game.srm", ours, 0x4000);
+    g.req.game_ids = NULL;
+    g.req.game_id_count = 0;
+    g.req.state = r->state;
+    g.req.state_len = r->state_len;
+    if (sigil_restore(&g.req, theirs, 0x4000, &again) != SIGIL_ERR_CONFLICT) {
+        fail("synced before id", "the stem kept its records after the id took them");
+    }
+done:
+    sigil_sync_result_free(again);
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(stem);
+    root_free(&root);
+    free(ours);
+    free(theirs);
+}
+
+/* Once the id holds records the stem's stay where they are: the id's last
+ * sync decides a collect under the id, and the stem's a restore under the
+ * stem. */
+static void check_id_keeps_its_records(void) {
+    uint8_t *ours = window_of(0x4000, 0x200, true, 0x00), *theirs = window_of(0x4000, 0x200, true, 0x00);
+    uint8_t *third = window_of(0x4000, 0x200, true, 0x00);
+    theirs[1] ^= 0x55;
+    third[3] ^= 0x55;
+    static const char *const ID[] = { "G-1" };
+    mem_root root = {0};
+    root_put(&root, "Game.srm", theirs, 0x4000);
+    game g;
+    make_game(&g, &root, "genesis", "picodrive");
+    g.req.game_ids = ID;
+    g.req.overwrite_local = 0;
+    sigil_sync_result *by_id = NULL, *by_stem = NULL, *again = NULL, *r = NULL;
+    if (sigil_collect(&g.req, &by_id) != SIGIL_OK) { fail("id keeps its records", "collect under the id failed"); goto done; }
+    root_put(&root, "Game.srm", ours, 0x4000);
+    g.req.game_ids = NULL;
+    g.req.game_id_count = 0;
+    g.req.state = by_id->state;
+    g.req.state_len = by_id->state_len;
+    if (sigil_collect(&g.req, &by_stem) != SIGIL_OK) { fail("id keeps its records", "collect under the stem failed"); goto done; }
+    g.req.state = by_stem->state;
+    g.req.state_len = by_stem->state_len;
+    g.req.game_ids = ID;
+    g.req.game_id_count = 1;
+    if (sigil_collect(&g.req, &again) != SIGIL_OK || !again->changed) {
+        fail("id keeps its records", "the stem's last sync replaced the id's");
+        goto done;
+    }
+    g.req.state = again->state;
+    g.req.state_len = again->state_len;
+    g.req.game_ids = NULL;
+    g.req.game_id_count = 0;
+    if (sigil_restore(&g.req, third, 0x4000, &r) != SIGIL_OK) fail("id keeps its records", "the stem lost its records");
+done:
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(again);
+    sigil_sync_result_free(by_stem);
+    sigil_sync_result_free(by_id);
+    root_free(&root);
+    free(ours);
+    free(theirs);
+    free(third);
+}
+
 int main(void) {
     check_gpgx_to_picodrive();
     check_picodrive_to_gpgx();
@@ -504,6 +592,8 @@ int main(void) {
     check_zips();
     check_round_trips();
     check_conflict();
+    check_synced_before_id();
+    check_id_keeps_its_records();
     printf("genesis sync: %d failures\n", g_fails);
     return g_fails ? 1 : 0;
 }

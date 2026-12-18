@@ -146,6 +146,20 @@ static void key_for(const sigil_sync_request *req, const sigil_sync_kind *kind, 
     sigil_sync_escape(raw, out, SYNC_KEY_MAX);
 }
 
+/* A game keyed by its id that has no records yet takes the ones filed under
+ * its content stem's key, which a request without ids keys it by, so
+ * learned owners and the last sync carry over when the ids appear. The
+ * state this call returns holds them under the id alone. A disc set takes
+ * the running disc's. */
+static int adopt_stem_records(sigil_sync_ctx *x, const char *stem) {
+    if (!stem[0]) return SIGIL_OK;
+    char stem_key[SYNC_KEY_MAX];
+    key_for(x->req, x->kind, NULL, NULL, 0, stem, stem_key);
+    bool areas = sigil_layout_find(x->req->save.layout, x->req->save.platform)->profiles != NULL;
+    if (strcmp(stem_key, x->game) == 0 || sigil_sync_state_has_game(&x->state, x->game, areas)) return SIGIL_OK;
+    return sigil_sync_state_rekey(&x->state, stem_key, x->game, areas);
+}
+
 void sigil_sync_ctx_close(sigil_sync_ctx *x) {
     sigil_sync_state_free(&x->state);
     free(x->companion_keys);
@@ -169,7 +183,8 @@ int sigil_sync_ctx_open(sigil_sync_ctx *x, const sigil_sync_request *req, const 
             key_for(req, kind, NULL, k->game_ids, k->game_id_count, "", x->companion_keys[c]);
         }
     }
-    return sigil_sync_state_parse(&x->state, req->state, req->state_len);
+    int rc = sigil_sync_state_parse(&x->state, req->state, req->state_len);
+    return rc == SIGIL_OK ? adopt_stem_records(x, stem) : rc;
 }
 
 /* ---- saves -------------------------------------------------------------------- */
