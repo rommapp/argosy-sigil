@@ -444,13 +444,13 @@ what is at fault in `Problem`.
 | Error | Meaning | ProblemError |
 |---|---|---|
 | `ErrConflict` | the saves under `saveRoot` changed since the last sync; pass `OverwriteLocal` once the user agrees | |
-| `ErrUncollected` | the shared volume `Problem` names changed since the last collect or restore; collect for the game that ran last first | yes |
+| `ErrUncollected` | the shared volume `Problem` names changed since the last collect or restore; collect for the game that ran last first. A volume with no record in `State` never refuses this way | yes |
 | `ErrNoSpace` | the saves don't fit; `BlocksShort` says by how much | yes |
 | `ErrRegion` | a carried save is from another region | yes |
 | `ErrNoTarget` | the unit holds a volume or member with no file to go in | yes |
 | `ErrAmbiguous` | more than one card file or profile could take the saves; ask the user, then pass the choice | yes |
 | `ErrDamaged` | a file the saves are in is damaged; pass `Repair` once the user agrees | yes |
-| `ErrExists` | Dolphin's GCI folder has no free name for a new save | yes |
+| `ErrExists` | Dolphin's GCI folder has no free name for a new save, or saves on a shared volume that aren't the game's have a unit save's name; `Problem` lists them, one per line. Ask the user and pass the game's in `Claimed` | yes |
 | `ErrIO` | a file the listing holds won't open, or a member's path would leave the root | |
 | `ErrInvalidArg` | as a ProblemError, the emulator needs a setting `opts` didn't pass and has no default for (`xemu`'s `hdd_path`); ask the user and pass it in `Options` | when it names one |
 

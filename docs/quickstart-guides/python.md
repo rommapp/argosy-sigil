@@ -414,13 +414,13 @@ happens.
 | Error | Meaning |
 |---|---|
 | `SigilConflictError` | the saves under `save_root` changed since the last sync; pass `overwrite_local=True` once the user agrees |
-| `SigilUncollectedError` | the shared volume `problem` names changed since the last collect or restore; collect for the game that ran last first |
+| `SigilUncollectedError` | the shared volume `problem` names changed since the last collect or restore; collect for the game that ran last first. A volume with no record in `state` never refuses this way |
 | `SigilNoSpaceError` | the saves don't fit; `blocks_short` says by how much |
 | `SigilRegionError` | a carried save is from another region |
 | `SigilNoTargetError` | the unit holds a volume or member with no file to go in |
 | `SigilAmbiguousError` | more than one card file or profile could take the saves; `profiles` lists the profiles, so ask the user and pass the choice |
 | `SigilDamagedError` | a file the saves are in is damaged; pass `repair=True` once the user agrees |
-| `SigilExistsError` | Dolphin's GCI folder has no free name for a new save |
+| `SigilExistsError` | Dolphin's GCI folder has no free name for a new save, or saves on a shared volume that aren't the game's have a unit save's name; `problem` lists them, one per line. Ask the user and pass the game's in `claimed` |
 | `SigilIOError` | a file the listing holds won't open, or a member's path would leave the root |
 | `SigilInvalidArgError` | with `problem` set, the emulator needs a setting the call didn't pass and has no default for (`xemu`'s `hdd_path`); ask the user and pass it in `options` |
 

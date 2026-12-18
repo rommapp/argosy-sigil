@@ -732,7 +732,8 @@ SigilSyncResult collectTo(
 /// Each of these writes nothing: [SigilConflictException] when the saves
 /// there changed since the last sync and [overwriteLocal] is false;
 /// [SigilUncollectedException] when a shared Saturn, Sega CD or Dreamcast
-/// volume changed since the last collect or restore saw it;
+/// volume changed since the last collect or restore saw it (one with no
+/// record in [state] is taken as it stands);
 /// [SigilNoSpaceException] when
 /// the saves don't fit; [SigilRegionException] for a carried save from
 /// another region; [SigilNoTargetException] when the unit holds a volume or
@@ -743,7 +744,9 @@ SigilSyncResult collectTo(
 /// [repair] is false, isn't a card sigil can read at all, or holds a
 /// corrupt save of the game or a companion ([repair] changes
 /// neither of the last two); [SigilExistsException] when Dolphin's GCI
-/// folder has no free name for a new save. The last seven name the volume,
+/// folder has no free name for a new save, or a save on a shared volume
+/// that isn't the game's has a unit save's name (pass it in [claimed] once
+/// the user says it is the game's). The last seven name the volume,
 /// save, member or files in `problem`. [SigilInvalidArgException] with `problem`
 /// set names an option the emulator has no default for that [options]
 /// lacks.

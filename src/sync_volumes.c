@@ -245,22 +245,49 @@ int sigil_sync_collect_volumes(sigil_sync_ctx *x, sigil_sync_result *r) {
 
 /* A shared volume takes an inject only when nothing on it changed since the
  * last collect or restore saw it: SIGIL_ERR_UNCOLLECTED, naming the volume
- * in r->problem, otherwise. A volume holding saves that neither has seen is
- * refused the same way; an empty one is not. */
+ * in r->problem, otherwise. A volume the state has no record of is taken as
+ * it stands, as a collect would record it: the conflict check has already
+ * weighed the game's saves on it against the unit. */
 static int check_unchanged(const sigil_sync_ctx *x, const volume_set *s, const sigil_sync_saves *local,
                            sigil_sync_result *r) {
     for (size_t v = 0; v < s->count; v++) {
         if (s->files[v].target.per_game || sigil_sync_count_where(local, -1, v) == 0) continue;
+        const char *seen = sigil_sync_state_get(&x->state, "seen", s->files[v].key);
+        if (!seen) continue;
         char all[33];
         int rc = sigil_sync_identity_where(local, -1, NULL, -1, v, all);
         if (rc != SIGIL_OK) return rc;
-        const char *seen = sigil_sync_state_get(&x->state, "seen", s->files[v].key);
-        if (!seen || strcmp(seen, all) != 0) {
+        if (strcmp(seen, all) != 0) {
             snprintf(r->problem, sizeof(r->problem), "%s", s->files[v].target.path);
             return SIGIL_ERR_UNCOLLECTED;
         }
     }
     return SIGIL_OK;
+}
+
+/* Inject refuses a second save under a name already on the volume
+ * (sigil_saturn_inject, sigil_segacd_inject, sigil_dreamcast_inject), so an
+ * incoming save whose name a save on its volume holds, one the owner rules
+ * don't give the game, can't go in beside it. SIGIL_ERR_EXISTS naming each
+ * such save, one per line, as `unowned` spells it: the client asks the user
+ * whether it is the game's and passes it in `claimed`, which makes it the
+ * game's, so restore replaces it. */
+static int check_collisions(const volume_set *s, const sigil_sync_saves *local, const sigil_sync_saves *incoming,
+                            sigil_sync_result *r) {
+    size_t used = 0;
+    bool found = false;
+    for (size_t i = 0; i < incoming->count; i++) {
+        const sigil_sync_save *in = &incoming->items[i];
+        for (size_t j = 0; j < local->count; j++) {
+            const sigil_sync_save *o = &local->items[j];
+            bool same_volume = s->files[o->card].target.device == in->device;
+            if (o->owner == SYNC_OWN_GAME || !same_volume || strcmp(o->name, in->name) != 0) continue;
+            int n = snprintf(r->problem + used, sizeof(r->problem) - used, "%s%s", found ? "\n" : "", o->name);
+            if (n > 0) used = used + (size_t)n < sizeof(r->problem) ? used + (size_t)n : sizeof(r->problem) - 1;
+            found = true;
+        }
+    }
+    return found ? SIGIL_ERR_EXISTS : SIGIL_OK;
 }
 
 /* Removes the game's saves from `card`, listing again after each removal,
@@ -378,6 +405,7 @@ int sigil_sync_restore_volumes(sigil_sync_ctx *x, sigil_sync_saves *incoming, co
     char seen[SIGIL_VOLUME_TARGETS_MAX][33];
     rc = sigil_sync_check_restore(x, &local, r, local_identity, &already_there);
     if (rc == SIGIL_OK) rc = check_unchanged(x, &vols, &local, r);
+    if (rc == SIGIL_OK && !already_there) rc = check_collisions(&vols, &local, incoming, r);
     if (rc == SIGIL_OK) rc = place_on_volumes(x, &vols, &local, incoming, sizes, already_there, r, seen);
     if (rc == SIGIL_OK) rc = note_restored(x, &vols, incoming, seen);
     sigil_sync_saves_free(&local);

@@ -1728,9 +1728,19 @@ static void check_yabasanshiro(void) {
             g.req.claimed = NULL;
             g.req.claimed_count = 0;
             use_state(&g, NULL);
-            if (sigil_restore(&g.req, claimed->data, claimed->len, &r) != SIGIL_ERR_UNCOLLECTED || root.writes != 0) {
-                fail("yabasanshiro", "a restore ran over a volume no collect saw");
+            if (sigil_restore(&g.req, claimed->data, claimed->len, &r) != SIGIL_ERR_EXISTS || root.writes != 0 || !r ||
+                strcmp(r->problem, claim[0]) != 0) {
+                fail("yabasanshiro", "a device that never claimed the save didn't refuse, naming the save there");
             }
+            sigil_sync_result_free(r);
+            r = NULL;
+            g.req.claimed = claim;
+            g.req.claimed_count = 1;
+            if (sigil_restore(&g.req, claimed->data, claimed->len, &r) != SIGIL_OK || root.writes != 0) {
+                fail("yabasanshiro", "the save claimed on restore, the same bytes as the unit's, didn't count as there");
+            }
+            g.req.claimed = NULL;
+            g.req.claimed_count = 0;
             sigil_sync_result_free(r);
             r = NULL;
             use_state(&g, claimed);
@@ -2092,9 +2102,10 @@ done:
     free(unit); free(dw0); free(vol); free(ga); free(blank); free(lunar); free(dw);
 }
 
-/* Restore injects beside other saves only when the volume is as
- * the last collect saw it, and a core that overwrites the injected save on
- * unload makes the next collect ask for the restore again. */
+/* Restore injects beside other saves when the volume is as the last
+ * collect saw it, or when sigil never saw it, and a core that overwrites
+ * the injected save on unload makes the next collect ask for the restore
+ * again. */
 static void check_segacd_inject(const sigil_sync_result *lunar) {
     size_t len = 0, dw_len = 0, blank_len = 0, save_len = 0, small_len = 0;
     uint8_t *multi = segacd("multi-titles-brm", &len);
@@ -2127,11 +2138,18 @@ static void check_segacd_inject(const sigil_sync_result *lunar) {
     game g;
     make_game(&g, &root, "genesis_plus_gx", "segacd", sfcd);
     sigil_sync_result *r = NULL;
-    if (sigil_restore(&g.req, unit->data, unit->len, &r) != SIGIL_ERR_UNCOLLECTED || root.writes != 0) {
-        fail("segacd inject", "a volume no collect saw took an inject");
+    mem_file *first = NULL;
+    sigil_card_listing *firstl = NULL;
+    if (sigil_restore(&g.req, unit->data, unit->len, &r) != SIGIL_OK || root.writes != 1 ||
+        !(first = root_find(&root, "scd_U.brm")) || !(firstl = listing_of(first->data, first->len)) ||
+        firstl->entry_count != entry_count(dw, dw_len) + 1 || !has_name(firstl, "DW__DATA_00")) {
+        fail("segacd inject", "a first restore into a volume sigil never saw didn't inject beside its saves");
     }
+    sigil_card_listing_free(firstl);
     sigil_sync_result_free(r);
     r = NULL;
+    root_put(&root, "scd_U.brm", dw, dw_len);
+    root.writes = 0;
 
     sigil_sync_result *seen = NULL;
     if (sigil_collect(&g.req, &seen) != SIGIL_OK) {

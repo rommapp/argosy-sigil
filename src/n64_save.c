@@ -67,27 +67,34 @@ void n64_pak_formatted(uint8_t out[N64_PAK_SIZE]) {
     memcpy(out + 0x200, out + 0x100, 0x100);
 }
 
-/* A pak's id block and its three copies (libdragon src/joybus/mempak.c
- * __validate_header at e356bf3): the copies at 0x20, 0x60, 0x80 and 0xC0
- * agree in their first 16 bytes, and in each the sum of its first 14
- * big-endian words, kept to 16 bits, equals the word at 0x1C and 0xFFF2
- * less the word at 0x1E. */
+/* One copy of a pak's id block passes its checksums (libultra src/io/contpfs.c
+ * __osIdCheckSum at decompals/ultralib e24c836): the sum of its first 14
+ * big-endian words, kept to 16 bits, is the word at 0x1C, and the sum of
+ * their complements is the word at 0x1E. */
+static bool id_copy_valid(const uint8_t *block) {
+    uint16_t sum = 0, inverted = 0;
+    for (size_t w = 0; w < 14; w++) {
+        uint16_t word = sigil_read_be16(block + 2 * w);
+        sum = (uint16_t)(sum + word);
+        inverted = (uint16_t)(inverted + (uint16_t)~word);
+    }
+    return sum == sigil_read_be16(block + 0x1C) && inverted == sigil_read_be16(block + 0x1E);
+}
+
+/* The console's own pak check (libultra src/io/contpfs.c __osGetId and
+ * __osCheckPackId at decompals/ultralib e24c836): it reads the id block at
+ * 0x20 and, when that fails its checksums, takes the first of the copies at
+ * 0x60, 0x80 and 0xC0 that passes and writes it over the others. Only when
+ * no copy passes does it build a new id (__osRepairPackId), which is a pak
+ * the bytes don't carry. libdragon's check (src/joybus/mempak.c
+ * __validate_header at e356bf3) wants all four copies equal and passing, so
+ * every pak it takes the console takes too. */
 bool n64_pak_valid(const uint8_t pak[N64_PAK_SIZE]) {
     static const size_t ID_BLOCKS[] = { 0x20, 0x60, 0x80, 0xC0 };
-    if (memcmp(pak + 0x20, pak + 0x60, 16) != 0 || memcmp(pak + 0x80, pak + 0xC0, 16) != 0 ||
-        memcmp(pak + 0x20, pak + 0x80, 16) != 0) {
-        return false;
-    }
     for (size_t i = 0; i < sizeof(ID_BLOCKS) / sizeof(ID_BLOCKS[0]); i++) {
-        const uint8_t *block = pak + ID_BLOCKS[i];
-        uint32_t sum = 0;
-        for (size_t w = 0; w < 14; w++) sum += sigil_read_be16(block + 2 * w);
-        long checksum = (long)(sum & 0xFFFFu);
-        if (checksum != sigil_read_be16(block + 0x1C) || checksum != 0xFFF2L - (long)sigil_read_be16(block + 0x1E)) {
-            return false;
-        }
+        if (id_copy_valid(pak + ID_BLOCKS[i])) return true;
     }
-    return true;
+    return false;
 }
 
 static bool written(const uint8_t *data, size_t len) {
@@ -152,7 +159,8 @@ size_t n64_give(const n64_save *s, int region, uint8_t *out) {
     return full;
 }
 
-int n64_give_blob(const n64_save *s, const uint8_t *existing, size_t existing_len, uint8_t out[N64_BLOB_SIZE]) {
+int n64_give_blob(const n64_save *s, const uint8_t *existing, size_t existing_len, bool keep_absent,
+                  uint8_t out[N64_BLOB_SIZE]) {
     n64_save *old = NULL;
     if (existing && existing_len >= N64_BLOB_SIZE) {
         old = (n64_save *)calloc(1, sizeof(*old));
@@ -164,7 +172,7 @@ int n64_give_blob(const n64_save *s, const uint8_t *existing, size_t existing_le
         size_t full = full_size(r);
         if (s->present[r]) {
             n64_give(s, r, out + at);
-        } else if (old && !old->present[r]) {
+        } else if (old && (keep_absent || !old->present[r])) {
             memcpy(out + at, existing + at, full);
         } else if (r >= N64_PAK1 && r <= N64_PAK4) {
             n64_pak_formatted(out + at);

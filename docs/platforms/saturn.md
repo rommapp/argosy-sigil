@@ -97,7 +97,11 @@ this game.
 Restore injects the game's saves into each volume as it is, keeping every
 other save and the file's form (gzip, byte expansion), and only when a
 shared volume is as the last collect or restore saw it: otherwise it
-refuses with `SIGIL_ERR_UNCOLLECTED`, naming the volume. A collect that
+refuses with `SIGIL_ERR_UNCOLLECTED`, naming the volume. A volume sigil
+has no record of is taken as it stands. A save on the volume that isn't
+the game's under the owner rules but has the name of a unit save refuses
+with `SIGIL_ERR_EXISTS`, naming it, until the client passes it in
+`claimed` ([sync.md](../sync.md#restoring-into-a-volume)). A collect that
 then finds the old saves back sets `restore_again`. Another game's
 corrupt save on a shared volume stays in place.
 A volume file sigil can't read as what its path holds (no card magic, cut

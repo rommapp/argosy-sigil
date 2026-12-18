@@ -11,12 +11,13 @@ static sigil_sync_result *new_result(void) {
 
 /* Gives the caller the result on success and with each refusal that reports
  * through it (a conflict, the save, file or volume at fault, the option a
- * request lacks); frees it otherwise. */
+ * request lacks, the unit whose stored name and bytes disagree); frees it
+ * otherwise. */
 static int hand_back(sigil_sync_result *r, int rc, sigil_sync_result **out) {
     bool reports = rc == SIGIL_OK || rc == SIGIL_ERR_CONFLICT || rc == SIGIL_ERR_NO_SPACE || rc == SIGIL_ERR_REGION ||
                    rc == SIGIL_ERR_DAMAGED || rc == SIGIL_ERR_NO_TARGET || rc == SIGIL_ERR_AMBIGUOUS ||
                    rc == SIGIL_ERR_EXISTS || rc == SIGIL_ERR_UNCOLLECTED ||
-                   (rc == SIGIL_ERR_INVALID_ARG && r && r->problem[0]);
+                   ((rc == SIGIL_ERR_INVALID_ARG || rc == SIGIL_ERR_UNSUPPORTED_FORMAT) && r && r->problem[0]);
     if (reports && r) *out = r;
     else sigil_sync_result_free(r);
     return rc;

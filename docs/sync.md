@@ -78,19 +78,23 @@ Restore first takes out the version tag RomM puts before the extension,
 reads the name as an exact neutral member name, an emulator file's
 extension, or the tail of a file name the layout row gives:
 
-- N64: a lone file of 0x8000 bytes is a controller pak when its id block
-  passes libdragon's check (`src/joybus/mempak.c` `__validate_header` at
-  `e356bf3`) and SRAM when it doesn't; one of 0x20000 bytes is four paks
-  when its first 0x8000 bytes pass and flash when they don't. EEPROM
-  (0x200 or 0x800 bytes) and a libretro `.srm` (0x48800 bytes or more)
-  read by their size. Any other size is refused with
-  `SIGIL_ERR_UNSUPPORTED_FORMAT`. The name places a lone pak: `pak2` or
-  Project64's `_Cont_2.mpk` puts it in pak 2, and any other name or none
-  in pak 1. The name picks SRAM's and flash's byte order: an emulator's
-  `.sra`, `.fla` or `.srm` means the emulators' word-swapped order, and
-  any other name or none means bus order, the neutral form collect
-  uploads. Where the name and the bytes disagree on pak or SRAM, the bytes
-  win.
+- N64: a lone file of 0x8000 bytes is a controller pak when the console
+  reads it as one, any copy of its id block passing libultra's checksums
+  (`src/io/contpfs.c` `__osGetId` at decompals/ultralib `e24c836`), and
+  SRAM when it doesn't; one of 0x20000 bytes is four paks when its first
+  0x8000 bytes pass and flash when they don't. EEPROM (0x200 or 0x800
+  bytes) and a libretro `.srm` (0x48800 bytes or more) read by their size.
+  Any other size is refused with `SIGIL_ERR_UNSUPPORTED_FORMAT`. The name
+  places a lone pak: `pak2` or Project64's `_Cont_2.mpk` puts it in pak 2,
+  and any other name or none in pak 1. The name picks SRAM's and flash's
+  byte order: an emulator's `.sra`, `.fla` or `.srm` means the emulators'
+  word-swapped order, and any other name or none means bus order, the
+  neutral form collect uploads. A name of one save type on bytes of
+  another (`pak1` or `.mpk` on bytes that aren't a pak, `sram` or `.sra`
+  on a pak) is refused with `SIGIL_ERR_UNSUPPORTED_FORMAT`, naming the
+  unit's stored name in `problem`. A lone file touches only its own save
+  type's file, or its place in the `.srm` or `.mpk`; a zip is the game's
+  whole save and clears the types it lacks.
 - Saturn, Sega CD, Dreamcast: the device name (`cart.ram`,
   `vmu_B1.bin`), or the end of a file name the layout row gives a device
   (`.bcr`, `_cart.brm`, `.B1.bin`), places a raw volume on that device.
@@ -197,7 +201,22 @@ up this way.
 A shared volume takes the inject only when it is as the last collect or
 restore saw it. Otherwise restore refuses with `SIGIL_ERR_UNCOLLECTED`,
 naming the volume in `problem`: call collect for the game that ran last,
-upload, then restore again.
+upload, then restore again. A volume the state holds no record of, as on
+a client's first sync, is taken as it stands, as a collect would record
+it. The game's saves on it still go through the conflict check: one that
+differs from the unit refuses with `SIGIL_ERR_CONFLICT` until the user
+agrees to `overwrite_local`, so a first restore never overwrites progress
+the server lacks.
+
+A volume holds one save under a name. When a save on the volume that the
+owner rules don't give the game has the name of a save in the unit (the
+game's save from before this device claimed it, or another game's save
+of the same name), restore refuses with `SIGIL_ERR_EXISTS` before
+writing, naming each such save in `problem`, one per line, spelled as
+`unowned` spells it. Ask the user whether it is this game's save. If it
+is, restore again with it in `claimed`: the save is then the game's, the
+conflict check weighs it against the unit, and the unit's save replaces
+it. If it isn't, the two games' saves can't share the volume.
 
 Every restore records what it wrote and what it replaced. A collect that
 then finds the replaced saves back, as a core that unloads after the
@@ -449,15 +468,15 @@ Restore refuses, writing nothing, with:
 | Code | When | `problem` |
 |---|---|---|
 | `SIGIL_ERR_CONFLICT` | the saves on disk changed since the last sync and `overwrite_local` is 0 | |
-| `SIGIL_ERR_UNCOLLECTED` | a shared volume changed since the last collect or restore saw it | the volume |
+| `SIGIL_ERR_UNCOLLECTED` | a shared volume changed since the last collect or restore saw it; one the state has no record of never refuses this way | the volume |
 | `SIGIL_ERR_NO_SPACE` | the saves don't fit; `blocks_short` says by how much | the save |
 | `SIGIL_ERR_REGION` | a GameCube carried save is from another Dolphin region than the game | the save |
 | `SIGIL_ERR_DAMAGED` | a file the saves go in is damaged and `repair` is 0, it isn't a card sigil can read, or it holds a corrupt save of the game or a companion (above) | the file |
 | `SIGIL_ERR_AMBIGUOUS` | more than one file could be the emulator's card and the options don't say which: Dolphin raw cards of two sizes with no `MemoryCardSize`. On layouts with profiles, two or more profiles and none picked, for a unit with an account save (ask the user which profile is theirs; `profiles` or `sigil_save_profiles` lists them); or two emulator folders under the root. Or one file the options make two of the game's volumes: Sega CD content named like genesis_plus_gx's shared cart ([Sega CD](platforms/segacd.md#sync)). Collect refuses the same way | the files, the profiles as `id name` (the id alone where the emulator keeps no name), or the folders, one per line |
 | `SIGIL_ERR_NO_TARGET` | the unit holds a volume the emulator's settings keep no file for: a `cart.ram` for a core with no cart, a VMU port flycast doesn't keep per game. On layouts with profiles, a member no folder of the game takes, an account save with no profile there, or a folder outside the root. On Xbox, the save root holds no drive image, or a file's name can't be a FATX name | the unit member; the drive image's name when there is none |
-| `SIGIL_ERR_UNSUPPORTED_FORMAT` | layouts with profiles: two unit members go to one file | |
+| `SIGIL_ERR_UNSUPPORTED_FORMAT` | layouts with profiles: two unit members go to one file. N64: a lone file's stored name names another save type than its bytes hold ([The unit's stored name](#the-units-stored-name)) | N64: the unit's stored name, as `unit_name` gave it |
 | `SIGIL_ERR_IO` | a unit member's path would leave the save root, or a file the listing holds won't open through `open`. Collect refuses the same way, so a file it can't read never counts as no saves | |
-| `SIGIL_ERR_EXISTS` | Dolphin's GCI folder holds other games' files under the name Dolphin gives a new save and each of its ten `0`-inserted forms, so Dolphin would write over one | the save |
+| `SIGIL_ERR_EXISTS` | Dolphin's GCI folder holds other games' files under the name Dolphin gives a new save and each of its ten `0`-inserted forms, so Dolphin would write over one. Saturn, Sega CD, Dreamcast: a save the owner rules don't give the game has the name of a unit save ([Restoring into a volume](#restoring-into-a-volume)); pass it in `claimed` once the user says it is the game's | the save; on a volume each save in the way, one per line |
 | `SIGIL_ERR_INVALID_ARG` | a file the layout row names comes from an option the request doesn't send, or sends empty, and the emulator has no default for: `xemu`'s `hdd_path`. Ask the user for the setting and pass it in the options. Any other bad request returns this code with no `problem` | the option's key |
 
 Collect refuses with `SIGIL_ERR_DAMAGED`, `SIGIL_ERR_AMBIGUOUS`,

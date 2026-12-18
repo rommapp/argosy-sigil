@@ -713,7 +713,8 @@ typedef struct {
                                                restore with SIGIL_ERR_IO before the callback runs */
     void                 *write_ctx;
     const char *const    *claimed;          /* Saturn, Sega CD, Dreamcast: names of saves with no known owner that
-                                               the user said belong to this game, as collect reported them in `unowned` */
+                                               the user said belong to this game, as collect reported them in `unowned`
+                                               or restore in `problem` with SIGIL_ERR_EXISTS */
     size_t                claimed_count;
     sigil_save_remove_fn  remove;           /* restore: removes a file of the save root, called with write_ctx.
                                                Needed where saves are files of their own (Dolphin's GCI folder,
@@ -783,6 +784,9 @@ typedef struct {
     char      problem[SIGIL_SAVE_PATH_MAX];    /* with SIGIL_ERR_NO_SPACE or _REGION, the save at fault; with
                                                   SIGIL_ERR_DAMAGED, the damaged file; with
                                                   SIGIL_ERR_UNCOLLECTED, the volume; with
+                                                  SIGIL_ERR_EXISTS, the saves in the way, one per
+                                                  line; with SIGIL_ERR_UNSUPPORTED_FORMAT on N64,
+                                                  the unit's stored name; with
                                                   SIGIL_ERR_NO_TARGET, the unit member with no file; with
                                                   SIGIL_ERR_AMBIGUOUS, the candidate files, one per line;
                                                   with SIGIL_ERR_INVALID_ARG, the key of the option the
@@ -847,9 +851,9 @@ SIGIL_API int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_
  * SIGIL_ERR_NOT_FOUND. Each of these refusals writes nothing:
  *   SIGIL_ERR_CONFLICT     the saves on disk changed since the last sync and req->overwrite_local is 0.
  *   SIGIL_ERR_UNCOLLECTED  a shared Saturn, Sega CD or Dreamcast volume changed since the last collect
- *                          or restore saw it, or holds saves and no collect or restore has seen it:
- *                          call collect for the game that ran last, then restore again.
- *                          `problem` names the volume.
+ *                          or restore saw it: call collect for the game that ran last, then restore
+ *                          again. `problem` names the volume. A volume the state holds no record of
+ *                          is taken as it stands, the game's saves on it weighed by the conflict check.
  *   SIGIL_ERR_NO_SPACE     the saves don't fit; `problem` names the save, `blocks_short` its shortfall.
  *   SIGIL_ERR_REGION       a GameCube carried save belongs to another region than the game;
  *                          `problem` names it.
@@ -871,12 +875,19 @@ SIGIL_API int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_
  *                          When the client doesn't know which profile the user plays as, it asks them
  *                          (`profiles`, or sigil_save_profiles) and passes `profile`.
  *                          Collect refuses the same way.
- *   SIGIL_ERR_UNSUPPORTED_FORMAT  on a layout with profiles, two unit members go to one file.
+ *   SIGIL_ERR_UNSUPPORTED_FORMAT  on a layout with profiles, two unit members go to one file. On
+ *                          N64, a lone file's stored name names another save type than its bytes
+ *                          hold (a pak name on SRAM, an SRAM name on a pak); `problem` names the
+ *                          unit as `unit_name` gave it.
  *   SIGIL_ERR_IO           a unit member's path would leave the save root, or a file the listing
  *                          holds won't open through save.open. Collect refuses the same way, so a
  *                          file it can't read never counts as no saves.
  *   SIGIL_ERR_EXISTS       Dolphin's GCI folder holds other games' files under every name Dolphin
  *                          would give a new save, so it would write over one; `problem` names the save.
+ *                          Or on a Saturn, Sega CD or Dreamcast volume a save the owner rules don't
+ *                          give the game has the name of a unit save, so the unit's can't go beside
+ *                          it; `problem` names each such save, one per line. Ask the user whether it
+ *                          is the game's and pass it in req->claimed: restore then replaces it.
  *   SIGIL_ERR_INVALID_ARG  a file the layout row names comes from an option the request doesn't
  *                          send, or sends empty, and the emulator has no default for (xemu's
  *                          hdd_path); `problem` names the option's key. Collect refuses the same

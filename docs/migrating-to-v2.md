@@ -53,8 +53,14 @@ What a client that ran managed sees now:
   32 KiB internal volume and a full VMU fill up this way.
 - A shared volume takes the inject only when it is as the last collect or
   restore saw it; otherwise restore refuses with `SIGIL_ERR_UNCOLLECTED`.
-  A shared volume that holds saves and that no collect or restore has seen
-  refuses too, so collect once before the first restore into it.
+  A shared volume the state has no record of, as on a first sync, is taken
+  as it stands: the game's saves on it go through the conflict check, and
+  other games' saves stay.
+- A save on a shared volume that isn't the game's under the owner rules
+  but has the name of a unit save refuses with `SIGIL_ERR_EXISTS`, naming
+  it in `problem` (one per line). Ask the user whether it is the game's
+  and restore again with it in `claimed`
+  ([sync.md](sync.md#restoring-into-a-volume)).
 - `restore_again` can be set by the collect after any restore, not only an
   unmanaged one ([sync.md](sync.md#restoring-into-a-volume)).
 
@@ -144,12 +150,15 @@ or four paks, by its extension, and refused with
 kind, and the name only places a save or picks a byte order
 ([sync.md](sync.md#the-units-stored-name)):
 
-- N64: 0x8000 bytes are a controller pak when the id block passes
-  libdragon's check, else SRAM; 0x20000 bytes are four paks when the first
-  0x8000 pass, else flash. The name puts a lone pak in pak n (`pak2`,
-  `_Cont_2.mpk`), and any other name or none puts it in pak 1. `.sra`,
-  `.fla` and `.srm` mean the emulators' word-swapped order; any other name
-  or none means bus order, the neutral form collect uploads.
+- N64: 0x8000 bytes are a controller pak when any copy of the id block
+  passes the console's check, else SRAM; 0x20000 bytes are four paks when
+  the first 0x8000 pass, else flash. The name puts a lone pak in pak n
+  (`pak2`, `_Cont_2.mpk`), and any other name or none puts it in pak 1.
+  `.sra`, `.fla` and `.srm` mean the emulators' word-swapped order; any
+  other name or none means bus order, the neutral form collect uploads. A
+  name of another save type than the bytes hold (`sram` on a pak, `pak1`
+  on SRAM) refuses with `SIGIL_ERR_UNSUPPORTED_FORMAT`, the name in
+  `problem`. A lone file changes only its own save type's file.
 - Saturn, Sega CD, Dreamcast: the device name or the layout's file-name
   tail puts a raw volume on that device. Any other name or none puts it
   on the main device. Its size never places it, and a volume whose saves
@@ -286,7 +295,10 @@ Argosy builds the Kotlin binding from its `sigil` submodule.
   names the volume. `refusalFor` (`CrossEmulatorSaveMigrator.kt:315`)
   maps the code to `IO`; give it its own refusal that says to collect for
   the game that ran last and restore again. A root with no stored state
-  has no collect behind it, so collect it once first.
+  restores without a collect first.
+- Handle `SigilException.EXISTS` on a volume platform: `problem` lists the
+  saves in the way, one per line. Ask the user whether each is the game's
+  and restore again with them in `claimed`.
 - Act on `restoreAgain`. `collect` (`SigilSaveHandler.kt:874`) logs it and
   still returns the unit for upload; restore the game's unit again instead.
 - Claim from `unownedChanged`. `claimNewSaves` (`SigilSaveHandler.kt:862`)

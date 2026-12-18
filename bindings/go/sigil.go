@@ -1242,7 +1242,7 @@ type SyncOptions struct {
 	GameIDs        []string
 	State          []byte
 	OverwriteLocal bool
-	Claimed        []string    // Saturn, Sega CD, Dreamcast: names from Unowned the user said belong to this game.
+	Claimed        []string    // Saturn, Sega CD, Dreamcast: names from Unowned, or ErrExists's Problem, the user said belong to this game.
 	Companions     []Companion // Collect: games whose saves this game reads, carried in its unit on a card.
 	Repair         bool        // Rebuild what ErrDamaged named, where sigil can.
 	Profile        string      // Layouts with profiles: the profile whose saves to take, by Profile.ID.
@@ -1283,7 +1283,8 @@ type OtherID struct {
 // (ErrUncollected), the damaged file (ErrDamaged), the unit member with no file to
 // go in (ErrNoTarget), the files that could each be the emulator's card or the
 // profiles that could each take the saves, one per line (ErrAmbiguous), the
-// save Dolphin's GCI folder has no free name for (ErrExists), or the key of an
+// save Dolphin's GCI folder has no free name for or the saves on a shared volume
+// in the way of a unit save of the same name, one per line (ErrExists), or the key of an
 // option the emulator has no default for that SyncOptions.Options lacks or
 // gives empty (ErrInvalidArg; any other bad call is a bare ErrInvalidArg).
 // Profiles lists every profile the emulator lists: when you don't know which
@@ -1515,7 +1516,10 @@ func CollectTo(into string, game *Result, core, contentPath, saveRoot string, op
 // opts.Companions lists. Each of these writes nothing: ErrConflict when the
 // saves there changed since the last sync and opts.OverwriteLocal is false;
 // and, as a *ProblemError naming what is at fault, ErrUncollected when a shared
-// volume changed since the last collect or restore saw it, ErrNoSpace, ErrRegion,
+// volume changed since the last collect or restore saw it (one with no record in
+// opts.State is taken as it stands), ErrExists when a save on a shared volume that
+// isn't the game's has a unit save's name (pass it in opts.Claimed once the user
+// says it is the game's), ErrNoSpace, ErrRegion,
 // ErrNoTarget, ErrAmbiguous, ErrDamaged unless
 // opts.Repair rebuilt it (a card sigil can't read stays ErrDamaged), and
 // ErrInvalidArg naming an option the emulator needs that opts lacks, which

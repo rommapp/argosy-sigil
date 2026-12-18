@@ -587,7 +587,11 @@ class SigilConflictException extends SigilException {
   SigilConflictException(super.code, super.message, {super.problem, super.profiles});
 }
 
-/// Dolphin's GCI folder has no free name for the save [problem] names.
+/// A save is in the way of a new one: Dolphin's GCI folder has no free name
+/// for the save [problem] names, or the saves [problem] names, one per line,
+/// on a shared Saturn, Sega CD or Dreamcast volume aren't the game's but have
+/// a unit save's name. Ask the user whether each is the game's and restore
+/// again with them in `claimed`.
 class SigilExistsException extends SigilException {
   SigilExistsException(super.code, super.message, {super.problem, super.profiles});
 }
@@ -602,7 +606,8 @@ class SigilNoSpaceException extends SigilException {
 }
 
 /// A shared volume, named in [problem], changed since the last collect or
-/// restore saw it; restore wrote nothing.
+/// restore saw it; restore wrote nothing. A volume the state has no record
+/// of is taken as it stands and never refuses this way.
 class SigilUncollectedException extends SigilException {
   SigilUncollectedException(super.code, super.message, {super.problem, super.profiles});
 }
