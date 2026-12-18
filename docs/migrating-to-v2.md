@@ -144,12 +144,15 @@ or four paks, by its extension, and refused with
 kind, and the name only places a save or picks a byte order
 ([sync.md](sync.md#the-units-stored-name)):
 
-- N64: 0x8000 bytes are a controller pak when the id block passes
-  libdragon's check, else SRAM; 0x20000 bytes are four paks when the first
-  0x8000 pass, else flash. The name puts a lone pak in pak n (`pak2`,
-  `_Cont_2.mpk`), and any other name or none puts it in pak 1. `.sra`,
-  `.fla` and `.srm` mean the emulators' word-swapped order; any other name
-  or none means bus order, the neutral form collect uploads.
+- N64: 0x8000 bytes are a controller pak when any copy of the id block
+  passes the console's check, else SRAM; 0x20000 bytes are four paks when
+  the first 0x8000 pass, else flash. The name puts a lone pak in pak n
+  (`pak2`, `_Cont_2.mpk`), and any other name or none puts it in pak 1.
+  `.sra`, `.fla` and `.srm` mean the emulators' word-swapped order; any
+  other name or none means bus order, the neutral form collect uploads. A
+  name of another save type than the bytes hold (`sram` on a pak, `pak1`
+  on SRAM) refuses with `SIGIL_ERR_UNSUPPORTED_FORMAT`, the name in
+  `problem`. A lone file changes only its own save type's file.
 - Saturn, Sega CD, Dreamcast: the device name or the layout's file-name
   tail puts a raw volume on that device. Any other name or none puts it
   on the main device. Its size never places it, and a volume whose saves

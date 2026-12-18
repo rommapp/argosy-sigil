@@ -871,7 +871,10 @@ SIGIL_API int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_
  *                          When the client doesn't know which profile the user plays as, it asks them
  *                          (`profiles`, or sigil_save_profiles) and passes `profile`.
  *                          Collect refuses the same way.
- *   SIGIL_ERR_UNSUPPORTED_FORMAT  on a layout with profiles, two unit members go to one file.
+ *   SIGIL_ERR_UNSUPPORTED_FORMAT  on a layout with profiles, two unit members go to one file. On
+ *                          N64, a lone file's stored name names another save type than its bytes
+ *                          hold (a pak name on SRAM, an SRAM name on a pak); `problem` names the
+ *                          unit as `unit_name` gave it.
  *   SIGIL_ERR_IO           a unit member's path would leave the save root, or a file the listing
  *                          holds won't open through save.open. Collect refuses the same way, so a
  *                          file it can't read never counts as no saves.

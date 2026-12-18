@@ -63,11 +63,14 @@ for each client, from the calls it makes today.
   seeds the card, where 1.x ignored it. Restore labels each save from the
   unit, whatever `companions` the request lists.
 - `unit_name` is a hint. A one-file unit's bytes decide its kind: an N64
-  unit of 0x8000 bytes is a pak when its id block validates and SRAM
-  otherwise, and one of 0x20000 bytes is four paks or flash the same way,
-  where 1.x took the kind from the name and refused without one. The name
-  places a lone pak (pak 1 without one) and picks SRAM's and flash's byte
-  order (`.sra`, `.fla`, `.srm` word-swapped, anything else bus order). A
+  unit of 0x8000 bytes is a pak when any copy of its id block passes the
+  console's check and SRAM otherwise, and one of 0x20000 bytes is four
+  paks or flash the same way, where 1.x took the kind from the name and
+  refused without one. The name places a lone pak (pak 1 without one) and
+  picks SRAM's and flash's byte order (`.sra`, `.fla`, `.srm` word-swapped,
+  anything else bus order). A name of another save type than the bytes
+  hold refuses with `SIGIL_ERR_UNSUPPORTED_FORMAT`, the name in `problem`,
+  and a lone N64 file changes only its own save type's file. A
   raw Saturn, Sega CD or Dreamcast volume goes to the device its name
   gives, or the main one; its size never places it
   ([sync.md](docs/sync.md#the-units-stored-name)).

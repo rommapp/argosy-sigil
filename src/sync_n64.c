@@ -227,23 +227,37 @@ static int take_member(void *ctx, const sigil_zip_member *m) {
     return take_file(s, m->name, m->data, m->len);
 }
 
-/* What a lone file's stored name hints: the pak a lone pak goes to (a
- * neutral pakN, or Project64's _Cont_<n>.mpk), pak 1 when it names none, and
- * whether the bytes are in the emulators' word-swapped order (an emulator's
- * .sra, .fla or .srm) rather than bus order. */
+/* The kinds of save a lone file can be. */
+typedef enum { LONE_ANY = 0, LONE_EEPROM, LONE_PAK, LONE_SRAM, LONE_FLASH } lone_kind;
+
+static lone_kind lone_kind_of(int region) {
+    if (region == N64_EEPROM) return LONE_EEPROM;
+    if (region >= N64_PAK1 && region <= N64_PAK4) return LONE_PAK;
+    return region == N64_SRAM ? LONE_SRAM : region == N64_FLASH ? LONE_FLASH : LONE_ANY;
+}
+
+/* What a lone file's stored name hints: the kind it names (a neutral member
+ * name or an emulator file's extension; LONE_ANY for a libretro .srm or any
+ * other name), the pak a lone pak goes to (a neutral pakN, or Project64's
+ * _Cont_<n>.mpk), pak 1 when it names none, and whether the bytes are in the
+ * emulators' word-swapped order (an emulator's .sra, .fla or .srm) rather
+ * than bus order. */
 typedef struct {
-    int  pak;
-    bool swapped;
+    lone_kind kind;
+    int       pak;
+    bool      swapped;
 } name_hint;
 
 static name_hint hint_of(const char *name) {
-    name_hint h = { N64_PAK1, false };
+    name_hint h = { LONE_ANY, N64_PAK1, false };
     if (!name) return h;
     int region = n64_region_of(name);
     if (region < 0) {
         file_kind kind = kind_of(name, &region);
         h.swapped = kind == FILE_BLOB || (kind == FILE_REGION && (region == N64_SRAM || region == N64_FLASH));
+        if (kind == FILE_PAKS) h.kind = LONE_PAK;
     }
+    if (h.kind == LONE_ANY) h.kind = lone_kind_of(region);
     if (region >= N64_PAK1 && region <= N64_PAK4) h.pak = region;
     return h;
 }
@@ -259,38 +273,60 @@ static int take_lone(n64_save *s, int region, const uint8_t *data, size_t len, b
     return SIGIL_OK;
 }
 
-/* A unit of one file, its kind read from its bytes: a libretro .srm by its
- * size, EEPROM by its size and at the length the game uses, a controller
- * pak where 0x8000 bytes carry a pak's id block and SRAM where they don't,
- * four paks where 0x20000 bytes start with a pak and flash where they
- * don't. The stored `name` only places a lone pak and picks SRAM's and
- * flash's byte order. Any other size is refused. */
+/* The kind a lone file's bytes hold: EEPROM by its size, a controller pak
+ * where 0x8000 bytes carry a pak's id block and SRAM where they don't, four
+ * paks where 0x20000 bytes start with a pak and flash where they don't;
+ * LONE_ANY for any other size. */
+static lone_kind lone_bytes_kind(const uint8_t *unit, size_t len) {
+    if (len == N64_EEPROM_4K || len == N64_EEPROM_MAX) return LONE_EEPROM;
+    if (len == N64_PAK_SIZE) return n64_pak_valid(unit) ? LONE_PAK : LONE_SRAM;
+    if (len == N64_FLASH_SIZE) return n64_pak_valid(unit) ? LONE_PAK : LONE_FLASH;
+    return LONE_ANY;
+}
+
+/* A unit of one file, its kind read from its bytes (lone_bytes_kind), or a
+ * libretro .srm by its size. The stored `name` places a lone pak and picks
+ * SRAM's and flash's byte order. A name of another kind than the bytes
+ * hold (a pakN or .mpk on bytes with no pak id, sram or .sra on a pak) and
+ * any other size are refused: sigil can't tell which of the two is wrong. */
 static int read_lone(const uint8_t *unit, size_t len, const char *name, n64_save *s) {
     name_hint h = hint_of(name);
     if (len >= N64_BLOB_SIZE) {
         n64_take_blob(s, unit, len);
         return SIGIL_OK;
     }
-    if (len == N64_EEPROM_4K || len == N64_EEPROM_MAX) {
+    lone_kind kind = lone_bytes_kind(unit, len);
+    if (kind == LONE_ANY || (h.kind != LONE_ANY && h.kind != kind)) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    switch (kind) {
+    case LONE_EEPROM:
         n64_take(s, N64_EEPROM, unit, len);
         return SIGIL_OK;
+    case LONE_SRAM:
+        return take_lone(s, N64_SRAM, unit, len, h.swapped);
+    case LONE_FLASH:
+        return take_lone(s, N64_FLASH, unit, len, h.swapped);
+    default:
+        if (len == N64_PAK_SIZE) return take_lone(s, h.pak, unit, len, false);
+        for (size_t p = 0; p < N64_PAKS; p++) n64_take(s, N64_PAK1 + (int)p, unit + p * N64_PAK_SIZE, N64_PAK_SIZE);
+        return SIGIL_OK;
     }
-    if (len == N64_PAK_SIZE) {
-        return n64_pak_valid(unit) ? take_lone(s, h.pak, unit, len, false) : take_lone(s, N64_SRAM, unit, len, h.swapped);
-    }
-    if (len != N64_FLASH_SIZE) return SIGIL_ERR_UNSUPPORTED_FORMAT;
-    if (!n64_pak_valid(unit)) return take_lone(s, N64_FLASH, unit, len, h.swapped);
-    for (size_t p = 0; p < N64_PAKS; p++) n64_take(s, N64_PAK1 + (int)p, unit + p * N64_PAK_SIZE, N64_PAK_SIZE);
-    return SIGIL_OK;
 }
 
-/* The save a unit carries: the neutral zip, a zip of an emulator's files, or one file. */
+static bool is_zip(const uint8_t *unit, size_t len) {
+    return len >= 4 && sigil_read_le32(unit) == 0x04034b50u;
+}
+
+/* A unit of one file of one save type, not a zip or a whole libretro .srm. */
+static bool is_lone(const uint8_t *unit, size_t len) {
+    return !is_zip(unit, len) && len < N64_BLOB_SIZE;
+}
+
+/* The save a unit carries: the neutral zip, a zip of an emulator's files, or
+ * one file. */
 static int read_unit(const uint8_t *unit, size_t len, const char *name, n64_save *s, sigil_sync_result *r) {
     memset(s, 0, sizeof(*s));
     s->eeprom_len = N64_EEPROM_4K;
-    if (len >= 4 && sigil_read_le32(unit) == 0x04034b50u) {
-        return sigil_sync_cart_read_zip(unit, len, N64_MAX_FILE, take_member, s, r);
-    }
+    if (is_zip(unit, len)) return sigil_sync_cart_read_zip(unit, len, N64_MAX_FILE, take_member, s, r);
     return read_lone(unit, len, name, s);
 }
 
@@ -331,10 +367,11 @@ static int add_write(n64_writes *w, const char *path, uint8_t *data, size_t len)
     return SIGIL_OK;
 }
 
-/* One file holding `region` of `s`, or its removal when `s` lacks it and the file is there. */
-static int plan_region(n64_writes *w, const n64_files *f, const n64_save *s, int region, const char *tail) {
+/* One file holding `region` of `s`, or its removal when `s` lacks it, the
+ * file is there and the unit is the game's whole save rather than `lone`. */
+static int plan_region(n64_writes *w, const n64_files *f, const n64_save *s, int region, const char *tail, bool lone) {
     const n64_file *file = &f->region[region];
-    if (!s->present[region]) return file->present ? add_write(w, file->path, NULL, 0) : SIGIL_OK;
+    if (!s->present[region]) return file->present && !lone ? add_write(w, file->path, NULL, 0) : SIGIL_OK;
     char path[SIGIL_SAVE_PATH_MAX];
     if (!new_path(file, f->base, tail, path)) return SIGIL_ERR_NO_TARGET;
     uint8_t *data = (uint8_t *)malloc(N64_FLASH_SIZE);
@@ -343,10 +380,14 @@ static int plan_region(n64_writes *w, const n64_files *f, const n64_save *s, int
 }
 
 /* mupen64plus's .mpk: the unit's paks, and for each it lacks the pak already
- * there when the game never used it, else a formatted one. */
+ * there when the game never used it or the unit is `lone`, else a formatted
+ * one. A unit with no pak removes the .mpk only when it is the game's whole
+ * save. */
 static int plan_paks(const sigil_sync_request *req, n64_writes *w, const n64_files *f, const n64_save *s,
-                     const n64_save *local) {
-    if (!any_present(s, N64_PAK1, N64_PAK4)) return f->paks.present ? add_write(w, f->paks.path, NULL, 0) : SIGIL_OK;
+                     const n64_save *local, bool lone) {
+    if (!any_present(s, N64_PAK1, N64_PAK4)) {
+        return f->paks.present && !lone ? add_write(w, f->paks.path, NULL, 0) : SIGIL_OK;
+    }
     char path[SIGIL_SAVE_PATH_MAX];
     if (!new_path(&f->paks, f->base, ".mpk", path)) return SIGIL_ERR_NO_TARGET;
     uint8_t *data = (uint8_t *)malloc(N64_PAKS * N64_PAK_SIZE);
@@ -356,7 +397,7 @@ static int plan_paks(const sigil_sync_request *req, n64_writes *w, const n64_fil
     if (rc == SIGIL_OK && f->paks.present) rc = read_into(req, f->paks.path, &old, &old_len);
     for (int p = 0; p < (int)N64_PAKS && rc == SIGIL_OK; p++) {
         uint8_t *at = data + (size_t)p * N64_PAK_SIZE;
-        bool keep = old && old_len >= (size_t)(p + 1) * N64_PAK_SIZE && !local->present[N64_PAK1 + p];
+        bool keep = old && old_len >= (size_t)(p + 1) * N64_PAK_SIZE && (lone || !local->present[N64_PAK1 + p]);
         if (s->present[N64_PAK1 + p]) n64_give(s, N64_PAK1 + p, at);
         else if (keep) memcpy(at, old + (size_t)p * N64_PAK_SIZE, N64_PAK_SIZE);
         else n64_pak_formatted(at);
@@ -369,8 +410,9 @@ static int plan_paks(const sigil_sync_request *req, n64_writes *w, const n64_fil
     return add_write(w, path, data, N64_PAKS * N64_PAK_SIZE);
 }
 
-/* The libretro .srm: the unit's regions over what is there, a 64DD disk after it kept. */
-static int plan_blob(const sigil_sync_request *req, n64_writes *w, const n64_files *f, const n64_save *s) {
+/* The libretro .srm: the unit's regions over what is there, a 64DD disk after
+ * it kept, and every other region kept when the unit is `lone`. */
+static int plan_blob(const sigil_sync_request *req, n64_writes *w, const n64_files *f, const n64_save *s, bool lone) {
     if (!f->blob.path[0]) return SIGIL_ERR_NO_TARGET;
     uint8_t *old = NULL;
     size_t old_len = 0;
@@ -378,7 +420,7 @@ static int plan_blob(const sigil_sync_request *req, n64_writes *w, const n64_fil
     size_t len = old_len > N64_BLOB_SIZE ? old_len : N64_BLOB_SIZE;
     uint8_t *data = rc == SIGIL_OK ? (uint8_t *)malloc(len) : NULL;
     if (rc == SIGIL_OK && !data) rc = SIGIL_ERR_OOM;
-    if (rc == SIGIL_OK) rc = n64_give_blob(s, old, old_len, data);
+    if (rc == SIGIL_OK) rc = n64_give_blob(s, old, old_len, lone, data);
     if (rc == SIGIL_OK && len > N64_BLOB_SIZE) memcpy(data + N64_BLOB_SIZE, old + N64_BLOB_SIZE, len - N64_BLOB_SIZE);
     free(old);
     if (rc != SIGIL_OK) {
@@ -388,18 +430,21 @@ static int plan_blob(const sigil_sync_request *req, n64_writes *w, const n64_fil
     return add_write(w, f->blob.path, data, len);
 }
 
+/* The writes that put `s` on disk. A `lone` unit, one file of one save type,
+ * touches only the files of the type it holds; a zip or a whole .srm is the
+ * game's whole save, and removes the files of the types it lacks. */
 static int plan(const sigil_sync_request *req, n64_writes *w, const n64_files *f, const n64_save *s,
-                const n64_save *local) {
-    if (f->blob.path[0]) return plan_blob(req, w, f, s);
+                const n64_save *local, bool lone) {
+    if (f->blob.path[0]) return plan_blob(req, w, f, s, lone);
     static const char *const TAILS[N64_REGION_COUNT] = {
         ".eep", "_Cont_1.mpk", "_Cont_2.mpk", "_Cont_3.mpk", "_Cont_4.mpk", ".sra", ".fla",
     };
     int rc = SIGIL_OK;
     for (int r = 0; r < N64_REGION_COUNT && rc == SIGIL_OK; r++) {
         bool pak = r >= N64_PAK1 && r <= N64_PAK4;
-        if (!pak || f->per_controller) rc = plan_region(w, f, s, r, TAILS[r]);
+        if (!pak || f->per_controller) rc = plan_region(w, f, s, r, TAILS[r], lone);
     }
-    if (rc == SIGIL_OK && !f->per_controller) rc = plan_paks(req, w, f, s, local);
+    if (rc == SIGIL_OK && !f->per_controller) rc = plan_paks(req, w, f, s, local, lone);
     return rc;
 }
 
@@ -436,10 +481,13 @@ int sigil_sync_restore_n64(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
     char name[SIGIL_SAVE_ENTRY_MAX];
     bool named = sigil_sync_unit_name(x->req, name);
     int rc = in && local ? read_unit(unit, len, named ? name : NULL, in, r) : SIGIL_ERR_OOM;
+    if (rc == SIGIL_ERR_UNSUPPORTED_FORMAT && named && !r->problem[0] && is_lone(unit, len)) {
+        snprintf(r->problem, sizeof(r->problem), "%s", x->req->unit_name);
+    }
     sigil_zip_member members[N64_REGION_COUNT];
     if (rc == SIGIL_OK && !neutral_members(in, members, r->identity_hash, NULL)) rc = SIGIL_ERR_NOT_FOUND;
     if (rc == SIGIL_OK) {
-        r->shape = len >= 4 && sigil_read_le32(unit) == 0x04034b50u ? SIGIL_SAVE_SHAPE_MULTI : SIGIL_SAVE_SHAPE_SINGLE;
+        r->shape = is_zip(unit, len) ? SIGIL_SAVE_SHAPE_MULTI : SIGIL_SAVE_SHAPE_SINGLE;
         rc = files_of(x->req, &f, r->problem);
     }
     if (rc == SIGIL_OK) rc = read_local(x->req, &f, local);
@@ -452,7 +500,7 @@ int sigil_sync_restore_n64(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
         rc = SIGIL_ERR_CONFLICT;
     }
     if (rc == SIGIL_OK && !already) {
-        rc = plan(x->req, &w, &f, in, local);
+        rc = plan(x->req, &w, &f, in, local, is_lone(unit, len));
         if (rc == SIGIL_ERR_NO_TARGET) first_member(in, r->problem);
         if (rc == SIGIL_OK) rc = apply(x->req, &w);
     }

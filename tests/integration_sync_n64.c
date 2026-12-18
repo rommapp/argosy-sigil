@@ -330,8 +330,10 @@ static void check_restore_forms(void) {
 }
 
 /* Flash keeps its bytes through bus order and back; Argosy's raw .srm
- * uploads restore as the unit does. The corpus has no flash save, so this
- * writes one into a blank .srm. */
+ * uploads restore the same .fla as the unit does. The lone flash unit
+ * leaves the .eep beside it, while the whole .srm, the game's whole save,
+ * removes it. The corpus has no flash save, so this writes one into a
+ * blank .srm. */
 static void check_flash_and_raw(void) {
     size_t len = 0;
     uint8_t *blob = sample("majora-builtin", &len);
@@ -355,8 +357,12 @@ static void check_flash_and_raw(void) {
     if (rc != SIGIL_OK || !fla || fla->len != N64_FLASH_SIZE || memcmp(fla->data, blob + 0x28800, N64_FLASH_SIZE) != 0) {
         fail("flash", "the .fla isn't the flash as the .srm stored it");
     }
-    if (root_find(&from_unit, "GAME-ABCDEF01.eep")) fail("flash", "an .eep the game doesn't use stays");
-    if (rc_raw != SIGIL_OK || !roots_same(&from_raw, &from_unit)) fail("argosy .srm upload", "restores other files than the unit");
+    if (!root_find(&from_unit, "GAME-ABCDEF01.eep")) fail("flash", "a lone flash unit removed the .eep beside it");
+    mem_file *raw_fla = root_find(&from_raw, "GAME-ABCDEF01.fla");
+    if (rc_raw != SIGIL_OK || !raw_fla || !fla || raw_fla->len != fla->len || memcmp(raw_fla->data, fla->data, fla->len) != 0) {
+        fail("argosy .srm upload", "restores another .fla than the unit");
+    }
+    if (root_find(&from_raw, "GAME-ABCDEF01.eep")) fail("argosy .srm upload", "a whole .srm kept an .eep the game doesn't use");
     if (!a || !b || strcmp(a->identity_hash, b->identity_hash) != 0) fail("argosy .srm upload", "identity differs");
     sigil_sync_result_free(a);
     sigil_sync_result_free(b);
@@ -367,14 +373,18 @@ static void check_flash_and_raw(void) {
     free(blob);
 }
 
-/* Removing a file needs `remove`; without it restore writes nothing. */
+/* Removing a file needs `remove`; without it restore writes nothing. A
+ * whole .srm is the game's whole save, so it removes the .eep the game
+ * doesn't use. */
 static void check_needs_remove(void) {
     size_t len = 0;
     uint8_t *blob = sample("ssb-mupen64plus-next", &len);
     if (!blob) return;
-    mem_root srm = {0};
-    root_put(&srm, "Game (USA).srm", blob, len);
-    sigil_sync_result *unit = collect_from(&srm, "mupen64plus_next", "GAME");
+    sigil_sync_result whole = {0};
+    whole.data = blob;
+    whole.len = len;
+    snprintf(whole.artifact, sizeof(whole.artifact), "%s", "Game (USA).srm");
+    sigil_sync_result *unit = &whole;
     mem_root root = {0};
     uint8_t eep[N64_EEPROM_MAX];
     memset(eep, 0x22, sizeof(eep));
@@ -390,8 +400,6 @@ static void check_needs_remove(void) {
     }
     sigil_sync_result_free(w);
     root_free(&root);
-    sigil_sync_result_free(unit);
-    root_free(&srm);
     free(blob);
 }
 
@@ -492,7 +500,7 @@ static void check_lone_by_content(void) {
         if (!srm || memcmp(srm + 0x800, cruisn + 0x800, N64_PAK_SIZE) != 0) fail("lone real pak", "not in pak 1");
         free(srm);
         srm = restored_srm(cruisn + 0x800, N64_PAK_SIZE, "SMASH BROTHERS.sra");
-        if (!srm || memcmp(srm + 0x800, cruisn + 0x800, N64_PAK_SIZE) != 0) fail("lone real pak as .sra", "not in pak 1");
+        if (srm) fail("lone real pak as .sra", "a pak stored under an SRAM name wasn't refused");
         free(srm);
         srm = restored_srm(mpk, mpk_len, NULL);
         if (!srm || memcmp(srm + 0x800, mpk, mpk_len) != 0) fail("real four-pak .mpk", "not in the four paks");
@@ -514,6 +522,73 @@ static void check_lone_by_content(void) {
     free(cruisn);
     free(ssb);
     free(sra);
+    free(mpk);
+}
+
+#define CRUISN_MPK "GAME-ABCDEF01.mpk"
+#define CRUISN_SRA "GAME-ABCDEF01.sra"
+
+/* The real Cruis'n USA four-pak .mpk in a mupen64plus root, and a lone pak
+ * 1 cut from it with one byte of its last id copy changed (0xC4), as the
+ * console still reads it. Restoring that pak keeps the .mpk and its other
+ * paks and puts the pak in pak 1; restoring it under an SRAM name is
+ * refused, naming the unit; restoring a lone SRAM unit beside the .mpk
+ * leaves the .mpk as it was. */
+static void check_damaged_copy_real(void) {
+    size_t mpk_len = 0;
+    uint8_t *mpk = corpus_sample(&g_manifest, "n64", "cruisn-usa-m64p-split-constructed", "Cruis'n USA.mpk", &mpk_len);
+    if (!mpk) return;
+    uint8_t pak[N64_PAK_SIZE];
+    memcpy(pak, mpk, N64_PAK_SIZE);
+    pak[0xC4] ^= 0x01;
+    pak[0x600] ^= 0x5A;
+    if (!n64_pak_valid(pak)) fail("damaged id copy", "the console's check refused a pak with one id copy changed");
+
+    static const char *const NAMES[] = { NULL, "pak1", "Cruis'n USA.mpk" };
+    for (size_t n = 0; n < 3; n++) {
+        mem_root root = {0};
+        root_put(&root, CRUISN_MPK, mpk, mpk_len);
+        game g;
+        make_game(&g, &root, "mupen64plus_standalone", "GAME", "NXXE");
+        g.req.overwrite_local = 1;
+        if (NAMES[n]) stored_as(&g, NAMES[n]);
+        sigil_sync_result *w = NULL;
+        int rc = sigil_restore(&g.req, pak, sizeof(pak), &w);
+        mem_file *f = root_find(&root, CRUISN_MPK);
+        if (rc != SIGIL_OK || !f || f->len != mpk_len || memcmp(f->data, pak, N64_PAK_SIZE) != 0 ||
+            memcmp(f->data + N64_PAK_SIZE, mpk + N64_PAK_SIZE, mpk_len - N64_PAK_SIZE) != 0 ||
+            root_find(&root, CRUISN_SRA)) {
+            fprintf(stderr, "  under %s: rc %d\n", NAMES[n] ? NAMES[n] : "(no name)", rc);
+            fail("damaged id copy", "the pak didn't go to pak 1 of the .mpk there, the rest kept");
+        }
+        sigil_sync_result_free(w);
+        root_free(&root);
+    }
+
+    mem_root root = {0};
+    root_put(&root, CRUISN_MPK, mpk, mpk_len);
+    game g;
+    make_game(&g, &root, "mupen64plus_standalone", "GAME", "NXXE");
+    g.req.overwrite_local = 1;
+    stored_as(&g, "sram [2026-12-18_10-00-00]");
+    sigil_sync_result *w = NULL;
+    if (sigil_restore(&g.req, pak, sizeof(pak), &w) != SIGIL_ERR_UNSUPPORTED_FORMAT || !w ||
+        strcmp(w->problem, "sram [2026-12-18_10-00-00]") != 0 || root.writes || root.removes) {
+        fail("damaged id copy as sram", "a pak under an SRAM name wasn't refused naming the unit, writing nothing");
+    }
+    sigil_sync_result_free(w);
+    w = NULL;
+
+    uint8_t sram[N64_SRAM_SIZE];
+    for (size_t i = 0; i < sizeof(sram); i++) sram[i] = (uint8_t)(i * 13 + 5);
+    stored_as(&g, "sram");
+    mem_file *f = NULL;
+    if (sigil_restore(&g.req, sram, sizeof(sram), &w) != SIGIL_OK || !(f = root_find(&root, CRUISN_MPK)) ||
+        f->len != mpk_len || memcmp(f->data, mpk, mpk_len) != 0 || !root_find(&root, CRUISN_SRA)) {
+        fail("lone sram beside a .mpk", "the .mpk didn't stay as it was");
+    }
+    sigil_sync_result_free(w);
+    root_free(&root);
     free(mpk);
 }
 
@@ -564,6 +639,7 @@ int main(void) {
     check_conflict();
     check_disk_tail();
     check_lone_by_content();
+    check_damaged_copy_real();
     corpus_free(&g_manifest);
     printf("n64 sync: %d failures\n", g_fails);
     return corpus_exit(g_fails);
