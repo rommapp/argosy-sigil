@@ -168,12 +168,12 @@ The last column says what restore needs to build the target from nothing:
 - **yes**: restore into an empty folder gives the file the emulator reads.
 - **with `profile`**: the same, once the request names the user profile
   whose account save to write.
-- **send the container**: the target is a card, volume or drive image
-  every game shares. Restore into an empty folder makes a new card or
-  volume holding only this game's saves, which would replace the user's,
-  and makes no drive image at all. Restore into the user's own container
-  instead, and only this game's saves change
-  ([sync](../sync.md#whose-saves)).
+- **on the client**: the target is a card, volume or drive image every
+  game shares. Restore runs on the device that holds it, and only this
+  game's saves change ([sync](../sync.md#whose-saves)). The container
+  never travels whole: restore into an empty folder makes a new card or
+  volume holding only this game's saves, which would replace the user's
+  if sent back, and makes no drive image at all.
 - **one of the game's files**: the emulator names its files from a
   database sigil doesn't have, so restore takes the name from a file of
   the game already there. `mupen64plus_standalone` also takes the name
@@ -191,23 +191,23 @@ value, and the default is the first listed.
 | `gpsp` | `{stem}.srm`, 128 KiB: the save chip's bytes, then 0xFF (GBA) | | yes |
 | `mgba_standalone`, `vbam_standalone`, `sameboy_standalone`, `gearboy_standalone` | `{stem}.sav`: the RAM, the clock appended on a clock cart. GBA on `mgba_standalone`: the save at its own size, then mGBA's 16-byte clock on a clock cart, at 8 KiB for an EEPROM | | yes |
 | `bsnes` | `{stem}.srm`, `{stem}.rtc`, `{stem}.psr` | | located only |
-| `genesis_plus_gx` | Sega CD: `scd_U.brm`, `scd_E.brm` or `scd_J.brm` by the disc's region, and `{cart_size}_cart.brm` | `genesis_plus_gx_system_bram=per game`: `{stem}.brm`; `genesis_plus_gx_cart_bram=per game`: `{stem}_{cart_size}_cart.brm`; `genesis_plus_gx_region_detect` picks the region file | send the container; yes per game |
-| `mednafen_psx_hw`, `mednafen_psx` | `{stem}.srm` | `*_use_mednafen_memcard0_method=mednafen`: `{stem}.{left_index}.mcr`, and `{stem}.{right_index}.mcr` with `*_enable_memcard1=enabled`; `*_shared_memory_cards=enabled`: `mednafen_psx_libretro_shared.{index}.mcr` (shared). `*` is `beetle_psx_hw` or `beetle_psx` | yes; send the container when shared |
-| `pcsx_rearmed` | slot 1 `{stem}.srm`; slot 2 `pcsx-card2.mcd` (shared) | `pcsx_rearmed_memcard1=serial`: `{pcsx_serial}_1.mcd`, `=shared`: `pcsx-card1.mcd`; `pcsx_rearmed_memcard2=serial`: `{pcsx_serial}_2.mcd` | yes for slot 1; send the container when shared |
+| `genesis_plus_gx` | Sega CD: `scd_U.brm`, `scd_E.brm` or `scd_J.brm` by the disc's region, and `{cart_size}_cart.brm` | `genesis_plus_gx_system_bram=per game`: `{stem}.brm`; `genesis_plus_gx_cart_bram=per game`: `{stem}_{cart_size}_cart.brm`; `genesis_plus_gx_region_detect` picks the region file | on the client; yes per game |
+| `mednafen_psx_hw`, `mednafen_psx` | `{stem}.srm` | `*_use_mednafen_memcard0_method=mednafen`: `{stem}.{left_index}.mcr`, and `{stem}.{right_index}.mcr` with `*_enable_memcard1=enabled`; `*_shared_memory_cards=enabled`: `mednafen_psx_libretro_shared.{index}.mcr` (shared). `*` is `beetle_psx_hw` or `beetle_psx` | yes; on the client when shared |
+| `pcsx_rearmed` | slot 1 `{stem}.srm`; slot 2 `pcsx-card2.mcd` (shared) | `pcsx_rearmed_memcard1=serial`: `{pcsx_serial}_1.mcd`, `=shared`: `pcsx-card1.mcd`; `pcsx_rearmed_memcard2=serial`: `{pcsx_serial}_2.mcd` | yes for slot 1; on the client when shared |
 | `vita_pops` | `PSP/SAVEDATA/{disc_id}/SCEVMC0.VMP`, `SCEVMC1.VMP` | | yes |
-| `swanstation` | `{stem}.srm` | `swanstation_MemoryCards_Card1Type=PerGame`: `{title_id}_1.mcd`, `=PerGameTitle`: `{stem}_1.mcd`, `=Shared`: `duckstation_shared_card_1.mcd`; `Card2Type` the same for slot 2 | yes; send the container when shared |
+| `swanstation` | `{stem}.srm` | `swanstation_MemoryCards_Card1Type=PerGame`: `{title_id}_1.mcd`, `=PerGameTitle`: `{stem}_1.mcd`, `=Shared`: `duckstation_shared_card_1.mcd`; `Card2Type` the same for slot 2 | yes; on the client when shared |
 | `duckstation` | `memcards/{stem}_1.mcd` (`Card1Type=PerGameTitle`) | `Card1Type=PerGame`: `memcards/{title_id}_1.mcd`, `=PerGameFileTitle`: `memcards/{stem}_1.mcd`, `=Shared`: `memcards/shared_card_1.mcd`; `Card2Type` the same for slot 2 | yes for `PerGame` and `PerGameFileTitle`. The default names the card after DuckStation's game database title, and `{stem}` comes from the request's content path: send a content path named after the card (`Final Fantasy VII.cue` for `Final Fantasy VII_1.mcd`). Send the container when shared |
-| `armsx1` | `psxlab/cards/card1.mcd`, `psxlab/cards/card2.mcd` (shared) | | send the container |
-| `pcsx2` | `Mcd001.ps2`, `Mcd002.ps2` (shared) | `pcsx2_shared_memory_cards=disabled`: `{stem}.ps2` | send the container; yes per game |
-| `pcsx2_standalone` | `memcards/Mcd001.ps2`, `memcards/Mcd002.ps2` (shared, a file or folder card) | `Slot1_Filename`, `Slot2_Filename` name each slot's card | send the container |
-| `mednafen_saturn` | `{stem}.srm` | `beetle_saturn_save_method=mednafen`: `{stem}.bkr`, `{stem}.bcr`, `{stem}.smpc`; `beetle_saturn_shared_int=enabled`: `mednafen_saturn_libretro_shared.bkr`; `beetle_saturn_shared_ext=enabled`: `mednafen_saturn_libretro_shared.bcr` (shared) | yes; send the container when shared |
+| `armsx1` | `psxlab/cards/card1.mcd`, `psxlab/cards/card2.mcd` (shared) | | on the client |
+| `pcsx2` | `Mcd001.ps2`, `Mcd002.ps2` (shared) | `pcsx2_shared_memory_cards=disabled`: `{stem}.ps2` | on the client; yes per game |
+| `pcsx2_standalone` | `memcards/Mcd001.ps2`, `memcards/Mcd002.ps2` (shared, a file or folder card) | `Slot1_Filename`, `Slot2_Filename` name each slot's card | on the client |
+| `mednafen_saturn` | `{stem}.srm` | `beetle_saturn_save_method=mednafen`: `{stem}.bkr`, `{stem}.bcr`, `{stem}.smpc`; `beetle_saturn_shared_int=enabled`: `mednafen_saturn_libretro_shared.bkr`; `beetle_saturn_shared_ext=enabled`: `mednafen_saturn_libretro_shared.bcr` (shared) | yes; on the client when shared |
 | `kronos` | `kronos/saturn/{stem}.ram`, `kronos/saturn/{stem}-ext512K.ram` | `kronos_addon_cartridge` sizes the cart file (`-ext1M`, `-ext2M`, `-ext4M`); `kronos_use_beetle_saves=enabled`: `{stem}.bkr`, `{stem}.bcr` | yes |
 | `yabause` | `{stem}.srm` | | yes |
-| `yabasanshiro` | `yabasanshiro/backup.bin` (shared) | | send the container |
+| `yabasanshiro` | `yabasanshiro/backup.bin` (shared) | | on the client |
 | `dolphin`, `dolphin_standalone` (Wii) | `User/Wii/title/{category}/{save_id}/data/` (`dolphin_standalone`: `Wii/title/...`); `{category}` comes from `save_id` (`00010000/<code>` for most discs, `00010004/<code>` for one that installs a channel, a WAD's own) | | yes |
-| `dolphin`, `dolphin_standalone` (GameCube) | the game's `.gci` files in `User/GC/{gc_region}/Card A/` (`dolphin_standalone`: `GC/{gc_region}/Card A/`) | `SlotA=1`: `User/GC/MemoryCardA.{gc_region}.raw` (shared), `MemoryCardSize` naming smaller cards (`.59.raw` to `.1019.raw`) | yes; send the container for a raw card |
-| `flycast` | `vmu_save_A1.bin` and the other ports, shared, in the system folder's `dc/` | `reicast_per_content_vmus=VMU A1`: `{dc_vmu_id}.A1.bin`; `=All VMUs`: every port as `{dc_vmu_id}.{port}.bin` | send the container; yes per game |
-| `flycast_standalone` | `{dc_vmu_id}_vmu_save_A1.bin`; other ports `vmu_save_{port}.bin` (shared) | `PerGameVmu=no`: `vmu_save_A1.bin` (shared) | yes for A1; send the container when shared |
+| `dolphin`, `dolphin_standalone` (GameCube) | the game's `.gci` files in `User/GC/{gc_region}/Card A/` (`dolphin_standalone`: `GC/{gc_region}/Card A/`) | `SlotA=1`: `User/GC/MemoryCardA.{gc_region}.raw` (shared), `MemoryCardSize` naming smaller cards (`.59.raw` to `.1019.raw`) | yes; on the client for a raw card |
+| `flycast` | `vmu_save_A1.bin` and the other ports, shared, in the system folder's `dc/` | `reicast_per_content_vmus=VMU A1`: `{dc_vmu_id}.A1.bin`; `=All VMUs`: every port as `{dc_vmu_id}.{port}.bin` | on the client; yes per game |
+| `flycast_standalone` | `{dc_vmu_id}_vmu_save_A1.bin`; other ports `vmu_save_{port}.bin` (shared) | `PerGameVmu=no`: `vmu_save_A1.bin` (shared) | yes for A1; on the client when shared |
 | `melonds` | `{stem}.sav` (DS) | | yes |
 | `desmume` | `{stem}.dsv`: the save padded to DeSmuME's size for it, then its footer (DS) | | yes |
 | `opencdi` | `{stem}.srm`: the 8 KiB NVRAM (CD-i) | `opencdi_nvram_mode=shared`: none | yes |
@@ -227,4 +227,4 @@ value, and the default is the first listed.
 | `rpcs3`, `aps3e`, `armsx3` | `dev_hdd0/home/{profile}/savedata/{save_id}*/` | | with `profile` |
 | `xenia_canary`, `xenia_edge`, `xendroid` | `content/{profile}/{save_id}/00000001/` and `content/{profile}/{save_id}/Headers/00000001/`; device saves under the all-zero XUID | | with `profile` (a unit without an account save needs none) |
 | `ppsspp`, `ppsspp_standalone`, `psp_console` | `PSP/SAVEDATA/{save_id}*/` | | yes |
-| `xemu`, `x1box` | the game's `UDATA/{save_id}/` and `TDATA/{save_id}/` folders on E: inside the hard-disk image `hdd_path` names (`x1box`: `hdd.img` without it), shared | `hdd_path` names the image; `xemu` needs it | send the container: sigil makes no drive image, and refuses with `SIGIL_ERR_NO_TARGET` naming it |
+| `xemu`, `x1box` | the game's `UDATA/{save_id}/` and `TDATA/{save_id}/` folders on E: inside the hard-disk image `hdd_path` names (`x1box`: `hdd.img` without it), shared | `hdd_path` names the image; `xemu` needs it | on the client: sigil makes no drive image, and refuses with `SIGIL_ERR_NO_TARGET` naming it |

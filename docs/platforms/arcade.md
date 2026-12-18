@@ -17,7 +17,9 @@ layouts write into `fbneo`, `mame2003-plus/nvram`, `mame2003-plus/hi`,
 [Save units](../save-units.md) for how rows expand.
 
 Arcade saves are NVRAM and EEPROM contents, hiscores and Neo Geo memory
-cards, keyed by romset, so each is per game. Their layouts are
+cards, keyed by romset, so each is per game. FBNeo's memory card in shared
+mode is the exception: `fbneo/shared.memcard` holds every Neo Geo game's
+saves, and `sigil_save_resolve` reports it in `unkeyed`. Arcade layouts are
 driver-specific and don't carry over between FBNeo, mame2003-plus and
 MAME. Current MAME keeps hiscores in its system folder, not the save
 folder.
