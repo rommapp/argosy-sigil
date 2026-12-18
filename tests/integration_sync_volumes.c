@@ -1009,6 +1009,102 @@ done:
 }
 
 /* `like` with its data replaced by `size` zero bytes. */
+#define TOKI_CUE "Tokimeki Memorial (Japan).cue"
+
+static const char *const TOKI_IDS[] = { "T-TOKI" };
+static const char *const TOKI_DISC_IDS[] = { "T-TOKI-2", "T-TOKI-1" };
+static const char *const TOKI_CLAIM[] = { "TOKIMEKI_99" };
+
+/* Collects `content` on the shared volume in `root` with `ids` and `state`,
+ * claiming Tokimeki's save when `claim`. `holds`: the save is in the
+ * game's unit and not in `unowned`. */
+static sigil_sync_result *collect_toki(mem_root *root, const char *content, const char *const *ids, size_t id_count,
+                                       const sigil_sync_result *state, bool claim, bool *holds) {
+    game g;
+    make_shared(&g, root, content, ids, id_count);
+    use_state(&g, state);
+    g.req.claimed = claim ? TOKI_CLAIM : NULL;
+    g.req.claimed_count = claim ? 1 : 0;
+    sigil_sync_result *r = NULL;
+    *holds = false;
+    if (sigil_collect(&g.req, &r) != SIGIL_OK) return r;
+    sigil_card_listing *l = r->data ? listing_of(r->data, r->len) : NULL;
+    *holds = has_name(l, "TOKIMEKI_99");
+    for (size_t i = 0; i < r->unowned_count; i++) *holds = *holds && strcmp(r->unowned[i], "TOKIMEKI_99") != 0;
+    sigil_card_listing_free(l);
+    return r;
+}
+
+/* A save claimed while the game had no id, so the state keyed it by its
+ * content stem, stays the game's once the id appears, and the state that
+ * collect returns files it under the id alone. A disc set takes the
+ * running disc's records, and its other discs share them. */
+static void check_claim_before_id(void) {
+    shared_saves s;
+    if (!load_shared_saves(&s)) { free_shared_saves(&s); fail("claim before id", "setup failed"); return; }
+    const uint8_t *vb[2] = { s.zwei, s.toki };
+    size_t lens[2] = { s.zwei_len, s.toki_len };
+    size_t v_len = 0;
+    uint8_t *v = saturn_volume(vb, lens, 2, &v_len);
+    mem_root root = {0};
+    sigil_sync_result *stem = NULL, *id = NULL, *again = NULL, *disc2 = NULL, *disc2_id = NULL, *disc1 = NULL;
+    bool holds = false;
+    if (!v) { fail("claim before id", "setup failed"); goto done; }
+    root_put(&root, SHARED_BKR, v, v_len);
+    stem = collect_toki(&root, TOKI_CUE, NULL, 0, NULL, true, &holds);
+    if (!holds) { fail("claim before id", "the claim under the stem failed"); goto done; }
+    id = collect_toki(&root, TOKI_CUE, TOKI_IDS, 1, stem, false, &holds);
+    if (!holds) fail("claim before id", "the claim dropped out of the unit once the id appeared");
+    again = collect_toki(&root, TOKI_CUE, NULL, 0, id, false, &holds);
+    if (holds || !again || again->unowned_count != 1) fail("claim before id", "the stem kept the claim after the id took it");
+
+    disc2 = collect_toki(&root, "Tokimeki Memorial (Japan) (Disc 2).cue", NULL, 0, NULL, true, &holds);
+    if (!holds) { fail("claim before id", "the claim under disc 2's stem failed"); goto done; }
+    disc2_id = collect_toki(&root, "Tokimeki Memorial (Japan) (Disc 2).cue", TOKI_DISC_IDS, 2, disc2, false, &holds);
+    if (!holds) fail("claim before id", "a disc set lost the running disc's claim once its ids appeared");
+    disc1 = collect_toki(&root, "Tokimeki Memorial (Japan) (Disc 1).cue", TOKI_DISC_IDS, 2, disc2_id, false, &holds);
+    if (!holds) fail("claim before id", "disc 1 didn't share the claim disc 2 carried over");
+done:
+    sigil_sync_result_free(disc1);
+    sigil_sync_result_free(disc2_id);
+    sigil_sync_result_free(disc2);
+    sigil_sync_result_free(again);
+    sigil_sync_result_free(id);
+    sigil_sync_result_free(stem);
+    root_free(&root);
+    free(v);
+    free_shared_saves(&s);
+}
+
+/* A game synced while it had no id restores once the id appears: the last
+ * sync carries over, so local saves as synced are no conflict. */
+static void check_synced_before_id(void) {
+    shared_saves s;
+    if (!load_shared_saves(&s)) { free_shared_saves(&s); fail("synced before id", "setup failed"); return; }
+    size_t own_len = 0, unit_len = 0;
+    uint8_t *own = unit_of(s.toki, s.toki_len, &own_len), *unit = unit_of(s.zwei, s.zwei_len, &unit_len);
+    mem_root root = {0};
+    sigil_sync_result *first = NULL, *r = NULL;
+    if (!own || !unit) { fail("synced before id", "setup failed"); goto done; }
+    root_put(&root, "Tokimeki Memorial (Japan).srm", own, own_len);
+    game g;
+    make_game(&g, &root, "mednafen_saturn", "saturn", TOKI_CUE);
+    if (sigil_collect(&g.req, &first) != SIGIL_OK || !first->data) { fail("synced before id", "collect failed"); goto done; }
+    g.req.game_ids = TOKI_IDS;
+    g.req.game_id_count = 1;
+    use_state(&g, first);
+    if (sigil_restore(&g.req, unit, unit_len, &r) != SIGIL_OK || r->conflict) {
+        fail("synced before id", "a restore under the new id saw the saves last synced as a conflict");
+    }
+done:
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(first);
+    root_free(&root);
+    free(own);
+    free(unit);
+    free_shared_saves(&s);
+}
+
 static uint8_t *sized_bup(const uint8_t *like, uint32_t size, size_t *len) {
     *len = SATURN_BUP_HEADER_SIZE + size;
     uint8_t *out = (uint8_t *)calloc(1, *len);
@@ -2110,6 +2206,8 @@ int main(void) {
     check_unopenable_volume();
     check_owner_precedence();
     check_saturn_companion_shared();
+    check_claim_before_id();
+    check_synced_before_id();
     check_big_units_and_forms();
     check_too_big_for_internal();
     check_cart_too_small();

@@ -651,6 +651,44 @@ done:
     free(card);
 }
 
+/* A card's saves are a game's by its ids, so a game without one owns none:
+ * collect gives an empty unit and keeps no record for the id to take, and
+ * once the id appears the game's first collect is a change and its unit
+ * restores. */
+static void check_id_appears(void) {
+    size_t len = 0;
+    uint8_t *card = sample("megaman-bad-link-mcd", &len);
+    if (!card) return;
+    mem_root root = {0};
+    root_put(&root, MML2_CARD, card, len);
+    game g;
+    make_game(&g, &root, "pcsx_rearmed", MML2_CUE, "", NULL, 0);
+    sigil_sync_result *stem = NULL, *first = NULL, *r = NULL;
+    if (sigil_collect(&g.req, &stem) != SIGIL_OK || stem->identity_hash[0] || stem->data) {
+        fail("id appears", "a game with no id took saves off its card");
+        goto done;
+    }
+    if (stem->state_len != strlen("sigil-state 1\n")) fail("id appears", "a game with no id kept a record");
+    g.req.state = stem->state;
+    g.req.state_len = stem->state_len;
+    snprintf(g.result.title_id, sizeof(g.result.title_id), "%s", MEGAMAN[0]);
+    g.req.game_ids = MEGAMAN;
+    g.req.game_id_count = 1;
+    if (sigil_collect(&g.req, &first) != SIGIL_OK || !first->data || !first->changed) {
+        fail("id appears", "the first collect under the id isn't a change");
+        goto done;
+    }
+    g.req.state = first->state;
+    g.req.state_len = first->state_len;
+    if (sigil_restore(&g.req, first->data, first->len, &r) != SIGIL_OK) fail("id appears", "the unit didn't restore under the id");
+done:
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(first);
+    sigil_sync_result_free(stem);
+    root_free(&root);
+    free(card);
+}
+
 /* A unit says whose each save is: another game's save inside it is carried
  * onto a card holding none of that id, a unit with none of the game's saves
  * is refused, and so is one holding a broken save. The title id alone names
@@ -1202,6 +1240,7 @@ int main(void) {
     check_restore_no_room();
     check_unnormalized_frame();
     check_conflict_rules();
+    check_id_appears();
     check_unit_rules();
     check_restore_to_slot_2();
     check_argosy_uploads();
