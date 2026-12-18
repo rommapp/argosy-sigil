@@ -49,6 +49,7 @@ __all__ = [
     "SigilUnsupportedFormatError",
     "content_stem",
     "extract",
+    "extract_discs",
     "result_from_id",
     "hash_saves",
     "layout_subdirs",
@@ -551,9 +552,60 @@ def extract(
     `platform` is a slug ("ps2", "switch", ...); "auto" sniffs from the
     file extension. When the binary gives nothing, the file name is
     scanned unless `filename_fallback` is False; `source` reports which.
+    An .m3u playlist of a disc platform gives its first disc's result.
     """
     keepalive: list[object] = []
+    opts = _extract_options(keepalive, prod_keys_path, prod_keys_text, header_key, filename_fallback,
+                            allow_3ds_homebrew)
+    result = ffi.new("sigil_result *")
+    result.struct_version = lib.SIGIL_RESULT_V4
 
+    rc = lib.sigil_extract_from_path(
+        os.fsencode(path), platform_from_slug(platform), opts, result
+    )
+    if rc != lib.SIGIL_OK:
+        _raise_error(rc)
+    return _result_of(result)
+
+
+def extract_discs(
+    path: str | os.PathLike[str],
+    platform: str = "auto",
+    *,
+    prod_keys_path: str | os.PathLike[str] | None = None,
+    prod_keys_text: str | bytes | None = None,
+    header_key: bytes | None = None,
+    filename_fallback: bool = True,
+    allow_3ds_homebrew: bool = False,
+) -> tuple[SigilResult, ...]:
+    """One result per disc an .m3u playlist lists, in its order; one result for any other path.
+
+    The first is what `extract` gives, and its error is raised. A later disc that can't be read
+    gives a result with platform "auto" and every id empty. Pass every non-empty `title_id` in
+    `game_ids`.
+    """
+    keepalive: list[object] = []
+    opts = _extract_options(keepalive, prod_keys_path, prod_keys_text, header_key, filename_fallback,
+                            allow_3ds_homebrew)
+    out = ffi.new("sigil_result **")
+    count = ffi.new("size_t *")
+    rc = lib.sigil_extract_discs(os.fsencode(path), platform_from_slug(platform), opts, out, count)
+    if rc != lib.SIGIL_OK:
+        _raise_error(rc)
+    try:
+        return tuple(_result_of(out[0] + i) for i in range(count[0]))
+    finally:
+        lib.sigil_discs_free(out[0])
+
+
+def _extract_options(
+    keepalive: list[object],
+    prod_keys_path: str | os.PathLike[str] | None,
+    prod_keys_text: str | bytes | None,
+    header_key: bytes | None,
+    filename_fallback: bool,
+    allow_3ds_homebrew: bool,
+):
     opts = ffi.new("sigil_options *")
     opts.struct_version = lib.SIGIL_OPTIONS_V1
     flags = 0
@@ -590,23 +642,15 @@ def extract(
             support.switch_prod_keys_text_len = len(text)
 
         opts.support = support
-
-    result = ffi.new("sigil_result *")
-    result.struct_version = lib.SIGIL_RESULT_V4
-
-    rc = lib.sigil_extract_from_path(
-        os.fsencode(path), platform_from_slug(platform), opts, result
-    )
-    if rc != lib.SIGIL_OK:
-        _raise_error(rc)
-    return _result_of(result)
+    return opts
 
 
 def result_from_id(platform: str, game_id: str) -> SigilResult:
     """The result for a game whose id is already known, such as a library's stored serial.
 
     `game_id` is the whole id in the form a file name carries it ("SLUS-20152", "ULUS10064", a
-    16-hex title id). `source` is "id". Raises SigilNotFoundError for an id the platform's
+    16-hex title id), or for Saturn and Sega CD the `title_id` their disc gives, as written
+    ("T-17701G", "G-6005-00"). `source` is "id". Raises SigilNotFoundError for an id the platform's
     pattern doesn't read in full, and SigilUnknownPlatformError for "auto".
     """
     result = ffi.new("sigil_result *")

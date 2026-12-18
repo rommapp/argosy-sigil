@@ -67,8 +67,8 @@ without you re-deriving it.
 | Slug | Platform | Inputs | `title_id` example | `usage` | Status |
 |---|---|---|---|---|---|
 | `psp` | PSP | `.iso`, `.chd`, `.cso` / `.ciso` | `ULUS10064` | folder-prefix | |
-| `psx` | PlayStation | `.iso`, `.bin`, `.chd`, `.cue` | `SLUS-12345` | file-prefix | |
-| `ps2` | PlayStation 2 | `.iso`, `.bin`, `.chd`, `.cue`, `.cso` / `.ciso`, `.zso`, `.gz` | `SLUS-20675` | folder-prefix | BIN: cooked or raw MODE1/MODE2 |
+| `psx` | PlayStation | `.iso`, `.bin`, `.chd`, `.cue`, `.m3u` | `SLUS-12345` | file-prefix | |
+| `ps2` | PlayStation 2 | `.iso`, `.bin`, `.chd`, `.cue`, `.cso` / `.ciso`, `.zso`, `.gz`, `.m3u` | `SLUS-20675` | folder-prefix | BIN: cooked or raw MODE1/MODE2 |
 | `ps3` | PlayStation 3 | `.iso` or `.pkg` (needs hint), game folder (recursive) or `.sfo` | `BLUS31426` (TITLE_ID from PARAM.SFO; a `.pkg`'s from its content id) | folder-prefix | experimental |
 | `psvita` | PS Vita | `.zip` dump, extracted folder, or `param.sfo` | `PCSE12345` (TITLE_ID from `sce_sys/param.sfo`) | folder-exact | filename fallback when no `param.sfo` is reachable |
 | `switch` | Nintendo Switch | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup` | `0100ABCD12345000` | folder-exact | |
@@ -78,9 +78,9 @@ without you re-deriving it.
 | `gamecube` | GameCube | `.iso`, `.rvz`, `.wia`, `.wbfs` | `475A4C45` (hex of ASCII gameId) | file-prefix | |
 | `xbox` | Xbox | `.xiso`, `.xiso.iso`, `.iso` (needs hint), extracted game folder or `.xbe` | `TT-027` (XBE certificate title id) | folder-exact | experimental |
 | `xbox360` | Xbox 360 | `.zar`, `.iso` (needs hint), extracted game folder or `.xex` | `4D5307DC` (4-byte XEX title_id, hex) | folder-exact | experimental |
-| `dreamcast` | Dreamcast | `.chd`, `.iso`, `.gdi`, `.cue`, data track `.bin` | `T-8111N` (IP.BIN product number) | file-prefix | experimental |
-| `saturn` | Saturn | `.chd`, `.iso`, `.cue`, data track `.bin` (needs hint) | `T-17701G` (IP.BIN product number) | file-prefix | |
-| `segacd` | Sega CD / Mega CD | `.chd`, `.iso`, `.cue`, data track `.bin` (needs hint) | `G-6005-00` (header product field without spaces; `raw_serial` `GM G-6005  -00`) | file-prefix | |
+| `dreamcast` | Dreamcast | `.chd`, `.iso`, `.gdi`, `.cue`, data track `.bin`, `.m3u` | `T-8111N` (IP.BIN product number) | file-prefix | experimental |
+| `saturn` | Saturn | `.chd`, `.iso`, `.cue`, data track `.bin`, `.m3u` (needs hint) | `T-17701G` (IP.BIN product number) | file-prefix | |
+| `segacd` | Sega CD / Mega CD | `.chd`, `.iso`, `.cue`, data track `.bin`, `.m3u` (needs hint) | `G-6005-00` (header product field without spaces; `raw_serial` `GM G-6005  -00`) | file-prefix | |
 | `gb` | Game Boy | `.gb`, `.sgb` | none; sets `features` | file-prefix | |
 | `gbc` | Game Boy Color | `.gbc` | none; sets `features` | file-prefix | |
 | `snes` | Super Nintendo | `.sfc`, `.smc` | none; sets `features` | file-prefix | |
@@ -132,6 +132,36 @@ PSP pattern (`[BLUS31426]`); Xbox, Xbox 360, Dreamcast, Saturn, Sega CD
 and the cartridge consoles have none, so a name gives them no id. Every pattern is tried
 only when nothing names the platform.
 
+## Playlists
+
+An `.m3u` lists a set's discs, one per line, and the emulator boots the
+first. Beetle Saturn, Beetle PSX, Genesis Plus GX, yabause, Flycast,
+DuckStation, LRPS2 and pcsx_rearmed all read it the same way: a line
+starting with `#` and a blank line are skipped, and an entry is a path
+relative to the playlist's folder, or an absolute one. `\` separates
+folders only on Windows. The function comments in `src/disc_sheet.c` and
+`src/sigil.c` cite each reader.
+
+Sigil reads an `.m3u` for PSX, PS2, Dreamcast, Saturn and Sega CD, and
+when nothing names the platform. `sigil_extract_from_path` gives the
+first disc's result, which is the game: `title_id` is disc 1's id, the one
+a multi-disc PS1 game saves under on every disc. Each disc is read with
+the platform you pass, so a set of `.chd` or `.cue` discs still needs it,
+and a set of `.gdi` discs doesn't. A playlist whose first disc can't be
+read fails as that disc would (`SIGIL_ERR_IO` when it's missing). One that
+lists no disc gives `SIGIL_ERR_NOT_FOUND`. An entry that is itself an
+`.m3u` gives `SIGIL_ERR_UNSUPPORTED_FORMAT`: only Beetle follows one.
+
+`sigil_extract_discs` gives every disc's result, in the playlist's order,
+and one result for any other path. Pass each `title_id` that isn't empty
+in the sync request's `game_ids`, since a game's saves may carry any of
+its discs' ids. Its first result is what `sigil_extract_from_path` gives,
+and it fails the same way. A later disc that can't be read, or is itself
+a playlist, gets a result with platform `auto` and every id empty.
+Sigil doesn't fill it in from the other discs. With no platform named, each
+disc's platform comes from its own extension, so a result can name
+another console than the first; sigil reports it as read.
+
 ## Known ids
 
 A library that already stores a game's serial (RomM's `title_id`) can get
@@ -145,6 +175,18 @@ game id. A longer string that only contains one (`GZLE01`, with its maker
 code) is refused, as are `auto` and a platform with no pattern. A 3DS low
 half names no save location, so its `save_id` stays empty and sync refuses
 it, as it does for the same id in a file name.
+
+Saturn and Sega CD file names carry no product number, so they have no
+filename pattern. Their known id is the `title_id` the disc reader gives,
+taken as written, since the save-name table compares it byte for byte:
+`T-17701G` or `MK-81029` for Saturn, `G-6005-00` or `T-153015-0` for Sega
+CD. Sigil accepts only what its reader can give. That is printable ASCII
+holding an uppercase letter or a digit, with no trailing space. A Saturn id
+is at most 16 characters, the header field's width, and never holds a `V`
+followed by a digit, since the reader cuts the field where the version
+starts. A Sega CD id is at most 12 characters with no space, so its
+`raw_serial` spelling (`GM G-6005  -00`) is refused. `title_id`,
+`raw_serial` and `save_id` are the id.
 
 ## What sigil isn't
 

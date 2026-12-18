@@ -614,6 +614,15 @@ object Sigil {
         flags: Int
     ): SigilResult
 
+    @JvmStatic private external fun nativeExtractDiscs(
+        path: String,
+        platformSlug: String?,
+        prodKeysPath: String?,
+        prodKeysText: ByteArray?,
+        headerKey: ByteArray?,
+        flags: Int
+    ): List<SigilResult>
+
     @JvmStatic private external fun nativeResultFromId(platformSlug: String, gameId: String): SigilResult
 
     @JvmStatic private external fun nativeLocateSaves(
@@ -802,7 +811,8 @@ object Sigil {
 
     /**
      * Extracts the title id from [path]. [platformSlug] null sniffs from the extension.
-     * Switch decryption takes [prodKeysPath], [prodKeysText] or a 32-byte [headerKey].
+     * Switch decryption takes [prodKeysPath], [prodKeysText] or a 32-byte [headerKey]. An `.m3u`
+     * playlist of a disc platform gives its first disc's result.
      */
     fun extractOrThrow(
         path: String,
@@ -813,11 +823,35 @@ object Sigil {
         filenameFallback: Boolean = true,
         allow3dsHomebrew: Boolean = false
     ): SigilResult {
+        val flags = extractFlags(headerKey, filenameFallback, allow3dsHomebrew)
+        return nativeExtract(path, platformSlug, prodKeysPath, prodKeysText, headerKey, flags)
+    }
+
+    /**
+     * One result per disc an `.m3u` playlist lists, in its order, and one result for any other
+     * path. The first is what [extractOrThrow] gives, and its [SigilException] is thrown. A later
+     * disc that can't be read gives a result with platform `auto` and every id empty. Pass every
+     * non-empty [SigilResult.titleId] in `gameIds`.
+     */
+    fun extractDiscs(
+        path: String,
+        platformSlug: String? = null,
+        prodKeysPath: String? = null,
+        prodKeysText: ByteArray? = null,
+        headerKey: ByteArray? = null,
+        filenameFallback: Boolean = true,
+        allow3dsHomebrew: Boolean = false
+    ): List<SigilResult> {
+        val flags = extractFlags(headerKey, filenameFallback, allow3dsHomebrew)
+        return nativeExtractDiscs(path, platformSlug, prodKeysPath, prodKeysText, headerKey, flags)
+    }
+
+    private fun extractFlags(headerKey: ByteArray?, filenameFallback: Boolean, allow3dsHomebrew: Boolean): Int {
         require(headerKey == null || headerKey.size == 32) { "headerKey must be 32 bytes" }
         var flags = 0
         if (filenameFallback) flags = flags or FLAG_FILENAME_FALLBACK
         if (allow3dsHomebrew) flags = flags or FLAG_3DS_ALLOW_HOMEBREW
-        return nativeExtract(path, platformSlug, prodKeysPath, prodKeysText, headerKey, flags)
+        return flags
     }
 
     fun extract(
@@ -837,7 +871,8 @@ object Sigil {
     /**
      * The result for a game whose id is already known, such as a library's stored serial.
      * [gameId] is the whole id in the form a file name carries it (`SLUS-20152`, `ULUS10064`, a
-     * 16-hex title id); [SigilResult.source] is [SigilResult.Source.Id]. Throws
+     * 16-hex title id), or for Saturn and Sega CD the [SigilResult.titleId] their disc gives, as
+     * written (`T-17701G`, `G-6005-00`); [SigilResult.source] is [SigilResult.Source.Id]. Throws
      * [SigilException] with `NOT_FOUND` for an id the platform's pattern doesn't read in full,
      * and `UNKNOWN_PLATFORM` for `auto`.
      */

@@ -48,6 +48,48 @@ class SigilBindings {
       int Function(ffi.Pointer<ffi.Char>, int, ffi.Pointer<sigil_options>,
           ffi.Pointer<sigil_result>)>();
 
+  int sigil_extract_discs(
+    ffi.Pointer<ffi.Char> path,
+    int hint,
+    ffi.Pointer<sigil_options> opts,
+    ffi.Pointer<ffi.Pointer<sigil_result>> out,
+    ffi.Pointer<ffi.Size> count,
+  ) {
+    return _sigil_extract_discs(
+      path,
+      hint,
+      opts,
+      out,
+      count,
+    );
+  }
+
+  late final _sigil_extract_discsPtr = _lookup<
+      ffi.NativeFunction<
+          ffi.Int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.UnsignedInt,
+              ffi.Pointer<sigil_options>,
+              ffi.Pointer<ffi.Pointer<sigil_result>>,
+              ffi.Pointer<ffi.Size>)>>('sigil_extract_discs');
+  late final _sigil_extract_discs = _sigil_extract_discsPtr.asFunction<
+      int Function(ffi.Pointer<ffi.Char>, int, ffi.Pointer<sigil_options>,
+          ffi.Pointer<ffi.Pointer<sigil_result>>, ffi.Pointer<ffi.Size>)>();
+
+  void sigil_discs_free(
+    ffi.Pointer<sigil_result> discs,
+  ) {
+    return _sigil_discs_free(
+      discs,
+    );
+  }
+
+  late final _sigil_discs_freePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<sigil_result>)>>(
+          'sigil_discs_free');
+  late final _sigil_discs_free = _sigil_discs_freePtr
+      .asFunction<void Function(ffi.Pointer<sigil_result>)>();
+
   int sigil_extract_from_io(
     ffi.Pointer<sigil_io> io,
     ffi.Pointer<ffi.Char> filename_hint,

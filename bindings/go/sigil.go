@@ -455,15 +455,59 @@ func LoadHeaderKeyFromProdKeys(path string) ([]byte, error) {
 }
 
 // Extract reads the title ID from path. Pass PlatformAuto to sniff from
-// the file extension. opts may be nil. docs/quickstart-guides/go.md defines every input.
+// the file extension. opts may be nil. An .m3u playlist of a disc platform
+// gives its first disc's result. docs/quickstart-guides/go.md defines every input.
 func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 	cpath := C.CString(path)
 	defer C.free(unsafe.Pointer(cpath))
+	coptions, release, err := cOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 
-	// Allocate options + support on the C heap. cgo forbids passing a Go
-	// struct that contains a Go pointer to another Go-allocated struct.
+	var cresult C.sigil_result
+	cresult.struct_version = C.SIGIL_RESULT_V4
+	rc := C.sigil_extract_from_path(cpath, C.sigil_platform(platform), coptions, &cresult)
+	if err := errFromCode(rc); err != nil {
+		return nil, err
+	}
+	return resultOf(&cresult), nil
+}
+
+// ExtractDiscs gives one result per disc an .m3u playlist lists, in its
+// order, and one result for any other path. The first is what Extract gives,
+// and its error is returned. A later disc that can't be read gives a result
+// with PlatformAuto and every id empty. Pass every non-empty TitleID in
+// GameIDs.
+func ExtractDiscs(path string, platform Platform, opts *Options) ([]*Result, error) {
+	cpath := C.CString(path)
+	defer C.free(unsafe.Pointer(cpath))
+	coptions, release, err := cOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	var cdiscs *C.sigil_result
+	var count C.size_t
+	if err := errFromCode(C.sigil_extract_discs(cpath, C.sigil_platform(platform), coptions, &cdiscs, &count)); err != nil {
+		return nil, err
+	}
+	defer C.sigil_discs_free(cdiscs)
+	discs := unsafe.Slice(cdiscs, int(count))
+	out := make([]*Result, len(discs))
+	for i := range discs {
+		out[i] = resultOf(&discs[i])
+	}
+	return out, nil
+}
+
+// cOptions builds opts on the C heap, since cgo forbids passing a Go struct
+// that holds a Go pointer to another Go-allocated struct. Call release once
+// the call that reads them returns.
+func cOptions(opts *Options) (*C.sigil_options, func(), error) {
 	coptions := (*C.sigil_options)(C.calloc(1, C.sizeof_sigil_options))
-	defer C.free(unsafe.Pointer(coptions))
 	coptions.struct_version = C.SIGIL_OPTIONS_V1
 
 	var (
@@ -472,7 +516,8 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 		ckeysPath *C.char
 		ckeysBlob unsafe.Pointer
 	)
-	defer func() {
+	release := func() {
+		C.free(unsafe.Pointer(coptions))
 		if csupport != nil {
 			C.free(unsafe.Pointer(csupport))
 		}
@@ -485,7 +530,7 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 		if ckeysBlob != nil {
 			C.free(ckeysBlob)
 		}
-	}()
+	}
 
 	if opts != nil {
 		if !opts.DisableFilenameFallback {
@@ -504,7 +549,8 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 
 			if len(opts.SwitchHeaderKey) > 0 {
 				if len(opts.SwitchHeaderKey) != 32 {
-					return nil, fmt.Errorf("sigil: SwitchHeaderKey must be 32 bytes, got %d", len(opts.SwitchHeaderKey))
+					release()
+					return nil, nil, fmt.Errorf("sigil: SwitchHeaderKey must be 32 bytes, got %d", len(opts.SwitchHeaderKey))
 				}
 				ckeyBytes = C.CBytes(opts.SwitchHeaderKey)
 				csupport.switch_header_key = (*C.uchar)(ckeyBytes)
@@ -523,19 +569,14 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 	} else {
 		coptions.flags = C.SIGIL_FLAG_FILENAME_FALLBACK
 	}
-
-	var cresult C.sigil_result
-	cresult.struct_version = C.SIGIL_RESULT_V4
-	rc := C.sigil_extract_from_path(cpath, C.sigil_platform(platform), coptions, &cresult)
-	if err := errFromCode(rc); err != nil {
-		return nil, err
-	}
-	return resultOf(&cresult), nil
+	return coptions, release, nil
 }
 
 // ResultFromID gives the result for a game whose id is already known, such
 // as a library's stored serial. gameID is the whole id in the form a file
-// name carries it (SLUS-20152, ULUS10064, a 16-hex title id). The result's
+// name carries it (SLUS-20152, ULUS10064, a 16-hex title id), or for Saturn
+// and Sega CD the TitleID their disc gives, as written (T-17701G,
+// G-6005-00). The result's
 // Source is SourceID. ErrNotFound for an id the platform's pattern doesn't
 // read in full, ErrUnknownPlatform for PlatformAuto.
 func ResultFromID(platform Platform, gameID string) (*Result, error) {

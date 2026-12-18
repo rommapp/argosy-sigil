@@ -28,6 +28,11 @@ version, after dropping spaces and a `GM ` or `AI ` type, so it matches
 `title_id` and `raw_serial` alike. A header with no printable product
 field gives no id.
 
+An `.m3u` gives its first disc's id, and `sigil_extract_discs` gives every
+disc's ([playlists](../identification.md#playlists)). A library that
+stored `title_id` gets the result back from `sigil_result_from_id`
+([known ids](../identification.md#known-ids)).
+
 `sigil_platform_from_slug` and layout rows both take `segacd` and the
 caller's own forms: `scd`, `sega_cd`, `sega-cd`, `mega_cd`, `mega-cd`,
 `megacd` resolve to `segacd`.
@@ -116,5 +121,4 @@ Karlsson, used under the MIT license; the notice is in
 
 ## Open items
 
-- A `.m3u` isn't read for an id; extract each disc it lists.
 - The save-name table covers some games only: a scan of Saturn discs found the names a game writes for about 44% of them, and Sega CD is unmeasured. A save no name matches comes back in `holding` for the user to claim.

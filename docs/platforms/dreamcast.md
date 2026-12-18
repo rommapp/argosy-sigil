@@ -48,6 +48,10 @@ hint; raw 2352-byte MODE1 tracks are cooked to 2048 on the way in.
 hint; `.cue` needs one. A `.cdi`'s own layout is not parsed: it only
 extracts when its sectors happen to land on 2048-byte boundaries.
 
+An `.m3u` gives its first disc's id, and `sigil_extract_discs` gives every
+disc's ([playlists](../identification.md#playlists)). A playlist of
+`.gdi` discs needs no hint.
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |

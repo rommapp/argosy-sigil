@@ -66,6 +66,7 @@ _API_SURFACE = {
     "version": ("fun version(", "def version(", "func Version(", "String version("),
     "platform slug": ("fun platformSlug(", "def platform_from_slug(", "func PlatformFromSlug(", "int platformFromSlug("),
     "extract": ("fun extract(", "def extract(", "func Extract(", "SigilResult extract("),
+    "extract discs": ("fun extractDiscs(", "def extract_discs(", "func ExtractDiscs(", "List<SigilResult> extractDiscs("),
     "result from id": ("fun resultFromId(", "def result_from_id(", "func ResultFromID(", "SigilResult resultFromId("),
     "header key from prod.keys": (
         "fun loadHeaderKeyFromProdKeys(",

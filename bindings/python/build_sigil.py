@@ -145,6 +145,10 @@ int sigil_extract_from_path(const char *path,
                             const sigil_options *opts,
                             sigil_result *out);
 
+int  sigil_extract_discs(const char *path, sigil_platform hint, const sigil_options *opts,
+                         sigil_result **out, size_t *count);
+void sigil_discs_free(sigil_result *discs);
+
 int sigil_result_from_id(sigil_platform platform, const char *id, sigil_result *out);
 
 sigil_platform sigil_platform_from_slug(const char *slug);

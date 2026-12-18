@@ -19,6 +19,11 @@ printable product number gives no id. `title_id`, `raw_serial` and
 cores name saves after the content file. The save-name table reads
 `title_id` as it is. Layout rows take `saturn` as the platform slug.
 
+An `.m3u` gives its first disc's id, and `sigil_extract_discs` gives every
+disc's ([playlists](../identification.md#playlists)). A library that
+stored `title_id` gets the result back from `sigil_result_from_id`
+([known ids](../identification.md#known-ids)).
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |
@@ -111,6 +116,5 @@ cart file.
 
 ## Open items
 
-- A `.m3u` isn't read for an id; extract each disc it lists.
 - The save-name table covers some games only: a scan of Saturn discs found the names a game writes for about 44% of them, and Sega CD is unmeasured. A save no name matches comes back in `holding` for the user to claim.
 - ST-V under Kronos (`kronos/stv/{stem}.ram`) is not a Saturn volume and has no row.

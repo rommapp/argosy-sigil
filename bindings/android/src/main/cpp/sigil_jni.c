@@ -364,6 +364,60 @@ static jobject new_result(JNIEnv *env, const sigil_result *r) {
                              jheader, jmd5, jmd5_n64, jgoodname);
 }
 
+/* The path, platform and options an extract call passes, held until
+ * extract_args_close. `opts.support` points into the struct, so it stays
+ * where extract_args_open filled it. */
+typedef struct {
+    const char    *path;
+    const char    *slug;
+    const char    *prod_keys;
+    jbyteArray     jkeys_text;
+    jbyte         *keys_text;
+    uint8_t        header_key[32];
+    sigil_support  sup;
+    sigil_options  opts;
+} extract_args;
+
+static void extract_args_close(JNIEnv *env, extract_args *a) {
+    if (a->path)      jni_free(a->path);
+    if (a->slug)      jni_free(a->slug);
+    if (a->prod_keys) jni_free(a->prod_keys);
+    if (a->keys_text) (*env)->ReleaseByteArrayElements(env, a->jkeys_text, a->keys_text, JNI_ABORT);
+}
+
+/* SIGIL_OK, or the code to throw with nothing left to close. */
+static int extract_args_open(JNIEnv *env, extract_args *a, jstring jpath, jstring jplatform_slug,
+                             jstring jprod_keys_path, jbyteArray jprod_keys_text, jbyteArray jheader_key,
+                             jint flags) {
+    memset(a, 0, sizeof(*a));
+    if (!jpath) return SIGIL_ERR_INVALID_ARG;
+    a->path = jni_utf8(env, jpath);
+    if (!a->path) return SIGIL_ERR_OOM;
+
+    a->slug = jplatform_slug ? jni_utf8(env, jplatform_slug) : NULL;
+    a->prod_keys = jprod_keys_path ? jni_utf8(env, jprod_keys_path) : NULL;
+    a->jkeys_text = jprod_keys_text;
+    a->keys_text = jprod_keys_text ? (*env)->GetByteArrayElements(env, jprod_keys_text, NULL) : NULL;
+    jsize keys_text_len = jprod_keys_text ? (*env)->GetArrayLength(env, jprod_keys_text) : 0;
+    bool has_header_key = jheader_key && (*env)->GetArrayLength(env, jheader_key) == 32;
+    if (has_header_key) (*env)->GetByteArrayRegion(env, jheader_key, 0, 32, (jbyte *)a->header_key);
+
+    a->sup = (sigil_support){
+        .struct_version = SIGIL_SUPPORT_V1,
+        .switch_header_key = has_header_key ? a->header_key : NULL,
+        .switch_prod_keys_path = a->prod_keys,
+        .switch_prod_keys_text = (const char *)a->keys_text,
+        .switch_prod_keys_text_len = (size_t)keys_text_len,
+    };
+    bool need_support = has_header_key || a->prod_keys || a->keys_text;
+    a->opts = (sigil_options){
+        .struct_version = SIGIL_OPTIONS_V1,
+        .support = need_support ? &a->sup : NULL,
+        .flags = (uint32_t)flags,
+    };
+    return SIGIL_OK;
+}
+
 JNIEXPORT jobject JNICALL
 Java_com_nendo_sigil_Sigil_nativeExtract(JNIEnv *env, jclass clazz,
                                           jstring jpath,
@@ -373,45 +427,53 @@ Java_com_nendo_sigil_Sigil_nativeExtract(JNIEnv *env, jclass clazz,
                                           jbyteArray jheader_key,
                                           jint flags) {
     (void)clazz;
-    if (!jpath) { throw_sigil(env, SIGIL_ERR_INVALID_ARG); return NULL; }
-
-    const char *path = jni_utf8(env, jpath);
-    if (!path) { throw_sigil(env, SIGIL_ERR_OOM); return NULL; }
-
-    const char *slug = jplatform_slug ? jni_utf8(env, jplatform_slug) : NULL;
-    const char *prod_keys = jprod_keys_path ? jni_utf8(env, jprod_keys_path) : NULL;
-    jbyte *keys_text = jprod_keys_text ? (*env)->GetByteArrayElements(env, jprod_keys_text, NULL) : NULL;
-    jsize keys_text_len = jprod_keys_text ? (*env)->GetArrayLength(env, jprod_keys_text) : 0;
-    uint8_t header_key[32];
-    bool has_header_key = jheader_key && (*env)->GetArrayLength(env, jheader_key) == 32;
-    if (has_header_key) (*env)->GetByteArrayRegion(env, jheader_key, 0, 32, (jbyte *)header_key);
-
-    sigil_support sup = {
-        .struct_version = SIGIL_SUPPORT_V1,
-        .switch_header_key = has_header_key ? header_key : NULL,
-        .switch_prod_keys_path = prod_keys,
-        .switch_prod_keys_text = (const char *)keys_text,
-        .switch_prod_keys_text_len = (size_t)keys_text_len,
-    };
-    bool need_support = has_header_key || prod_keys || keys_text;
-    sigil_options opts = {
-        .struct_version = SIGIL_OPTIONS_V1,
-        .support = need_support ? &sup : NULL,
-        .flags = (uint32_t)flags,
-    };
+    extract_args a;
+    int rc = extract_args_open(env, &a, jpath, jplatform_slug, jprod_keys_path, jprod_keys_text, jheader_key, flags);
+    if (rc != SIGIL_OK) { throw_sigil(env, rc); return NULL; }
 
     sigil_result r;
     memset(&r, 0, sizeof(r));
     r.struct_version = SIGIL_RESULT_V4;
-    int rc = sigil_extract_from_path(path, sigil_platform_from_slug(slug), &opts, &r);
-
-    jni_free(path);
-    if (slug)      jni_free(slug);
-    if (prod_keys) jni_free(prod_keys);
-    if (keys_text) (*env)->ReleaseByteArrayElements(env, jprod_keys_text, keys_text, JNI_ABORT);
+    rc = sigil_extract_from_path(a.path, sigil_platform_from_slug(a.slug), &a.opts, &r);
+    extract_args_close(env, &a);
 
     if (rc != SIGIL_OK) { throw_sigil(env, rc); return NULL; }
     return new_result(env, &r);
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_nendo_sigil_Sigil_nativeExtractDiscs(JNIEnv *env, jclass clazz,
+                                               jstring jpath,
+                                               jstring jplatform_slug,
+                                               jstring jprod_keys_path,
+                                               jbyteArray jprod_keys_text,
+                                               jbyteArray jheader_key,
+                                               jint flags) {
+    (void)clazz;
+    load_profile_classes(env);
+    if (!profile_classes_ready()) { throw_binding_broken(env, "ArrayList"); return NULL; }
+    extract_args a;
+    int rc = extract_args_open(env, &a, jpath, jplatform_slug, jprod_keys_path, jprod_keys_text, jheader_key, flags);
+    if (rc != SIGIL_OK) { throw_sigil(env, rc); return NULL; }
+
+    sigil_result *discs = NULL;
+    size_t count = 0;
+    rc = sigil_extract_discs(a.path, sigil_platform_from_slug(a.slug), &a.opts, &discs, &count);
+    extract_args_close(env, &a);
+    if (rc != SIGIL_OK) { throw_sigil(env, rc); return NULL; }
+
+    jobject list = (*env)->NewObject(env, g_list_class, g_list_ctor);
+    for (size_t i = 0; list && i < count; i++) {
+        jobject result = new_result(env, &discs[i]);
+        if (result) (*env)->CallBooleanMethod(env, list, g_list_add, result);
+        (*env)->DeleteLocalRef(env, result);
+        if (!result || (*env)->ExceptionCheck(env)) {
+            (*env)->DeleteLocalRef(env, list);
+            list = NULL;
+        }
+    }
+    sigil_discs_free(discs);
+    return list;
 }
 
 JNIEXPORT jobject JNICALL

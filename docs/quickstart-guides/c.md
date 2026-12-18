@@ -65,6 +65,22 @@ typedef struct {
 For an N64 ROM, extract reads the whole file to fill the two MD5s; the
 standalone N64 emulators name saves from them.
 
+An `.m3u` of a disc platform gives its first disc's result. Every disc's
+id goes in `game_ids` at sync time
+([playlists](../identification.md#playlists)):
+
+```c
+int sigil_extract_discs(
+    const char *path,             /* required. An .m3u, or any rom sigil_extract_from_path takes. */
+    sigil_platform hint,          /* as for sigil_extract_from_path. */
+    const sigil_options *opts,    /* as for sigil_extract_from_path. */
+    sigil_result **out,           /* required. One per disc, in the playlist's order; free with
+                                     sigil_discs_free. A later disc that can't be read has platform
+                                     SIGIL_PLATFORM_AUTO and every id empty. */
+    size_t *count);               /* required. */
+/* The first disc's error from sigil_extract_from_path, with *out NULL. */
+```
+
 Store `title_id`, `save_id`, `raw_serial`, the platform slug, `features`
 and, for N64, the three `n64_*` fields. Rebuild the result from them
 later, or build one for a platform sigil cannot extract (Nintendo DS
@@ -86,7 +102,8 @@ for the forms it reads:
 ```c
 int sigil_result_from_id(
     sigil_platform platform,      /* required. Not SIGIL_PLATFORM_AUTO (SIGIL_ERR_UNKNOWN_PLATFORM). */
-    const char *id,               /* required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id. */
+    const char *id,               /* required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id;
+                                     for Saturn and Sega CD the stored title_id, as written. */
     sigil_result *out             /* required. */
 );                                /* SIGIL_ERR_NOT_FOUND when the platform's pattern doesn't read all of it. */
 ```

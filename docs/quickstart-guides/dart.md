@@ -67,6 +67,19 @@ class SigilResult {
 For an N64 ROM, `extract` reads the whole file to fill the two MD5s; the
 standalone N64 emulators name saves from them.
 
+An `.m3u` of a disc platform gives its first disc's result. Every disc's
+id goes in `gameIds` at sync time
+([playlists](../identification.md#playlists)):
+
+```dart
+List<SigilResult> extractDiscs(
+  String path, {             // required. An .m3u, or any rom extract takes.
+  String platform = 'auto',  // as for extract; the rest of extract's options follow.
+})                           // One per disc, in the playlist's order. Throws what extract throws for
+                             //   the first disc; a later disc that can't be read gives platform
+                             //   'auto' and every id ''.
+```
+
 A Switch XCI or NSP needs keys unless it carries a ticket: without them
 `extract` gives the game its tickets name, or throws
 `SigilNeedsKeyException` when they name none, and with keys that don't open
@@ -100,7 +113,8 @@ reads:
 ```dart
 SigilResult resultFromId(
   String platform,  // Slug from identification.md; not 'auto'.
-  String gameId,    // The whole serial: 'SLUS-20152', 'ULUS10064', a 16-hex title id.
+  String gameId,    // The whole serial: 'SLUS-20152', 'ULUS10064', a 16-hex title id;
+                    //   for saturn and segacd the stored titleId, as written.
 )                   // throws SigilNotFoundException when the pattern doesn't read all of it
 ```
 

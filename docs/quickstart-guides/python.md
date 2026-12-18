@@ -46,6 +46,19 @@ SigilResult(
 For an N64 ROM, `extract` reads the whole file to fill the two MD5s; the
 standalone N64 emulators name saves from them.
 
+An `.m3u` of a disc platform gives its first disc's result. Every disc's
+id goes in `game_ids` at sync time
+([playlists](../identification.md#playlists)):
+
+```python
+sigil.extract_discs(
+    path: str | PathLike,       # required. An .m3u, or any rom extract takes.
+    platform: str = "auto",     # optional. As for extract; the rest of extract's options follow.
+) -> tuple[SigilResult, ...]    # One per disc, in the playlist's order. Raises what extract raises
+                                #   for the first disc; a later disc that can't be read gives
+                                #   platform "auto" and every id "".
+```
+
 A Switch XCI or NSP needs keys unless it carries a ticket: without them
 `extract` gives the game its tickets name, or raises `SigilNeedsKeyError`
 when they name none, and with keys that don't open the content (a key
@@ -78,7 +91,8 @@ When the file can't be read but the game's serial is known (RomM's
 ```python
 sigil.result_from_id(
     platform: str,   # required. Slug from identification.md; not "auto".
-    game_id: str,    # required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id.
+    game_id: str,    # required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id;
+                     #   for saturn and segacd the stored title_id, as written.
 ) -> SigilResult     # raises SigilNotFoundError when the platform's pattern doesn't read all of it
 ```
 
