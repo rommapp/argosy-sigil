@@ -359,13 +359,13 @@ def test_armsx1_shared_card_gives_and_takes_back_one_games_saves(tmp_path):
     (source / "psxlab/cards/card1.mcd").write_bytes(_ps1_card([("BASLUSP01041CROSS", 2), ("BASCUS-94426SLOTS", 1)]))
     (target / "psxlab/cards/card1.mcd").write_bytes(_ps1_card([("BASCUS-94426SLOTS", 1)]))
 
-    unit = sigil.collect(_CROSS, "armsx1", "Chrono Cross.cue", source, mode="unmanaged")
+    unit = sigil.collect(_CROSS, "armsx1", "Chrono Cross.cue", source)
     assert unit.data is not None
     sent = tmp_path / "unit.mcr"
     sent.write_bytes(unit.data)
     assert [e.name for e in sigil.list_card(sent).entries] == ["BASLUSP01041CROSS"]
 
-    sigil.restore(unit.data, _CROSS, "armsx1", "Chrono Cross.cue", target, mode="unmanaged")
+    sigil.restore(unit.data, _CROSS, "armsx1", "Chrono Cross.cue", target)
     names = sorted(e.name for e in sigil.list_card(target / "psxlab/cards/card1.mcd").entries)
     assert names == ["BASCUS-94426SLOTS", "BASLUSP01041CROSS"]
 
@@ -413,11 +413,10 @@ _LUNAR = sigil.SigilResult.persisted("segacd", "", "", 0)
 
 
 @pytest.mark.skipif(not _MULTI_BRM.exists(), reason="Sega CD save samples missing")
-def test_segacd_shared_volume_holds_unclaimed_saves_back(tmp_path):
+def test_segacd_shared_volume_names_unclaimed_saves(tmp_path):
     (tmp_path / "scd_U.brm").write_bytes(_MULTI_BRM.read_bytes())
     held = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", tmp_path)
     assert held.data is None
-    assert held.holding is not None and held.holding[:4] == b"PK\x03\x04"
     assert "SFCD_DAT_09" in held.unowned
 
     claimed = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", tmp_path, claimed=["SFCD_DAT_09"])
@@ -428,8 +427,9 @@ def test_segacd_shared_volume_holds_unclaimed_saves_back(tmp_path):
     unit.write_bytes(claimed.data)
     assert [e.name for e in sigil.list_card(unit).entries] == ["SFCD_DAT_09"]
 
-    with pytest.raises(sigil.SigilUncollectedError):
+    with pytest.raises(sigil.SigilUncollectedError) as refused:
         sigil.restore(claimed.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", tmp_path)
+    assert refused.value.problem == "scd_U.brm"
     assert held.unowned_changed == 0  # a volume no collect had seen
 
 
@@ -482,12 +482,10 @@ def test_a_server_merges_a_unit_into_a_shared_volume_it_was_sent(tmp_path):
     sent = _MULTI_BRM.read_bytes()
     (server / "scd_U.brm").write_bytes(sent)
     with pytest.raises((sigil.SigilUncollectedError, sigil.SigilExistsError)):
-        sigil.restore(unit.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server,
-                      mode="unmanaged", overwrite_local=True)
-    seen = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server, mode="unmanaged",
-                         claimed=["SFCD_DAT_09"])
+        sigil.restore(unit.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server, overwrite_local=True)
+    seen = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server, claimed=["SFCD_DAT_09"])
     sigil.restore(unit.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server,
-                  state=seen.state, mode="unmanaged", overwrite_local=True)
+                  state=seen.state, overwrite_local=True)
     merged = tmp_path / "merged.brm"
     merged.write_bytes((server / "scd_U.brm").read_bytes())
     original = tmp_path / "original.brm"
@@ -505,11 +503,11 @@ def test_unowned_changed_counts_saves_new_since_the_last_collect(tmp_path):
     (source / "scd_U.brm").write_bytes(_MULTI_BRM.read_bytes())
     claimed = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", source, claimed=["SFCD_DAT_09"])
     assert claimed.data is not None
-    alone = sigil.restore(claimed.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target, mode="unmanaged")
-    seen = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target, state=alone.state, mode="unmanaged")
+    alone = sigil.restore(claimed.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target)
+    seen = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target, state=alone.state)
     assert seen.unowned == ()
     (target / "scd_U.brm").write_bytes(_MULTI_BRM.read_bytes())
-    later = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target, state=seen.state, mode="unmanaged")
+    later = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target, state=seen.state)
     assert len(later.unowned) > 0
     assert later.unowned_changed == len(later.unowned)
 
@@ -629,29 +627,29 @@ def test_pcsx2_folder_restore_removes_a_dropped_folder_and_its_directory(tmp_pat
     assert not dropped.exists()
 
 
-def test_companion_saves_go_on_the_card_and_come_back_as_their_unit(tmp_path):
-    prequel = sigil.SigilResult.persisted("psx", "SLUS-00453", "SLUS-00453", 0)
+def test_companion_saves_travel_in_the_games_unit(tmp_path):
     sequel = sigil.SigilResult.persisted("psx", "SLUS-01334", "SLUS-01334", 0)
     src = tmp_path / "src"
     src.mkdir()
-    (src / "Prequel.srm").write_bytes(_ps1_card([("BASLUS-00453LEGENDS", 1)]))
-    (src / "Sequel.srm").write_bytes(_ps1_card([("BASLUS-01334LEGENDS2", 1)]))
-    first = sigil.collect(prequel, "pcsx_rearmed", "Prequel.cue", src)
+    (src / "Sequel.srm").write_bytes(_ps1_card([("BASLUS-00453LEGENDS", 1), ("BASLUS-01334LEGENDS2", 1),
+                                                 ("BASLUS-00067OTHER", 1)]))
     second = sigil.collect(sequel, "pcsx_rearmed", "Sequel.cue", src)
+    assert {(o.id, o.saves) for o in second.other_ids} == {("SLUS-00453", 1), ("SLUS-00067", 1)}
+    companion = sigil.SigilCompanion(game_ids=("SLUS-00453",))
+    carrying = sigil.collect(sequel, "pcsx_rearmed", "Sequel.cue", src, companions=[companion])
+    assert carrying.identity_hash == second.identity_hash
+    assert [(o.id, o.saves) for o in carrying.other_ids] == [("SLUS-00067", 1)]
 
     target = tmp_path / "target"
     target.mkdir()
-    companion = sigil.SigilCompanion(game_ids=("SLUS-00453",), unit=first.data)
-    restored = sigil.restore(second.data, sequel, "pcsx_rearmed", "Sequel.cue", target, companions=[companion])
+    restored = sigil.restore(carrying.data, sequel, "pcsx_rearmed", "Sequel.cue", target)
+    assert restored.artifact == "" and restored.content_hash == carrying.content_hash
     names = sorted(e.name for e in sigil.list_card(target / "Sequel.srm").entries)
     assert names == ["BASLUS-00453LEGENDS", "BASLUS-01334LEGENDS2"]
 
-    back = sigil.collect(sequel, "pcsx_rearmed", "Sequel.cue", target, state=restored.state,
-                         companions=[sigil.SigilCompanion(game_ids=("SLUS-00453",))])
+    back = sigil.collect(sequel, "pcsx_rearmed", "Sequel.cue", target, state=restored.state)
     assert back.identity_hash == second.identity_hash
-    assert len(back.companions) == 1
-    assert back.companions[0].identity_hash == first.identity_hash
-    assert not back.companions[0].changed
+    assert not back.changed
 
     full = tmp_path / "full"
     full.mkdir()
@@ -865,7 +863,7 @@ def test_a_game_gear_save_restores_for_picodrive_at_its_32_kib(tmp_path):
     save = b"\x00" * 0x2000 + b"\x01"
     unit = sigil.restore(save, GAME_GEAR, "picodrive", "Game.gg", tmp_path)
     assert (tmp_path / "Game.srm").read_bytes() == save + b"\xff" * (0x8000 - len(save))
-    assert unit.artifact == "Game.srm"
+    assert (unit.artifact, unit.shape) == ("", "single")
 
 
 CDI = sigil.SigilResult.persisted("cdi", "", "", 0)

@@ -426,7 +426,7 @@ func TestSegaCDSharedVolumeHoldsUnclaimedSavesBack(t *testing.T) {
 	}
 	lunar := PersistedResult("segacd", "", "", 0)
 	held, err := Collect(lunar, "genesis_plus_gx", "Lunar (USA).cue", root, nil)
-	if err != nil || held.Data != nil || !bytes.HasPrefix(held.Holding, []byte("PK\x03\x04")) {
+	if err != nil || held.Data != nil {
 		t.Fatalf("collect = %+v, %v", held, err)
 	}
 	found := false
@@ -440,8 +440,10 @@ func TestSegaCDSharedVolumeHoldsUnclaimedSavesBack(t *testing.T) {
 	if err != nil || claimed.Data == nil || claimed.Artifact != "backup.ram" || len(claimed.Unowned) != len(held.Unowned)-1 {
 		t.Fatalf("claimed collect = %+v, %v", claimed, err)
 	}
-	if _, err := Restore(claimed.Data, lunar, "genesis_plus_gx", "Lunar (USA).cue", root, nil); !errors.Is(err, ErrUncollected) {
-		t.Fatalf("err = %v, want ErrUncollected", err)
+	_, err = Restore(claimed.Data, lunar, "genesis_plus_gx", "Lunar (USA).cue", root, nil)
+	var refused *ProblemError
+	if !errors.Is(err, ErrUncollected) || !errors.As(err, &refused) || refused.Problem != "scd_U.brm" {
+		t.Fatalf("err = %v, want ErrUncollected naming scd_U.brm", err)
 	}
 	if held.UnownedChanged != 0 {
 		t.Fatalf("UnownedChanged = %d on a volume no collect had seen", held.UnownedChanged)
@@ -462,18 +464,18 @@ func TestUnownedChangedCountsSavesNewSinceTheLastCollect(t *testing.T) {
 	if err != nil || claimed.Data == nil {
 		t.Fatalf("claimed collect = %+v, %v", claimed, err)
 	}
-	alone, err := Restore(claimed.Data, lunar, "genesis_plus_gx", "Lunar (USA).cue", target, &SyncOptions{Unmanaged: true})
+	alone, err := Restore(claimed.Data, lunar, "genesis_plus_gx", "Lunar (USA).cue", target, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen, err := Collect(lunar, "genesis_plus_gx", "Lunar (USA).cue", target, &SyncOptions{Unmanaged: true, State: alone.State})
+	seen, err := Collect(lunar, "genesis_plus_gx", "Lunar (USA).cue", target, &SyncOptions{State: alone.State})
 	if err != nil || len(seen.Unowned) != 0 {
 		t.Fatalf("seen = %+v, %v", seen, err)
 	}
 	if err := os.WriteFile(filepath.Join(target, "scd_U.brm"), sample, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	later, err := Collect(lunar, "genesis_plus_gx", "Lunar (USA).cue", target, &SyncOptions{Unmanaged: true, State: seen.State})
+	later, err := Collect(lunar, "genesis_plus_gx", "Lunar (USA).cue", target, &SyncOptions{State: seen.State})
 	if err != nil || len(later.Unowned) == 0 || later.UnownedChanged != len(later.Unowned) {
 		t.Fatalf("later = %d unowned, %d changed, %v", len(later.Unowned), later.UnownedChanged, err)
 	}
@@ -687,8 +689,7 @@ func TestPCSX2FolderCardSyncsThroughTheDefaultListing(t *testing.T) {
 	}
 }
 
-func TestCompanionSavesGoOnTheCardAndComeBackAsTheirUnit(t *testing.T) {
-	prequel := PersistedResult("psx", "SLUS-00453", "SLUS-00453", 0)
+func TestCompanionSavesTravelInTheGamesUnit(t *testing.T) {
 	sequel := PersistedResult("psx", "SLUS-01334", "SLUS-01334", 0)
 	src, target, full := t.TempDir(), t.TempDir(), t.TempDir()
 	write := func(dir, name string, data []byte) {
@@ -696,28 +697,27 @@ func TestCompanionSavesGoOnTheCardAndComeBackAsTheirUnit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(src, "Prequel.srm", ps1Card([]cardSave{{"BASLUS-00453LEGENDS", 1}}))
-	write(src, "Sequel.srm", ps1Card([]cardSave{{"BASLUS-01334LEGENDS2", 1}}))
-	first, err := Collect(prequel, "pcsx_rearmed", "Prequel.cue", src, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	write(src, "Sequel.srm", ps1Card([]cardSave{{"BASLUS-00453LEGENDS", 1}, {"BASLUS-01334LEGENDS2", 1}}))
 	second, err := Collect(sequel, "pcsx_rearmed", "Sequel.cue", src, nil)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !reflect.DeepEqual(second.OtherIDs, []OtherID{{ID: "SLUS-00453", Saves: 1}}) {
+		t.Fatalf("collect = %+v, %v", second, err)
 	}
-	restored, err := Restore(second.Data, sequel, "pcsx_rearmed", "Sequel.cue", target, &SyncOptions{
-		Companions: []Companion{{GameIDs: []string{"SLUS-00453"}, Unit: first.Data}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	back, err := Collect(sequel, "pcsx_rearmed", "Sequel.cue", target, &SyncOptions{
-		State:      restored.State,
+	carrying, err := Collect(sequel, "pcsx_rearmed", "Sequel.cue", src, &SyncOptions{
 		Companions: []Companion{{GameIDs: []string{"SLUS-00453"}}},
 	})
-	if err != nil || back.IdentityHash != second.IdentityHash || len(back.Companions) != 1 ||
-		back.Companions[0].IdentityHash != first.IdentityHash || back.Companions[0].Changed {
+	if err != nil || carrying.IdentityHash != second.IdentityHash || len(carrying.OtherIDs) != 0 {
+		t.Fatalf("carrying collect = %+v, %v", carrying, err)
+	}
+	restored, err := Restore(carrying.Data, sequel, "pcsx_rearmed", "Sequel.cue", target, nil)
+	if err != nil || restored.Artifact != "" || restored.ContentHash != carrying.ContentHash {
+		t.Fatalf("restore = %+v, %v", restored, err)
+	}
+	listing, err := ListCard(filepath.Join(target, "Sequel.srm"))
+	if err != nil || len(listing.Entries) != 2 {
+		t.Fatalf("restored card = %+v, %v", listing, err)
+	}
+	back, err := Collect(sequel, "pcsx_rearmed", "Sequel.cue", target, &SyncOptions{State: restored.State})
+	if err != nil || back.IdentityHash != second.IdentityHash || back.Changed {
 		t.Fatalf("collect = %+v, %v", back, err)
 	}
 

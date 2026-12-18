@@ -193,8 +193,8 @@ static jclass g_card_listing_class = NULL;
 static jmethodID g_card_listing_ctor = NULL;
 static jclass g_sync_result_class = NULL;
 static jmethodID g_sync_result_ctor = NULL;
-static jclass g_companion_result_class = NULL;
-static jmethodID g_companion_result_ctor = NULL;
+static jclass g_other_id_class = NULL;
+static jmethodID g_other_id_ctor = NULL;
 static jclass g_alternate_class = NULL;
 static jmethodID g_alternate_ctor = NULL;
 
@@ -275,9 +275,9 @@ JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
     if (g_sync_result_class) (*env)->DeleteGlobalRef(env, g_sync_result_class);
     g_sync_result_class = NULL;
     g_sync_result_ctor = NULL;
-    if (g_companion_result_class) (*env)->DeleteGlobalRef(env, g_companion_result_class);
-    g_companion_result_class = NULL;
-    g_companion_result_ctor = NULL;
+    if (g_other_id_class) (*env)->DeleteGlobalRef(env, g_other_id_class);
+    g_other_id_class = NULL;
+    g_other_id_ctor = NULL;
     if (g_alternate_class) (*env)->DeleteGlobalRef(env, g_alternate_class);
     g_alternate_class = NULL;
     g_alternate_ctor = NULL;
@@ -1115,21 +1115,19 @@ Java_com_nendo_sigil_Sigil_nativeRepairCard(JNIEnv *env, jclass clazz, jstring j
 /* ---- sync ------------------------------------------------------------------ */
 
 static void load_sync_result_class(JNIEnv *env) {
-    if (g_sync_result_class && g_sync_result_ctor && g_companion_result_ctor && alternate_class_ready()) return;
+    if (g_sync_result_class && g_sync_result_ctor && g_other_id_ctor && alternate_class_ready()) return;
     load_alternate_class(env);
     if (!g_sync_result_class) g_sync_result_class = global_class(env, "com/nendo/sigil/SigilSyncResult");
-    if (!g_companion_result_class)
-        g_companion_result_class = global_class(env, "com/nendo/sigil/SigilCompanionResult");
+    if (!g_other_id_class) g_other_id_class = global_class(env, "com/nendo/sigil/SigilOtherId");
     if (!g_array_list_class) g_array_list_class = global_class(env, "java/util/ArrayList");
-    if (!g_sync_result_class || !g_companion_result_class || !g_array_list_class) return;
+    if (!g_sync_result_class || !g_other_id_class || !g_array_list_class) return;
     /* SigilSyncResult(artifact, shapeCode, data, contentHash, identityHash, changed, state,
-     *                 holding, unowned, restoreAgain, companions, profiles, profile, alternates, hardcoreMarker,
+     *                 unowned, restoreAgain, otherIds, profiles, profile, alternates, hardcoreMarker,
      *                 unownedChanged, makerProfile, unitSize) */
     g_sync_result_ctor = find_method(env, g_sync_result_class, "<init>",
-        "(Ljava/lang/String;I[BLjava/lang/String;Ljava/lang/String;Z[B[BLjava/util/List;ZLjava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/util/List;ZILjava/lang/String;J)V");
-    /* SigilCompanionResult(data, contentHash, identityHash, changed) */
-    g_companion_result_ctor = find_method(env, g_companion_result_class, "<init>",
-        "([BLjava/lang/String;Ljava/lang/String;Z)V");
+        "(Ljava/lang/String;I[BLjava/lang/String;Ljava/lang/String;Z[BLjava/util/List;ZLjava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/util/List;ZILjava/lang/String;J)V");
+    /* SigilOtherId(id, saves) */
+    g_other_id_ctor = find_method(env, g_other_id_class, "<init>", "(Ljava/lang/String;I)V");
     if (!g_array_list_ctor) g_array_list_ctor = find_method(env, g_array_list_class, "<init>", "()V");
     if (!g_array_list_add) g_array_list_add = find_method(env, g_array_list_class, "add", "(Ljava/lang/Object;)Z");
 }
@@ -1258,18 +1256,14 @@ typedef struct {
     jobjectArray ids_array;
     const char **ids;
     jsize        id_count;
-    jbyteArray   unit_array;
-    jbyte       *unit;
 } borrowed_companion;
 
-/* Borrows each companion's ids and unit; NULL when the arrays disagree or memory runs out. */
-static sigil_sync_companion *borrow_companions(JNIEnv *env, jobjectArray jids, jobjectArray junits,
-                                               borrowed_companion **out_borrowed, jsize *out_count) {
+/* Borrows each companion's ids; NULL when memory runs out. */
+static sigil_sync_companion *borrow_companions(JNIEnv *env, jobjectArray jids, borrowed_companion **out_borrowed,
+                                               jsize *out_count) {
     *out_borrowed = NULL;
     *out_count = 0;
     jsize count = jids ? (*env)->GetArrayLength(env, jids) : 0;
-    jsize unit_count = junits ? (*env)->GetArrayLength(env, junits) : 0;
-    if (count != unit_count) return NULL;
     sigil_sync_companion *companions = calloc((size_t)count + 1, sizeof(*companions));
     borrowed_companion *borrowed = calloc((size_t)count + 1, sizeof(*borrowed));
     if (!companions || !borrowed) { free(companions); free(borrowed); return NULL; }
@@ -1278,14 +1272,10 @@ static sigil_sync_companion *borrow_companions(JNIEnv *env, jobjectArray jids, j
         borrowed_companion *b = &borrowed[i];
         b->ids_array = (jobjectArray)(*env)->GetObjectArrayElement(env, jids, i);
         b->ids = borrow_strings(env, b->ids_array, &b->id_count);
-        b->unit_array = (jbyteArray)(*env)->GetObjectArrayElement(env, junits, i);
-        b->unit = b->unit_array ? (*env)->GetByteArrayElements(env, b->unit_array, NULL) : NULL;
         *out_count = i + 1;
-        if (!b->ids || (b->unit_array && !b->unit)) { free(companions); return NULL; }
+        if (!b->ids) { free(companions); return NULL; }
         companions[i].game_ids = b->ids;
         companions[i].game_id_count = (size_t)b->id_count;
-        companions[i].unit = (const uint8_t *)b->unit;
-        companions[i].unit_len = b->unit ? (size_t)(*env)->GetArrayLength(env, b->unit_array) : 0;
     }
     return companions;
 }
@@ -1295,28 +1285,20 @@ static void release_companions(JNIEnv *env, borrowed_companion *borrowed, jsize 
     for (jsize i = 0; i < count; i++) {
         borrowed_companion *b = &borrowed[i];
         release_strings(b->ids, b->id_count);
-        if (b->unit) (*env)->ReleaseByteArrayElements(env, b->unit_array, b->unit, JNI_ABORT);
         if (b->ids_array) (*env)->DeleteLocalRef(env, b->ids_array);
-        if (b->unit_array) (*env)->DeleteLocalRef(env, b->unit_array);
     }
     free(borrowed);
 }
 
-static jobject companion_list(JNIEnv *env, const sigil_sync_companion_result *items, size_t count) {
+static jobject other_id_list(JNIEnv *env, const sigil_sync_other_id *items, size_t count) {
     jobject list = (*env)->NewObject(env, g_array_list_class, g_array_list_ctor);
     if (!list) return NULL;
     for (size_t i = 0; i < count; i++) {
-        const sigil_sync_companion_result *c = &items[i];
-        jbyteArray jdata  = c->data ? byte_array(env, c->data, c->len) : NULL;
-        jstring jhash     = jni_pending(env) ? NULL : jni_string(env,c->content_hash);
-        jstring jidentity = jni_pending(env) ? NULL : jni_string(env,c->identity_hash);
+        jstring jid = jni_string(env, items[i].id);
         jobject item = jni_pending(env) ? NULL
-                     : (*env)->NewObject(env, g_companion_result_class, g_companion_result_ctor,
-                                         jdata, jhash, jidentity, c->changed ? JNI_TRUE : JNI_FALSE);
+                     : (*env)->NewObject(env, g_other_id_class, g_other_id_ctor, jid, (jint)items[i].saves);
         if (item) (*env)->CallBooleanMethod(env, list, g_array_list_add, item);
-        if (jdata) (*env)->DeleteLocalRef(env, jdata);
-        if (jhash) (*env)->DeleteLocalRef(env, jhash);
-        if (jidentity) (*env)->DeleteLocalRef(env, jidentity);
+        if (jid) (*env)->DeleteLocalRef(env, jid);
         if (!item || (*env)->ExceptionCheck(env)) return NULL;
         (*env)->DeleteLocalRef(env, item);
     }
@@ -1327,9 +1309,9 @@ static jobject companion_list(JNIEnv *env, const sigil_sync_companion_result *it
 typedef struct {
     jstring root, layout, platform, content, title_id, raw_serial, save_id, profile, unit_name;
     jint features;
-    jobjectArray n64, opt_keys, opt_values, listing, game_ids, claimed, companion_ids, companion_units;
+    jobjectArray n64, opt_keys, opt_values, listing, game_ids, claimed, companion_ids;
     jbyteArray state;
-    jboolean unmanaged, overwrite_local, repair, writes_parts;
+    jboolean overwrite_local, repair, writes_parts;
     jobject access;
 } sync_args;
 
@@ -1339,8 +1321,8 @@ typedef struct {
         .root = jroot, .layout = jlayout, .platform = jplatform, .content = jcontent, .title_id = jtitle_id,        \
         .raw_serial = jraw_serial, .save_id = jsave_id, .profile = jprofile, .features = features, .n64 = jn64,    \
         .opt_keys = jopt_keys, .opt_values = jopt_values, .listing = jlisting, .game_ids = jgame_ids,              \
-        .claimed = jclaimed, .companion_ids = jcompanion_ids, .companion_units = jcompanion_units,                 \
-        .state = jstate, .unmanaged = unmanaged, .overwrite_local = overwrite_local, .repair = repair,             \
+        .claimed = jclaimed, .companion_ids = jcompanion_ids,                                                      \
+        .state = jstate, .overwrite_local = overwrite_local, .repair = repair,                                     \
         .writes_parts = writes_parts, .access = jaccess, .unit_name = junit_name                                   \
     }
 
@@ -1362,7 +1344,7 @@ typedef struct {
     sigil_sync_request req;
 } sync_call;
 
-/* Builds the request `a` describes into `c`, a SIGIL_SYNC_REQUEST_V4 whose write_from streams when
+/* Builds the request `a` describes into `c`, a SIGIL_SYNC_REQUEST_V5 whose write_from streams when
  * the access is a SigilStreamFileAccess, whose write_at writes a drive image's changed parts
  * alone when `a` asks for part writes (Sigil.restore allows that only with a SigilPartFileAccess),
  * and whose unit_name is the name the unit was stored under, or NULL.
@@ -1419,7 +1401,7 @@ static bool sync_begin(JNIEnv *env, const sync_args *a, sync_call *c) {
 
     c->actx = access_for(env, a->access, a->root);
     sigil_sync_request *req = &c->req;
-    req->struct_version = SIGIL_SYNC_REQUEST_V4;
+    req->struct_version = SIGIL_SYNC_REQUEST_V5;
     req->unit_name = c->unit_name;
     req->save.struct_version = SIGIL_SAVE_REQUEST_V1;
     req->save.layout = c->layout;
@@ -1448,10 +1430,9 @@ static bool sync_begin(JNIEnv *env, const sync_args *a, sync_call *c) {
     }
     req->claimed = c->claim_names;
     req->claimed_count = (size_t)c->claimed_count;
-    c->companions = borrow_companions(env, a->companion_ids, a->companion_units, &c->borrowed, &c->borrowed_count);
+    c->companions = borrow_companions(env, a->companion_ids, &c->borrowed, &c->borrowed_count);
     req->companions = c->companions;
     req->companion_count = c->companions ? (size_t)c->borrowed_count : 0;
-    req->mode = a->unmanaged ? SIGIL_SYNC_UNMANAGED : SIGIL_SYNC_MANAGED;
     req->state = (const uint8_t *)c->state;
     req->state_len = (size_t)state_len;
     req->overwrite_local = a->overwrite_local ? 1 : 0;
@@ -1472,27 +1453,26 @@ static jobject sync_finish(JNIEnv *env, sync_call *c, int rc, sigil_sync_result 
     bool binding_broken = false;
     if (rc == SIGIL_OK && r) {
         load_sync_result_class(env);
-        binding_broken = !g_sync_result_class || !g_sync_result_ctor || !g_companion_result_class
-                      || !g_companion_result_ctor || !alternate_class_ready();
+        binding_broken = !g_sync_result_class || !g_sync_result_ctor || !g_other_id_class
+                      || !g_other_id_ctor || !alternate_class_ready();
         if (!binding_broken) {
             jstring jartifact = jni_string(env,r->artifact);
             jstring jhash     = jni_pending(env) ? NULL : jni_string(env,r->content_hash);
             jstring jidentity = jni_pending(env) ? NULL : jni_string(env,r->identity_hash);
             jbyteArray jdata  = jni_pending(env) || !r->data ? NULL : byte_array(env, r->data, r->len);
             jbyteArray jnew   = jni_pending(env) ? NULL : byte_array(env, r->state, r->state_len);
-            jbyteArray jheld  = jni_pending(env) || !r->holding ? NULL : byte_array(env, r->holding, r->holding_len);
             jobject junowned  = jni_pending(env) ? NULL : name_list(env, r->unowned, r->unowned_count);
-            jobject jcompanions = junowned ? companion_list(env, r->companions, r->companion_count) : NULL;
-            jobject jprofiles = jcompanions ? profile_list(env, r->profiles, r->profile_count) : NULL;
+            jobject jother_ids = junowned ? other_id_list(env, r->other_ids, r->other_id_count) : NULL;
+            jobject jprofiles = jother_ids ? profile_list(env, r->profiles, r->profile_count) : NULL;
             jstring jprofile_id = jprofiles ? jni_string(env,r->profile) : NULL;
-            binding_broken = jcompanions && !jprofiles && !(*env)->ExceptionCheck(env);
+            binding_broken = jother_ids && !jprofiles && !(*env)->ExceptionCheck(env);
             jobject jalternates = jprofile_id ? alternate_list(env, r->alternates, r->alternate_count) : NULL;
             jstring jmaker = jalternates ? jni_string(env, r->maker_profile) : NULL;
             if (jmaker) {
                 out = (*env)->NewObject(env, g_sync_result_class, g_sync_result_ctor,
                                         jartifact, (jint)r->shape, jdata, jhash, jidentity,
                                         r->changed ? JNI_TRUE : JNI_FALSE, jnew,
-                                        jheld, junowned, r->restore_again ? JNI_TRUE : JNI_FALSE, jcompanions,
+                                        junowned, r->restore_again ? JNI_TRUE : JNI_FALSE, jother_ids,
                                         jprofiles, jprofile_id, jalternates,
                                         r->hardcore_marker ? JNI_TRUE : JNI_FALSE, (jint)r->unowned_changed,
                                         jmaker, (jlong)r->unit_size);
@@ -1550,9 +1530,9 @@ Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
                                        jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jn64,
                                        jobjectArray jopt_keys, jobjectArray jopt_values,
                                        jobjectArray jlisting, jobjectArray jgame_ids,
-                                       jbyteArray jstate, jboolean unmanaged, jboolean overwrite_local,
+                                       jbyteArray jstate, jboolean overwrite_local,
                                        jobjectArray jclaimed, jobjectArray jcompanion_ids,
-                                       jobjectArray jcompanion_units, jboolean repair, jstring jprofile,
+                                       jboolean repair, jstring jprofile,
                                        jboolean writes_parts, jobject jaccess, jstring junit_name) {
     (void)clazz;
     sync_args args = SYNC_ARGS;
@@ -1578,9 +1558,9 @@ Java_com_nendo_sigil_Sigil_nativeCollectTo(JNIEnv *env, jclass clazz,
                                             jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jn64,
                                             jobjectArray jopt_keys, jobjectArray jopt_values,
                                             jobjectArray jlisting, jobjectArray jgame_ids,
-                                            jbyteArray jstate, jboolean unmanaged, jboolean overwrite_local,
+                                            jbyteArray jstate, jboolean overwrite_local,
                                             jobjectArray jclaimed, jobjectArray jcompanion_ids,
-                                            jobjectArray jcompanion_units, jboolean repair, jstring jprofile,
+                                            jboolean repair, jstring jprofile,
                                             jboolean writes_parts, jobject jaccess, jstring junit_name) {
     (void)clazz;
     sync_args args = SYNC_ARGS;
@@ -1611,9 +1591,9 @@ Java_com_nendo_sigil_Sigil_nativeRestoreFrom(JNIEnv *env, jclass clazz,
                                               jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jn64,
                                               jobjectArray jopt_keys, jobjectArray jopt_values,
                                               jobjectArray jlisting, jobjectArray jgame_ids,
-                                              jbyteArray jstate, jboolean unmanaged, jboolean overwrite_local,
+                                              jbyteArray jstate, jboolean overwrite_local,
                                               jobjectArray jclaimed, jobjectArray jcompanion_ids,
-                                              jobjectArray jcompanion_units, jboolean repair, jstring jprofile,
+                                              jboolean repair, jstring jprofile,
                                               jboolean writes_parts, jobject jaccess, jstring junit_name) {
     (void)clazz;
     if (!junit_path) { throw_sigil(env, SIGIL_ERR_INVALID_ARG); return NULL; }

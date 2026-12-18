@@ -26,7 +26,7 @@ __all__ = [
     "SigilAmbiguousError",
     "SigilNoSpaceError",
     "SigilCompanion",
-    "SigilCompanionResult",
+    "SigilOtherId",
     "SigilSyncResult",
     "SigilUncollectedError",
     "collect",
@@ -145,7 +145,8 @@ class SigilNoSpaceError(SigilError):
 
 
 class SigilUncollectedError(SigilError):
-    """A shared volume holds saves no collect has passed on yet; restore wrote nothing."""
+    """A shared volume, named in `problem`, changed since the last collect saw it; restore wrote
+    nothing. Collect for the game that ran last, then restore again."""
 
 
 class SigilDamagedError(SigilError):
@@ -154,7 +155,7 @@ class SigilDamagedError(SigilError):
 
 
 class SigilRegionError(SigilError):
-    """A companion's save, named in `problem`, belongs to another region than the game."""
+    """A carried save, named in `problem`, belongs to another region than the game."""
 
 
 class SigilNoTargetError(SigilError):
@@ -467,26 +468,25 @@ class SigilCardRepair:
 
 @dataclass(frozen=True)
 class SigilCompanion:
-    """A game whose saves this game reads, as a sequel reads its prequel's. `unit` is its unit
-    from RomM for restore, or None to leave its saves as they are."""
+    """A game whose saves this game reads, as a sequel reads its prequel's. On a card platform
+    collect carries its saves in the game's unit; on a volume platform the save-name table tells
+    its saves on a shared volume from unclaimed ones."""
 
     game_ids: tuple[str, ...]
-    unit: bytes | None = None
 
 
 @dataclass(frozen=True)
-class SigilCompanionResult:
-    """A companion's saves found with the game's, as its unit; data is None when none are there."""
+class SigilOtherId:
+    """An id on the game's own card that is neither the game's nor a companion's."""
 
-    data: bytes | None
-    content_hash: str
-    identity_hash: str
-    changed: bool
+    id: str
+    saves: int
 
 
 @dataclass(frozen=True)
 class SigilSyncResult:
-    """What collect or restore produced. Store `state` and pass it to the next call for this game."""
+    """What collect or restore produced. Store `state` and pass it to the next call for this game.
+    Restore describes the unit as received: its `content_hash` and `shape`, with `artifact` empty."""
 
     artifact: str
     shape: SaveShape
@@ -495,10 +495,9 @@ class SigilSyncResult:
     identity_hash: str
     changed: bool
     state: bytes
-    holding: bytes | None
     unowned: tuple[str, ...]
     restore_again: bool
-    companions: tuple[SigilCompanionResult, ...]
+    other_ids: tuple[SigilOtherId, ...] = ()  # collect, card platforms: other ids on the game's own card
     profiles: tuple[SigilProfile, ...] = ()   # every profile the emulator lists
     profile: str = ""                         # the profile whose saves were taken or written
     alternates: tuple[SigilSaveAlternate, ...] = ()  # files other option values would take
@@ -959,9 +958,6 @@ def unit_identity(platform: str, features: int, unit: bytes) -> str:
     return _text(out)
 
 
-_SYNC_MODES = {"managed": lib.SIGIL_SYNC_MANAGED, "unmanaged": lib.SIGIL_SYNC_UNMANAGED}
-
-
 def _sync(
     unit: bytes | None,
     game: SigilResult,
@@ -972,7 +968,6 @@ def _sync(
     options: Mapping[str, str] | None,
     game_ids: Iterable[str],
     state: bytes | None,
-    mode: Literal["managed", "unmanaged"],
     overwrite_local: bool,
     claimed: Iterable[str],
     companions: Iterable[SigilCompanion],
@@ -988,12 +983,11 @@ def _sync(
         listing = list_save_root(root, core)
 
     req = ffi.new("sigil_sync_request *")
-    req.struct_version = lib.SIGIL_SYNC_REQUEST_V2
+    req.struct_version = lib.SIGIL_SYNC_REQUEST_V5
     _fill_save_request(req.save, keepalive, game, core, content_path, list(listing), options, root, profile)
     if unit_name:
         name_buf = ffi.new("char[]", unit_name.encode("utf-8", "surrogateescape"))
         keepalive.append(name_buf)
-        req.struct_version = lib.SIGIL_SYNC_REQUEST_V4
         req.unit_name = name_buf
 
     ids = [ffi.new("char[]", i.encode("utf-8")) for i in game_ids]
@@ -1019,14 +1013,8 @@ def _sync(
             keepalive.append(cid_array)
             array[i].game_ids = cid_array
             array[i].game_id_count = len(cids)
-            if companion.unit is not None:
-                unit_data = ffi.new("uint8_t[]", companion.unit)
-                keepalive.append(unit_data)
-                array[i].unit = unit_data
-                array[i].unit_len = len(companion.unit)
         req.companions = array
         req.companion_count = len(companion_list)
-    req.mode = _SYNC_MODES[mode]
     req.overwrite_local = 1 if overwrite_local else 0
     req.repair = 1 if repair else 0
     if state:
@@ -1103,17 +1091,11 @@ def _sync(
             identity_hash=_text(r.identity_hash),
             changed=bool(r.changed),
             state=bytes(ffi.buffer(r.state, r.state_len)) if r.state != ffi.NULL else b"",
-            holding=bytes(ffi.buffer(r.holding, r.holding_len)) if r.holding != ffi.NULL else None,
             unowned=tuple(_save_name(r.unowned[i]) for i in range(r.unowned_count)),
             restore_again=bool(r.restore_again),
-            companions=tuple(
-                SigilCompanionResult(
-                    data=bytes(ffi.buffer(c.data, c.len)) if c.data != ffi.NULL else None,
-                    content_hash=_text(c.content_hash),
-                    identity_hash=_text(c.identity_hash),
-                    changed=bool(c.changed),
-                )
-                for c in (r.companions[i] for i in range(r.companion_count))
+            other_ids=tuple(
+                SigilOtherId(id=_text(o.id), saves=int(o.saves))
+                for o in (r.other_ids[i] for i in range(r.other_id_count))
             ),
             profiles=_profiles(r),
             profile=_text(r.profile),
@@ -1153,19 +1135,19 @@ def collect(
     options: Mapping[str, str] | None = None,
     game_ids: Iterable[str] = (),
     state: bytes | None = None,
-    mode: Literal["managed", "unmanaged"] = "managed",
     claimed: Iterable[str] = (),
     companions: Iterable[SigilCompanion] = (),
     repair: bool = False,
     profile: str | None = None,
 ) -> SigilSyncResult:
-    """`game`'s saves under `save_root` gathered into the unit that travels to RomM.
+    """`game`'s saves under `save_root` gathered into the unit that travels to RomM, each
+    companion's saves on a card carried beside them.
 
-    Store the returned `state` once the unit, `holding` and each changed companion unit reached
-    RomM. Raises SigilDamagedError, SigilAmbiguousError and SigilInvalidArgError naming an option as
-    `restore` does. docs/quickstart-guides/python.md defines every input.
+    Store the returned `state` once the unit reached RomM. Raises SigilDamagedError,
+    SigilAmbiguousError and SigilInvalidArgError naming an option as `restore` does.
+    docs/quickstart-guides/python.md defines every input.
     """
-    return _sync(None, game, core, content_path, save_root, listing, options, game_ids, state, mode, False, claimed,
+    return _sync(None, game, core, content_path, save_root, listing, options, game_ids, state, False, claimed,
                  companions, repair, profile)
 
 
@@ -1180,7 +1162,6 @@ def restore(
     options: Mapping[str, str] | None = None,
     game_ids: Iterable[str] = (),
     state: bytes | None = None,
-    mode: Literal["managed", "unmanaged"] = "managed",
     overwrite_local: bool = False,
     claimed: Iterable[str] = (),
     companions: Iterable[SigilCompanion] = (),
@@ -1189,7 +1170,9 @@ def restore(
     writes_parts: bool = False,
     unit_name: str | None = None,
 ) -> SigilSyncResult:
-    """Puts `unit`, and each companion's unit given, back under `save_root` and reads them back.
+    """Puts `unit` back under `save_root` and reads it back. On a card platform a save in the unit
+    carrying another game's id is carried: written only where no save of that id is there, and
+    left out of the conflict check, whatever `companions` lists.
 
     Files are written whole, each through a temporary file renamed over it. With `writes_parts`,
     a file every game's saves sit in (an Xbox drive image) gets only the parts that change,
@@ -1202,18 +1185,18 @@ def restore(
     it, restore reads the unit by its bytes alone.
 
     Each of these writes nothing: SigilConflictError when the saves there changed since the last
-    sync and `overwrite_local` is False; SigilUncollectedError when a shared Saturn or Sega CD
-    volume holds saves no collect has passed on yet; SigilNoSpaceError when the saves don't fit;
-    SigilRegionError for a companion's save from another region; SigilNoTargetError when the
+    sync and `overwrite_local` is False; SigilUncollectedError when a shared Saturn, Sega CD or
+    Dreamcast volume changed since the last collect saw it; SigilNoSpaceError when the saves
+    don't fit; SigilRegionError for a carried save from another region; SigilNoTargetError when the
     unit holds a volume or member with no file to go in; SigilAmbiguousError when more than one
     file could be the emulator's card, or more than one profile could take the saves;
     SigilDamagedError when a file the saves go in is damaged and `repair` is False, isn't a card
     sigil can read at all, or holds a corrupt save of the game or a companion (`repair` changes
     neither of the last two); SigilExistsError when Dolphin's GCI folder has no free name for a
-    new save. The last six name the save, member or files in `problem`. SigilInvalidArgError
+    new save. The last seven name the volume, save, member or files in `problem`. SigilInvalidArgError
     with `problem` set names an option the emulator has no default for that `options` lacks.
     """
-    return _sync(unit, game, core, content_path, save_root, listing, options, game_ids, state, mode, overwrite_local,
+    return _sync(unit, game, core, content_path, save_root, listing, options, game_ids, state, overwrite_local,
                  claimed, companions, repair, profile, writes_parts, unit_name)
 
 

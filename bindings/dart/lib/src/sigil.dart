@@ -408,7 +408,6 @@ SigilSyncResult _sync(
   required Map<String, String>? options,
   required List<String> gameIds,
   required Uint8List? state,
-  required SigilSyncMode mode,
   required bool overwriteLocal,
   required List<String> claimed,
   required List<SigilCompanion> companions,
@@ -424,33 +423,22 @@ SigilSyncResult _sync(
     return using((arena) {
       final request = arena<sigil_sync_request>();
       final r = request.ref;
-      r.struct_version = SIGIL_SYNC_REQUEST_V2;
+      r.struct_version = SIGIL_SYNC_REQUEST_V5;
       _fillSaveRequest(arena, r.save, game, core, contentPath, files, options, root, picked);
-      if (unitName != null && unitName.isNotEmpty) {
-        r
-          ..struct_version = SIGIL_SYNC_REQUEST_V4
-          ..unit_name = arena.string(unitName);
-      }
+      if (unitName != null && unitName.isNotEmpty) r.unit_name = arena.string(unitName);
       r
         ..game_ids = arena.strings(gameIds)
         ..game_id_count = gameIds.length
         ..claimed = arena.names(claimed)
         ..claimed_count = claimed.length
-        ..mode = mode.code
         ..overwrite_local = overwriteLocal ? 1 : 0
         ..repair = repair ? 1 : 0;
       if (companions.isNotEmpty) {
         final array = arena<sigil_sync_companion>(companions.length);
         for (var i = 0; i < companions.length; i++) {
-          final companionUnit = companions[i].unit;
           array[i]
             ..game_ids = arena.strings(companions[i].gameIds)
             ..game_id_count = companions[i].gameIds.length;
-          if (companionUnit != null) {
-            array[i]
-              ..unit = arena.bytes(companionUnit)
-              ..unit_len = companionUnit.length;
-          }
         }
         r
           ..companions = array
@@ -491,18 +479,12 @@ SigilSyncResult _sync(
           identityHash: readChars(s.identity_hash, 33),
           changed: s.changed != 0,
           state: copyBytes(s.state, s.state_len) ?? Uint8List(0),
-          holding: copyBytes(s.holding, s.holding_len),
           unowned: _fixedStrings(s.unowned, s.unowned_count, SIGIL_CARD_NAME_MAX, readName),
           unownedChanged: s.unowned_changed,
           restoreAgain: s.restore_again != 0,
-          companions: [
-            for (var i = 0; i < s.companion_count; i++)
-              SigilCompanionResult(
-                data: copyBytes(s.companions[i].data, s.companions[i].len),
-                contentHash: readChars(s.companions[i].content_hash, 33),
-                identityHash: readChars(s.companions[i].identity_hash, 33),
-                changed: s.companions[i].changed != 0,
-              ),
+          otherIds: [
+            for (var i = 0; i < s.other_id_count; i++)
+              SigilOtherId(id: readChars(s.other_ids[i].id, SIGIL_CARD_OWNER_MAX), saves: s.other_ids[i].saves),
           ],
           profiles: _profiles(s.profiles, s.profile_count),
           profile: readChars(s.profile, SIGIL_PROFILE_ID_MAX),
@@ -520,8 +502,8 @@ SigilSyncResult _sync(
 }
 
 /// [game]'s saves under [saveRoot] gathered into the unit that travels to
-/// RomM. Store the returned state once the unit, `holding` and each changed
-/// companion unit reached RomM. Throws [SigilDamagedException],
+/// RomM, each companion's saves on a card carried beside them. Store the
+/// returned state once the unit reached RomM. Throws [SigilDamagedException],
 /// [SigilAmbiguousException], [SigilIoException] and
 /// [SigilInvalidArgException] naming an option as [restore] does.
 /// docs/quickstart-guides/dart.md defines every input.
@@ -537,7 +519,6 @@ SigilSyncResult collect(
   Map<String, String>? options,
   List<String> gameIds = const [],
   Uint8List? state,
-  SigilSyncMode mode = SigilSyncMode.managed,
   List<String> claimed = const [],
   List<SigilCompanion> companions = const [],
   bool repair = false,
@@ -548,7 +529,6 @@ SigilSyncResult collect(
         options: options,
         gameIds: gameIds,
         state: state,
-        mode: mode,
         overwriteLocal: false,
         claimed: claimed,
         companions: companions,
@@ -556,8 +536,10 @@ SigilSyncResult collect(
         profile: profile,
         writesParts: false);
 
-/// Puts [unit], and each companion's unit given, back under [saveRoot] and
-/// reads them back. Files are written whole, each through a temporary file
+/// Puts [unit] back under [saveRoot] and reads it back. On a card platform a
+/// save in the unit carrying another game's id is carried: written only where
+/// no save of that id is there, and left out of the conflict check, whatever
+/// [companions] lists. Files are written whole, each through a temporary file
 /// renamed over it. With [writesParts], a file every game's saves sit in (an
 /// Xbox drive image) gets only the parts that change, written in place;
 /// docs/sync.md, "Writing and removing", says what a restore stopped part
@@ -565,9 +547,9 @@ SigilSyncResult collect(
 ///
 /// Each of these writes nothing: [SigilConflictException] when the saves
 /// there changed since the last sync and [overwriteLocal] is false;
-/// [SigilUncollectedException] when a shared Saturn or Sega CD volume holds
-/// saves no collect has passed on yet; [SigilNoSpaceException] when the
-/// saves don't fit; [SigilRegionException] for a companion's save from
+/// [SigilUncollectedException] when a shared Saturn, Sega CD or Dreamcast
+/// volume changed since the last collect saw it; [SigilNoSpaceException] when
+/// the saves don't fit; [SigilRegionException] for a carried save from
 /// another region; [SigilNoTargetException] when the unit holds a volume or
 /// member with no file to go in; [SigilAmbiguousException] when more than
 /// one file could be the emulator's card, or more than one profile could
@@ -575,8 +557,8 @@ SigilSyncResult collect(
 /// damaged and [repair] is false, isn't a card sigil can read at all, or
 /// holds a corrupt save of the game or a companion ([repair] changes
 /// neither of the last two); [SigilExistsException] when Dolphin's GCI
-/// folder has no free name for a new save. The last six name the save,
-/// member or files in `problem`. [SigilInvalidArgException] with `problem`
+/// folder has no free name for a new save. The last seven name the volume,
+/// save, member or files in `problem`. [SigilInvalidArgException] with `problem`
 /// set names an option the emulator has no default for that [options]
 /// lacks.
 ///
@@ -598,7 +580,6 @@ SigilSyncResult restore(
   Map<String, String>? options,
   List<String> gameIds = const [],
   Uint8List? state,
-  SigilSyncMode mode = SigilSyncMode.managed,
   bool overwriteLocal = false,
   List<String> claimed = const [],
   List<SigilCompanion> companions = const [],
@@ -612,7 +593,6 @@ SigilSyncResult restore(
         options: options,
         gameIds: gameIds,
         state: state,
-        mode: mode,
         overwriteLocal: overwriteLocal,
         claimed: claimed,
         companions: companions,

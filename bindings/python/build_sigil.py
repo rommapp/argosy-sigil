@@ -357,13 +357,8 @@ typedef struct {
 int  sigil_card_repair(const sigil_io *io, sigil_card_repair_report **out);
 void sigil_card_repair_report_free(sigil_card_repair_report *report);
 
-#define SIGIL_SYNC_REQUEST_V1 ...
-#define SIGIL_SYNC_REQUEST_V2 ...
-#define SIGIL_SYNC_RESULT_V1 ...
-#define SIGIL_SYNC_RESULT_V2 ...
-#define SIGIL_SYNC_REQUEST_V3 ...
-#define SIGIL_SYNC_REQUEST_V4 ...
-#define SIGIL_SYNC_RESULT_V3 ...
+#define SIGIL_SYNC_REQUEST_V5 ...
+#define SIGIL_SYNC_RESULT_V4 ...
 #define SIGIL_UNIT_SINK_V1 ...
 
 typedef int (*sigil_save_write_fn)(void *ctx, const char *relative_path, const uint8_t *data, size_t len);
@@ -378,33 +373,21 @@ typedef struct {
     void    *ctx;
 } sigil_unit_sink;
 
-typedef enum {
-    SIGIL_SYNC_MANAGED,
-    SIGIL_SYNC_UNMANAGED,
-    ...
-} sigil_sync_mode;
-
 typedef struct {
     const char *const *game_ids;
     size_t             game_id_count;
-    const uint8_t     *unit;
-    size_t             unit_len;
 } sigil_sync_companion;
 
 typedef struct {
-    uint8_t *data;
-    size_t   len;
-    char     content_hash[33];
-    char     identity_hash[33];
-    int      changed;
-} sigil_sync_companion_result;
+    char   id[...];
+    size_t saves;
+} sigil_sync_other_id;
 
 typedef struct {
     uint32_t              struct_version;
     sigil_save_request    save;
     const char *const    *game_ids;
     size_t                game_id_count;
-    int                   mode;
     const uint8_t        *state;
     size_t                state_len;
     int                   overwrite_local;
@@ -433,13 +416,9 @@ typedef struct {
     int       conflict;
     uint8_t  *state;
     size_t    state_len;
-    uint8_t  *holding;
-    size_t    holding_len;
     char    (*unowned)[64];
     size_t    unowned_count;
     int       restore_again;
-    sigil_sync_companion_result *companions;
-    size_t    companion_count;
     char      problem[...];
     uint32_t  blocks_short;
     sigil_save_profile *profiles;
@@ -451,6 +430,8 @@ typedef struct {
     size_t    unowned_changed;
     char      maker_profile[...];
     uint64_t  unit_size;
+    sigil_sync_other_id *other_ids;
+    size_t    other_id_count;
 } sigil_sync_result;
 
 int  sigil_collect(const sigil_sync_request *req, sigil_sync_result **out);

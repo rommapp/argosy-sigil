@@ -1188,37 +1188,19 @@ final class sigil_unit_sink extends ffi.Struct {
   external ffi.Pointer<ffi.Void> ctx;
 }
 
-sealed class sigil_sync_mode {
-  static const SIGIL_SYNC_MANAGED = 0;
-  static const SIGIL_SYNC_UNMANAGED = 1;
-}
-
 final class sigil_sync_companion extends ffi.Struct {
   external ffi.Pointer<ffi.Pointer<ffi.Char>> game_ids;
 
   @ffi.Size()
   external int game_id_count;
-
-  external ffi.Pointer<ffi.Uint8> unit;
-
-  @ffi.Size()
-  external int unit_len;
 }
 
-final class sigil_sync_companion_result extends ffi.Struct {
-  external ffi.Pointer<ffi.Uint8> data;
+final class sigil_sync_other_id extends ffi.Struct {
+  @ffi.Array.multi([16])
+  external ffi.Array<ffi.Char> id;
 
   @ffi.Size()
-  external int len;
-
-  @ffi.Array.multi([33])
-  external ffi.Array<ffi.Char> content_hash;
-
-  @ffi.Array.multi([33])
-  external ffi.Array<ffi.Char> identity_hash;
-
-  @ffi.Int()
-  external int changed;
+  external int saves;
 }
 
 final class sigil_sync_request extends ffi.Struct {
@@ -1231,9 +1213,6 @@ final class sigil_sync_request extends ffi.Struct {
 
   @ffi.Size()
   external int game_id_count;
-
-  @ffi.Int()
-  external int mode;
 
   external ffi.Pointer<ffi.Uint8> state;
 
@@ -1301,11 +1280,6 @@ final class sigil_sync_result extends ffi.Struct {
   @ffi.Size()
   external int state_len;
 
-  external ffi.Pointer<ffi.Uint8> holding;
-
-  @ffi.Size()
-  external int holding_len;
-
   external ffi.Pointer<ffi.Pointer<ffi.Char>> unowned;
 
   @ffi.Size()
@@ -1313,11 +1287,6 @@ final class sigil_sync_result extends ffi.Struct {
 
   @ffi.Int()
   external int restore_again;
-
-  external ffi.Pointer<sigil_sync_companion_result> companions;
-
-  @ffi.Size()
-  external int companion_count;
 
   @ffi.Array.multi([512])
   external ffi.Array<ffi.Char> problem;
@@ -1349,6 +1318,11 @@ final class sigil_sync_result extends ffi.Struct {
 
   @ffi.Uint64()
   external int unit_size;
+
+  external ffi.Pointer<sigil_sync_other_id> other_ids;
+
+  @ffi.Size()
+  external int other_id_count;
 }
 
 const int SIGIL_RESULT_V1 = 1;
@@ -1365,19 +1339,9 @@ const int SIGIL_SAVE_UNIT_V1 = 1;
 
 const int SIGIL_CARD_LISTING_V1 = 1;
 
-const int SIGIL_SYNC_REQUEST_V1 = 1;
+const int SIGIL_SYNC_REQUEST_V5 = 5;
 
-const int SIGIL_SYNC_REQUEST_V2 = 2;
-
-const int SIGIL_SYNC_REQUEST_V3 = 3;
-
-const int SIGIL_SYNC_REQUEST_V4 = 4;
-
-const int SIGIL_SYNC_RESULT_V1 = 1;
-
-const int SIGIL_SYNC_RESULT_V2 = 2;
-
-const int SIGIL_SYNC_RESULT_V3 = 3;
+const int SIGIL_SYNC_RESULT_V4 = 4;
 
 const int SIGIL_UNIT_SINK_V1 = 1;
 
