@@ -153,15 +153,17 @@ static int gather_volume_saves(const sigil_sync_ctx *x, const volume_set *s, sig
     return rc;
 }
 
-/* The state learns who owns each save on a shared volume that the owner
- * rules give a game, so later collects tell them apart. */
+/* The state learns who owns each save on a shared volume, so later collects
+ * tell them apart. Collect passes the saves the owner rules give a game.
+ * Restore passes the unit's saves, every one the game's except the carried
+ * ones, which learn no owner, whatever game the save-name table names. */
 static int learn_owners(sigil_sync_ctx *x, const volume_set *s, const sigil_sync_saves *saves) {
     int rc = SIGIL_OK;
     for (size_t i = 0; i < saves->count && rc == SIGIL_OK; i++) {
         const sigil_sync_save *o = &saves->items[i];
         if (o->card == SIZE_MAX || s->files[o->card].target.per_game) continue;
         if (o->owner != SYNC_OWN_GAME && o->owner != SYNC_OWN_OTHER) continue;
-        rc = sigil_sync_owner_put(&x->state, s->files[o->card].key, o->name, o->owner == SYNC_OWN_GAME ? x->game : o->other);
+        rc =sigil_sync_owner_put(&x->state, s->files[o->card].key, o->name, o->owner == SYNC_OWN_GAME ? x->game : o->other);
     }
     return rc;
 }

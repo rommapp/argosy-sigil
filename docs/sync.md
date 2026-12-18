@@ -152,12 +152,15 @@ of the ids in `title_id` or `game_ids` (`src/save_names.c`; Saturn and
 Sega CD product codes as the disc header spells them, Dreamcast product
 numbers), else to the companion the table gives it by one of that
 companion's `game_ids`. A companion's save stays on the volume and out of
-the game's unit. The rest are unclaimed saves; see below.
+the game's unit. The rest are unclaimed saves; see below. Restore records
+every save the game's unit holds as the game's, so a save the table gives
+another game stays in this game's unit once restored from it.
 
 For a shared volume, set the emulator to keep a volume per game where it
 can (genesis_plus_gx's `system_bram`, Beetle Saturn's save method,
 flycast's per-game VMUs): every save on it is then the game's. Without
-that, the save-name table and then the user's claims decide.
+that, the user's claims decide first, then the owners the state learned,
+then the save-name table.
 
 ### Unclaimed saves
 

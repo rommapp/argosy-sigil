@@ -965,6 +965,43 @@ done:
     free_shared_saves(&s);
 }
 
+/* Every save a game's unit holds is the game's once restored, a save the
+ * name table gives another product included: the next collect puts it in
+ * the game's unit and leaves it out of `unowned`, and the unit restores
+ * again without a conflict. */
+static void check_restore_learns_unit_saves(void) {
+    shared_saves s;
+    if (!load_shared_saves(&s)) { free_shared_saves(&s); fail("restore learns", "setup failed"); return; }
+    const uint8_t *ub[2] = { s.zwei, s.dwarf };
+    size_t lens[2] = { s.zwei_len, s.dwarf_len };
+    size_t u_len = 0;
+    uint8_t *u = saturn_volume(ub, lens, 2, &u_len);
+    mem_root root = {0};
+    sigil_sync_result *r = NULL, *after = NULL, *again = NULL;
+    sigil_card_listing *l = NULL;
+    if (!u) { fail("restore learns", "setup failed"); goto done; }
+    game g;
+    make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1);
+    if (sigil_restore(&g.req, u, u_len, &r) != SIGIL_OK) { fail("restore learns", "restore failed"); goto done; }
+    refresh(&g, &root);
+    use_state(&g, r);
+    if (sigil_collect(&g.req, &after) != SIGIL_OK || !after->data || after->unowned_count != 0 ||
+        !has_name(l = listing_of(after->data, after->len), "THREE_DIRTY")) {
+        fail("restore learns", "a save the table gives another product left the game's unit after its restore");
+        goto done;
+    }
+    use_state(&g, after);
+    if (sigil_restore(&g.req, u, u_len, &again) != SIGIL_OK) fail("restore learns", "the same unit didn't restore again");
+done:
+    sigil_card_listing_free(l);
+    sigil_sync_result_free(again);
+    sigil_sync_result_free(after);
+    sigil_sync_result_free(r);
+    root_free(&root);
+    free(u);
+    free_shared_saves(&s);
+}
+
 /* On a shared volume the save-name table tells a companion's save from an
  * unclaimed one: collect leaves it out of the game's unit and of `unowned`,
  * and a restore leaves it on the volume. */
@@ -2282,6 +2319,7 @@ int main(void) {
     check_unopenable_volume();
     check_owner_precedence();
     check_saturn_companion_shared();
+    check_restore_learns_unit_saves();
     check_claim_before_id();
     check_synced_before_id();
     check_big_units_and_forms();
