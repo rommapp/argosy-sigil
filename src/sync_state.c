@@ -6,11 +6,9 @@
  *
  *   sigil-state 1
  *   synced   <game>  <identity>          the game's saves as last collected or restored
- *   restored <game>  <new> <old>         unmanaged: the last restore and what it replaced
+ *   restored <game>  <new> <old>         the last restore and what it replaced
  *   owner    <volume> <save name> <game> the game a save on a shared volume belongs to
- *   prepared <volume> <game>             managed: the volume was swapped in for this game
- *   held     <volume> <identity>         the saves with no known owner passed on in a holding unit
- *   seen     <volume> <identity>         every save on the volume at the last collect or restore
+ *   seen    <volume> <identity>         every save on the volume at the last collect or restore
  */
 #include "sync_internal.h"
 

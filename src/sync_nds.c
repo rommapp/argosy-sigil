@@ -124,7 +124,7 @@ int sigil_sync_collect_nds(sigil_sync_ctx *x, sigil_sync_result *r) {
         r->data = raw;
         r->len = len;
         r->shape = SIGIL_SAVE_SHAPE_SINGLE;
-        sigil_sync_cart_artifact(x->req, ".srm", r);
+        sigil_sync_cart_name(x->req, ".srm", r->artifact, sizeof(r->artifact));
         raw = NULL;
     }
     free(raw);
@@ -138,7 +138,6 @@ int sigil_sync_restore_nds(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
     if (save_len > NDS_MAX_SAVE) return SIGIL_ERR_UNSUPPORTED_FORMAT;
     sigil_md5_of(unit, save_len, r->identity_hash);
     r->shape = SIGIL_SAVE_SHAPE_SINGLE;
-    sigil_sync_cart_artifact(x->req, ".srm", r);
 
     sigil_sync_cart_file f;
     uint8_t *local = NULL;
@@ -154,7 +153,7 @@ int sigil_sync_restore_nds(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
         rc = SIGIL_ERR_CONFLICT;
     }
     if (rc == SIGIL_OK && !f.path[0]) {
-        snprintf(r->problem, sizeof(r->problem), "%s", r->artifact);
+        sigil_sync_cart_name(x->req, ".srm", r->problem, sizeof(r->problem));
         rc = SIGIL_ERR_NO_TARGET;
     }
     /* The same save in another form (a .dsv without its footer) is written

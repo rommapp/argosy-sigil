@@ -31,7 +31,7 @@ static void make_game(game *g, mem_root *root, const char *platform, const char 
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", "NXXE");
     snprintf(g->result.n64_header, sizeof(g->result.n64_header), "%s", "GAME");
     g->ids[0] = "NXXE";
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = platform;

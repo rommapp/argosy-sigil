@@ -102,7 +102,7 @@ int sigil_sync_collect_cdi(sigil_sync_ctx *x, sigil_sync_result *r) {
         r->data = nvram;
         r->len = CDI_NVRAM;
         r->shape = SIGIL_SAVE_SHAPE_SINGLE;
-        sigil_sync_cart_artifact(x->req, ".srm", r);
+        sigil_sync_cart_name(x->req, ".srm", r->artifact, sizeof(r->artifact));
         nvram = NULL;
     }
     free(nvram);
@@ -115,7 +115,6 @@ int sigil_sync_restore_cdi(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
     int rc = read_unit(unit, len, &nvram, r);
     if (rc != SIGIL_OK) return rc;
     identity_of(nvram, r->identity_hash);
-    sigil_sync_cart_artifact(x->req, ".srm", r);
 
     sigil_sync_cart_file f;
     uint8_t *local = NULL;
@@ -130,7 +129,7 @@ int sigil_sync_restore_cdi(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
         rc = SIGIL_ERR_CONFLICT;
     }
     if (rc == SIGIL_OK && !f.path[0]) {
-        snprintf(r->problem, sizeof(r->problem), "%s", r->artifact);
+        sigil_sync_cart_name(x->req, ".srm", r->problem, sizeof(r->problem));
         rc = SIGIL_ERR_NO_TARGET;
     }
     if (rc == SIGIL_OK && !sigil_sync_file_holds(x->req, f.path, nvram, CDI_NVRAM)) {

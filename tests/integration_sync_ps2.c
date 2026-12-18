@@ -114,7 +114,7 @@ static void make_game(game *g, mem_root *root, const char *content, const char *
     g->result.struct_version = SIGIL_RESULT_V3;
     g->result.platform = SIGIL_PLATFORM_PS2;
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", title_id);
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = "pcsx2";
     g->req.save.platform = "ps2";
@@ -920,70 +920,84 @@ static void check_refusal_spans_slots(void) {
     free(mc01);
 }
 
-/* A companion's save folder on a folder card: collect returns it as the
- * companion's unit; a restore without the companion's unit leaves its files
- * alone, one with a newer unit rewrites them. */
-static void check_folder_companion(const sigil_sync_result *first) {
-    size_t newer_len = 0;
-    uint8_t *newer = first ? newer_unit(first, &newer_len) : NULL;
-    mem_root root = {0};
+/* A companion's save folder on a folder card: collect carries it on the
+ * game's unit, outside the game's identity. A restore leaves the folder
+ * card's own copy of that id as it is, even where it differs from the carried
+ * one, and writes the carried folder onto a folder card holding none of that
+ * id. */
+static void check_folder_companion(void) {
+    mem_root root = {0}, fresh = {0};
     put_superblock(&root, CARD1);
-    bool ok = newer && put_sample_folder(&root, CARD1, "7-wonders-armsx2") &&
+    bool ok = put_sample_folder(&root, CARD1, "7-wonders-armsx2") &&
               put_sample_folder(&root, CARD1, "ace-combat-04-aethersx2");
     static const char *const ACE[] = { "SLUS-20152" };
-    sigil_sync_companion companion = { ACE, 1, NULL, 0 };
+    sigil_sync_companion companion = { ACE, 1 };
     game g;
     make_standalone(&g, &root, "7 Wonders of the Ancient World (USA).iso", "SLUS-21693");
-    g.req.companions = &companion;
-    g.req.companion_count = 1;
-    sigil_sync_result *wonders = NULL, *r = NULL, *again = NULL;
-    if (!ok || sigil_collect(&g.req, &wonders) != SIGIL_OK || !wonders->data) {
-        fail("folder companion", "setup failed");
-    } else if (wonders->companion_count != 1 || strcmp(wonders->companions[0].identity_hash, first->identity_hash) != 0) {
-        fail("folder companion", "collect didn't return the companion's folder as its unit");
+    sigil_sync_result *alone = NULL, *wonders = NULL, *r = NULL, *seeded = NULL;
+    sigil_ps2_card card;
+    sigil_ps2_save carried;
+    bool have_carried = false;
+    if (ok && sigil_collect(&g.req, &alone) == SIGIL_OK && alone->data) {
+        g.req.companions = &companion;
+        g.req.companion_count = 1;
+        ok = sigil_collect(&g.req, &wonders) == SIGIL_OK && wonders->data;
     } else {
-        g.req.state = wonders->state;
-        g.req.state_len = wonders->state_len;
-        mem_root before = {0};
-        put_sample_folder(&before, CARD1, "ace-combat-04-aethersx2");
-        size_t newer_wonders_len = 0;
-        uint8_t *newer_wonders = newer_unit_of(wonders->data, wonders->len, "BASLUS-21693", &newer_wonders_len);
-        int rc = newer_wonders ? sigil_restore(&g.req, newer_wonders, newer_wonders_len, &r) : SIGIL_ERR_OOM;
-        free(newer_wonders);
-        if (rc != SIGIL_OK) {
-            fail("folder companion", "restore without the companion's unit failed");
-        } else {
-            for (size_t i = 0; i < before.count; i++) {
-                mem_file *f = root_find(&root, before.files[i].path);
-                if (!f || f->len != before.files[i].len || memcmp(f->data, before.files[i].data, f->len) != 0) {
-                    fail("folder companion", "the companion's files changed without its unit");
-                    break;
-                }
+        ok = false;
+    }
+    if (ok && load_card(wonders->data, wonders->len, &card)) {
+        have_carried = extract_named(&card, ACE_COMBAT, &carried);
+        sigil_ps2_card_free(&card);
+    }
+    if (!ok) {
+        fail("folder companion", "setup failed");
+        goto done;
+    }
+    if (!have_carried || strcmp(wonders->identity_hash, alone->identity_hash) != 0 || wonders->other_id_count != 0) {
+        fail("folder companion", "collect didn't carry the companion's folder outside the game's identity");
+    }
+
+    g.req.state = wonders->state;
+    g.req.state_len = wonders->state_len;
+    mem_file *edited = NULL;
+    for (size_t i = 0; i < root.count; i++) {
+        mem_file *f = &root.files[i];
+        if (strstr(f->path, "/" ACE_COMBAT "/") && f->len > 100 && (!edited || f->len > edited->len)) edited = f;
+    }
+    if (edited) edited->data[100] ^= 0xFF;
+    mem_root before = {0};
+    for (size_t i = 0; i < root.count; i++) {
+        if (strstr(root.files[i].path, "/" ACE_COMBAT "/")) root_put(&before, root.files[i].path, root.files[i].data, root.files[i].len);
+    }
+    if (!edited || sigil_restore(&g.req, wonders->data, wonders->len, &r) != SIGIL_OK) {
+        fail("folder companion", "restore beside a changed companion folder failed");
+    } else {
+        for (size_t i = 0; i < before.count; i++) {
+            mem_file *f = root_find(&root, before.files[i].path);
+            if (!f || f->len != before.files[i].len || memcmp(f->data, before.files[i].data, f->len) != 0) {
+                fail("folder companion", "a carried folder went over the companion's own");
+                break;
             }
-        }
-        root_free(&before);
-        refresh_listing(&g, &root);
-        g.req.state = r ? r->state : NULL;
-        g.req.state_len = r ? r->state_len : 0;
-        companion.unit = newer;
-        companion.unit_len = newer_len;
-        sigil_ps2_card newer_card;
-        sigil_ps2_save wanted;
-        if (sigil_restore(&g.req, wonders->data, wonders->len, &again) != SIGIL_OK) {
-            fail("folder companion", "restore with the companion's newer unit failed");
-        } else if (load_card(newer, newer_len, &newer_card)) {
-            if (extract_named(&newer_card, ACE_COMBAT, &wanted)) {
-                if (!folder_holds(&root, CARD1, &wanted)) fail("folder companion", "the companion's folder didn't take its newer unit");
-                sigil_ps2_save_free(&wanted);
-            }
-            sigil_ps2_card_free(&newer_card);
         }
     }
-    sigil_sync_result_free(again);
+    root_free(&before);
+
+    put_superblock(&fresh, CARD1);
+    put_sample_folder(&fresh, CARD1, "7-wonders-armsx2");
+    game h;
+    make_standalone(&h, &fresh, "7 Wonders of the Ancient World (USA).iso", "SLUS-21693");
+    if (sigil_restore(&h.req, wonders->data, wonders->len, &seeded) != SIGIL_OK ||
+        (have_carried && !folder_holds(&fresh, CARD1, &carried))) {
+        fail("folder companion", "the carried folder didn't go onto a folder card holding none of its id");
+    }
+done:
+    if (have_carried) sigil_ps2_save_free(&carried);
+    sigil_sync_result_free(seeded);
     sigil_sync_result_free(r);
     sigil_sync_result_free(wonders);
+    sigil_sync_result_free(alone);
+    root_free(&fresh);
     root_free(&root);
-    free(newer);
 }
 
 /* A save whose file mode PCSX2 couldn't rebuild from the index goes onto a
@@ -1793,7 +1807,7 @@ int main(void) {
     check_equal_restore(first);
     check_folder_writes(first);
     check_refusal_spans_slots();
-    check_folder_companion(first);
+    check_folder_companion();
     check_system_folder_counts(first);
     check_faulty_writes(first);
     check_folder_keeps_modes();

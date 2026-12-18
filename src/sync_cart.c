@@ -34,10 +34,10 @@ int sigil_sync_cart_read(const sigil_sync_request *req, const sigil_sync_cart_fi
     return rc == SIGIL_ERR_NOT_FOUND ? SIGIL_ERR_IO : rc;
 }
 
-void sigil_sync_cart_artifact(const sigil_sync_request *req, const char *ext, sigil_sync_result *r) {
+void sigil_sync_cart_name(const sigil_sync_request *req, const char *ext, char *out, size_t cap) {
     char stem[SIGIL_SAVE_ENTRY_MAX];
     sigil_content_stem(req->save.content_path, stem, sizeof(stem));
-    snprintf(r->artifact, sizeof(r->artifact), "%s%s", stem, ext);
+    snprintf(out, cap, "%s%s", stem, ext);
 }
 
 int sigil_sync_cart_read_zip(const uint8_t *unit, size_t len, size_t max_member, sigil_sync_cart_take_fn take,

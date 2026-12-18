@@ -52,7 +52,7 @@ static void make_game(game *g, mem_root *root) {
     g->result.platform = SIGIL_PLATFORM_SWITCH;
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", TITLE);
     snprintf(g->result.save_id, sizeof(g->result.save_id), "%s", TITLE);
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = "strato";
     g->req.save.platform = "switch";
@@ -215,7 +215,7 @@ static void check_collect_to(sigil_sync_result **unit) {
     expect_rc("collect", sigil_collect(&g.req, &whole), SIGIL_OK);
     if (!whole || !whole->data || whole->len < BIG_FILES * BIG) fail("collect", "unit misses the stage files");
     if (whole && whole->unit_size != whole->len) fail("collect", "unit_size is not len");
-    if (whole && whole->struct_version < SIGIL_SYNC_RESULT_V3) fail("collect", "result older than V3");
+    if (whole && whole->struct_version != SIGIL_SYNC_RESULT_V4) fail("collect", "result isn't V4");
 
     g.req.save.open = watched_open;
     g_largest_read = 0;
@@ -395,11 +395,10 @@ static bool same_files(mem_root *a, mem_root *b) {
     return true;
 }
 
-static int restore_file(mem_root *target, uint32_t version, const char *path, sigil_sync_result **out) {
+static int restore_file(mem_root *target, bool streams, const char *path, sigil_sync_result **out) {
     game g;
     make_game(&g, target);
-    g.req.struct_version = version;
-    g.req.write_from = stream_write;
+    g.req.write_from = streams ? stream_write : NULL;
     list(&g);
     sigil_io *io = sigil_io_open_file(path);
     if (!io) return SIGIL_ERR_IO;
@@ -423,7 +422,7 @@ static void check_restore_from(const sigil_sync_result *unit, const char *dir) {
     mem_root fresh = {0};
     g_stream_writes = 0;
     sigil_sync_result *r = NULL;
-    expect_rc("restore_from", restore_file(&fresh, SIGIL_SYNC_REQUEST_V3, path, &r), SIGIL_OK);
+    expect_rc("restore_from", restore_file(&fresh, true, path, &r), SIGIL_OK);
     if (g_stream_writes != FILES || fresh.writes != 0) fail("restore_from", "not every file went through write_from");
     if (!same_files(&source, &fresh)) fail("restore_from", "the files differ from the collected ones");
     if (!r || strcmp(r->identity_hash, unit->identity_hash) != 0 || strcmp(r->content_hash, unit->content_hash) != 0) {
@@ -446,9 +445,11 @@ static void check_restore_from(const sigil_sync_result *unit, const char *dir) {
     mem_root older = {0};
     g_stream_writes = 0;
     r = NULL;
-    expect_rc("V2 restore_from", restore_file(&older, SIGIL_SYNC_REQUEST_V2, path, &r), SIGIL_OK);
-    if (g_stream_writes != 0) fail("V2 restore_from", "write_from read past a V2 request's end");
-    if (older.writes != FILES || !same_files(&source, &older)) fail("V2 restore_from", "files not written through write");
+    expect_rc("restore_from without write_from", restore_file(&older, false, path, &r), SIGIL_OK);
+    if (g_stream_writes != 0) fail("restore_from without write_from", "a stream write ran");
+    if (older.writes != FILES || !same_files(&source, &older)) {
+        fail("restore_from without write_from", "files not written through write");
+    }
     sigil_sync_result_free(r);
     root_free(&older);
 
@@ -456,7 +457,7 @@ static void check_restore_from(const sigil_sync_result *unit, const char *dir) {
     g_stream_writes = 0;
     g_flip_write = 2;
     r = NULL;
-    expect_rc("restore_from read-back", restore_file(&torn, SIGIL_SYNC_REQUEST_V3, path, &r), SIGIL_ERR_IO);
+    expect_rc("restore_from read-back", restore_file(&torn, true, path, &r), SIGIL_ERR_IO);
     g_flip_write = 0;
     sigil_sync_result_free(r);
     root_free(&torn);
@@ -469,7 +470,7 @@ static void check_restore_from(const sigil_sync_result *unit, const char *dir) {
     if (write_file(path, unit->data, unit->len, MARKER, sizeof(MARKER)) != 0) {
         fail("restore_from marked", "could not write the unit file");
     } else {
-        expect_rc("restore_from marked", restore_file(&marked, SIGIL_SYNC_REQUEST_V3, path, &r), SIGIL_OK);
+        expect_rc("restore_from marked", restore_file(&marked, true, path, &r), SIGIL_OK);
         if (!r || !r->hardcore_marker || !same_files(&source, &marked)) fail("restore_from marked", "marker");
     }
     sigil_sync_result_free(r);
@@ -556,7 +557,7 @@ static void check_deflated(const char *dir) {
     } else {
         mem_root fresh = {0};
         sigil_sync_result *r = NULL;
-        expect_rc("deflated restore_from", restore_file(&fresh, SIGIL_SYNC_REQUEST_V3, path, &r), SIGIL_OK);
+        expect_rc("deflated restore_from", restore_file(&fresh, true, path, &r), SIGIL_OK);
         mem_file *f = root_find(&fresh, GAME_DIR "NX6400000-GAME/STGDAT01.BIN");
         if (!f || f->len != lens[0] || memcmp(f->data, big, lens[0]) != 0) fail("deflated restore_from", "large file");
         sigil_sync_result_free(r);
@@ -565,7 +566,7 @@ static void check_deflated(const char *dir) {
         if (write_file(path, zip, len, NULL, 0) == 0) {
             mem_root bad = {0};
             r = NULL;
-            expect_rc("deflated restore_from, damaged", restore_file(&bad, SIGIL_SYNC_REQUEST_V3, path, &r),
+            expect_rc("deflated restore_from, damaged", restore_file(&bad, true, path, &r),
                       SIGIL_ERR_UNSUPPORTED_FORMAT);
             if (bad.count) fail("deflated restore_from, damaged", "wrote");
             sigil_sync_result_free(r);

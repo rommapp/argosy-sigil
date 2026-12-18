@@ -120,9 +120,9 @@ typedef struct {
     sigil_save_option  options[MAX_OPTS];
 } game;
 
-static void make_game(game *g, mem_root *root, const char *layout, const char *platform, const char *content, int mode) {
+static void make_game(game *g, mem_root *root, const char *layout, const char *platform, const char *content) {
     memset(g, 0, sizeof(*g));
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = platform;
@@ -133,7 +133,6 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *p
     g->req.save.open_ctx = root;
     g->req.write = root_write;
     g->req.write_ctx = root;
-    g->req.mode = mode;
 }
 
 static void add_option(game *g, const char *key, const char *value) {
@@ -150,7 +149,6 @@ static void refresh(game *g, mem_root *root) {
 
 /* The restore reads the unit as stored under `name`, as RomM reports it. */
 static void stored_as(game *g, const char *name) {
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V4;
     g->req.unit_name = name;
 }
 
@@ -167,7 +165,7 @@ static sigil_sync_result *lunar_unit(void) {
     mem_root root = {0};
     root_put(&root, LUNAR_BRM, vol, len);
     game g;
-    make_game(&g, &root, "genesis_plus_gx", "segacd", LUNAR, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "genesis_plus_gx", "segacd", LUNAR);
     add_option(&g, "genesis_plus_gx_system_bram", "per game");
     sigil_sync_result *r = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data) { fail("lunar unit", "collect from its own volume failed"); sigil_sync_result_free(r); r = NULL; }
@@ -196,7 +194,7 @@ static void check_faulty_write(const char *where, const char *layout, const char
                                size_t (*data_at)(const uint8_t *, size_t)) {
     mem_root clean = {0}, faulty = {0};
     game g;
-    make_game(&g, &clean, layout, platform, content, SIGIL_SYNC_MANAGED);
+    make_game(&g, &clean, layout, platform, content);
     if (opt_key) add_option(&g, opt_key, opt_value);
     sigil_sync_result *r = NULL, *bad = NULL;
     if (sigil_restore(&g.req, unit, unit_len, &r) != SIGIL_OK || clean.count != 1) {
@@ -204,7 +202,7 @@ static void check_faulty_write(const char *where, const char *layout, const char
     } else {
         faulty.corrupt_write = 1;
         faulty.corrupt_at = data_at(clean.files[0].data, clean.files[0].len);
-        make_game(&g, &faulty, layout, platform, content, SIGIL_SYNC_MANAGED);
+        make_game(&g, &faulty, layout, platform, content);
         if (opt_key) add_option(&g, opt_key, opt_value);
         if (sigil_restore(&g.req, unit, unit_len, &bad) != SIGIL_ERR_IO) fail(where, "a volume that read back wrong passed the restore");
     }
@@ -227,13 +225,13 @@ static void check_saturn_internal_and_cart(void) {
     root_put(&root, RAYMAN ".srm", internal, int_len);
     root_put(&root, RAYMAN ".bcr", cart, cart_len);
     game g;
-    make_game(&g, &root, "mednafen_saturn", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "mednafen_saturn", "saturn", RAYMAN ".cue");
     sigil_sync_result *r = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data) {
         fail("saturn pair", "collect failed");
     } else {
         if (r->shape != SIGIL_SAVE_SHAPE_MULTI || strcmp(r->artifact, RAYMAN ".zip") != 0) fail("saturn pair", "not a zip named for the content");
-        if (r->holding || r->unowned_count) fail("saturn pair", "per-game volumes held saves back");
+        if (r->unowned_count) fail("saturn pair", "per-game volumes held saves back");
         sigil_zip_member *m = NULL;
         size_t n = 0;
         if (sigil_zip_read_mem(r->data, r->len, 1u << 24, &m, &n) != SIGIL_OK || n != 2 ||
@@ -255,7 +253,7 @@ static void check_saturn_internal_and_cart(void) {
 
         mem_root no_cart = {0};
         game yabause;
-        make_game(&yabause, &no_cart, "yabause", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+        make_game(&yabause, &no_cart, "yabause", "saturn", RAYMAN ".cue");
         sigil_sync_result *refused = NULL;
         if (sigil_restore(&yabause.req, r->data, r->len, &refused) != SIGIL_ERR_NO_TARGET || !refused ||
             strcmp(refused->problem, "cart.ram") != 0 || no_cart.writes != 0) {
@@ -266,7 +264,7 @@ static void check_saturn_internal_and_cart(void) {
 
         mem_root empty = {0};
         game fresh;
-        make_game(&fresh, &empty, "mednafen_saturn", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+        make_game(&fresh, &empty, "mednafen_saturn", "saturn", RAYMAN ".cue");
         sigil_sync_result *restored = NULL, *back = NULL;
         if (sigil_restore(&fresh.req, r->data, r->len, &restored) != SIGIL_OK || empty.writes != 2) {
             fail("saturn pair", "restore into an empty root didn't write both volumes");
@@ -302,7 +300,7 @@ static void check_saturn_keeps_gzip(void) {
     root_put(&root, srm, internal, int_len);
     root_put(&root, bcr, cart, cart_len);
     game g;
-    make_game(&g, &root, "mednafen_saturn", "saturn", cue, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "mednafen_saturn", "saturn", cue);
     sigil_sync_result *r = NULL, *again = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data) {
         fail("saturn gzip", "collect failed");
@@ -310,7 +308,7 @@ static void check_saturn_keeps_gzip(void) {
         mem_root cart_only = {0};
         root_put(&cart_only, bcr, cart, cart_len);
         game h;
-        make_game(&h, &cart_only, "mednafen_saturn", "saturn", cue, SIGIL_SYNC_MANAGED);
+        make_game(&h, &cart_only, "mednafen_saturn", "saturn", cue);
         h.req.overwrite_local = 1;
         if (sigil_restore(&h.req, r->data, r->len, &again) != SIGIL_OK || cart_only.writes != 2) {
             fail("saturn gzip", "restore failed");
@@ -336,7 +334,7 @@ static void check_saturn_single(void) {
     mem_root root = {0};
     root_put(&root, "Hyper Duel (Japan).srm", internal, len);
     game g;
-    make_game(&g, &root, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue");
     sigil_sync_result *r = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data || r->shape != SIGIL_SAVE_SHAPE_SINGLE ||
         strcmp(r->artifact, "backup.ram") != 0 || r->len != 32768) {
@@ -357,7 +355,7 @@ static void check_saturn_single(void) {
     mem_root packed = {0};
     root_put(&packed, "Hyper Duel (Japan).srm", rz, 24 + z);
     game p;
-    make_game(&p, &packed, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue", SIGIL_SYNC_MANAGED);
+    make_game(&p, &packed, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue");
     sigil_sync_result *pr = NULL;
     if (sigil_collect(&p.req, &pr) != SIGIL_OK || !r || !pr->data || strcmp(pr->identity_hash, r->identity_hash) != 0) {
         fail("saturn rzip", "a compressed volume doesn't collect as the volume");
@@ -380,7 +378,7 @@ static void check_saturn_legacy_bkr(void) {
     mem_root root = {0};
     root_put(&root, "Hyper Duel (Japan).bkr", internal, len);
     game g;
-    make_game(&g, &root, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue");
     sigil_sync_result *r = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || r->data) {
         fail("saturn legacy bkr", "a modern collect took the .bkr");
@@ -397,7 +395,7 @@ static void check_saturn_legacy_bkr(void) {
         } else {
             mem_root fresh_root = {0};
             game fresh;
-            make_game(&fresh, &fresh_root, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue", SIGIL_SYNC_MANAGED);
+            make_game(&fresh, &fresh_root, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue");
             add_option(&fresh, "beetle_saturn_save_method", "mednafen");
             sigil_sync_result *back = NULL;
             if (sigil_restore(&fresh.req, legacy->data, legacy->len, &back) != SIGIL_OK ||
@@ -408,7 +406,7 @@ static void check_saturn_legacy_bkr(void) {
             root_free(&fresh_root);
 
             game modern;
-            make_game(&modern, &root, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue", SIGIL_SYNC_MANAGED);
+            make_game(&modern, &root, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue");
             back = NULL;
             if (sigil_restore(&modern.req, legacy->data, legacy->len, &back) != SIGIL_OK || back->alternate_count != 1 ||
                 strcmp(back->alternates[0].path, "Hyper Duel (Japan).bkr") != 0) {
@@ -472,15 +470,15 @@ static void check_kronos(void) {
         root_put(&root, CASES[i].int_path, internal, int_len);
         root_put(&root, CASES[i].cart_path, cart, cart_len);
         game g;
-        make_game(&g, &root, "kronos", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+        make_game(&g, &root, "kronos", "saturn", RAYMAN ".cue");
         if (CASES[i].option_key) add_option(&g, CASES[i].option_key, CASES[i].option_value);
         sigil_sync_result *r = NULL;
-        if (sigil_collect(&g.req, &r) != SIGIL_OK || r->shape != SIGIL_SAVE_SHAPE_MULTI || r->holding) {
+        if (sigil_collect(&g.req, &r) != SIGIL_OK || r->shape != SIGIL_SAVE_SHAPE_MULTI || r->unowned_count) {
             fail("kronos", CASES[i].cart_path);
         } else {
             mem_root empty = {0};
             game fresh;
-            make_game(&fresh, &empty, "kronos", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+            make_game(&fresh, &empty, "kronos", "saturn", RAYMAN ".cue");
             if (CASES[i].option_key) add_option(&fresh, CASES[i].option_key, CASES[i].option_value);
             sigil_sync_result *restored = NULL, *back = NULL;
             if (sigil_restore(&fresh.req, r->data, r->len, &restored) != SIGIL_OK) {
@@ -540,8 +538,8 @@ static uint8_t *bup_variant(const uint8_t *bup, size_t len, size_t at) {
 }
 
 /* A Beetle Saturn game on the shared internal volume. */
-static void make_shared(game *g, mem_root *root, const char *content, const char *const *ids, size_t id_count, int mode) {
-    make_game(g, root, "mednafen_saturn", "saturn", content, mode);
+static void make_shared(game *g, mem_root *root, const char *content, const char *const *ids, size_t id_count) {
+    make_game(g, root, "mednafen_saturn", "saturn", content);
     add_option(g, "beetle_saturn_save_method", "mednafen");
     add_option(g, "beetle_saturn_shared_int", "enabled");
     g->req.game_ids = ids;
@@ -582,7 +580,7 @@ static bool zwei_identity(const uint8_t *bup, size_t len, char out[33]) {
     mem_root root = {0};
     if (vol) root_put(&root, "Panzer Dragoon II Zwei (USA).srm", vol, vol_len);
     game g;
-    make_game(&g, &root, "mednafen_saturn", "saturn", ZWEI_CUE, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "mednafen_saturn", "saturn", ZWEI_CUE);
     sigil_sync_result *r = NULL;
     bool ok = vol && sigil_collect(&g.req, &r) == SIGIL_OK && r->data;
     if (ok) snprintf(out, 33, "%s", r->identity_hash);
@@ -592,14 +590,14 @@ static bool zwei_identity(const uint8_t *bup, size_t len, char out[33]) {
     return ok;
 }
 
-/* Unmanaged on a shared volume: restore injects only when the volume is as
- * the last collect or restore saw it, so a second restore needs no collect
- * between; a collect after the core overwrote the restore asks for it again,
- * while local saves that match neither side come back as a change, with no
- * flag picking a winner. */
-static void check_saturn_unmanaged(void) {
+/* On a shared volume restore injects only when the volume is as the last
+ * collect or restore saw it, refusing otherwise with the volume named, so a
+ * second restore needs no collect between; a collect after the core
+ * overwrote the restore asks for it again, while local saves that match
+ * neither side come back as a change, with no flag picking a winner. */
+static void check_saturn_inject(void) {
     shared_saves s;
-    if (!load_shared_saves(&s)) { free_shared_saves(&s); fail("saturn unmanaged", "setup failed"); return; }
+    if (!load_shared_saves(&s)) { free_shared_saves(&s); fail("saturn inject", "setup failed"); return; }
     uint8_t *z1 = bup_variant(s.zwei, s.zwei_len, 1), *z2 = bup_variant(s.zwei, s.zwei_len, 2);
     uint8_t *z3 = bup_variant(s.zwei, s.zwei_len, 3), *toki2 = bup_variant(s.toki, s.toki_len, 1);
     const uint8_t *v0b[3] = { s.zwei, s.dwarf, s.toki }, *v0t[3] = { s.zwei, s.dwarf, toki2 };
@@ -613,42 +611,44 @@ static void check_saturn_unmanaged(void) {
     mem_root root = {0};
     sigil_sync_result *seen = NULL, *r = NULL, *again = NULL, *after = NULL;
     if (!v0 || !v0_toki || !v1 || !v3 || !u1 || !u2 || !zwei_identity(z3, s.zwei_len, id3)) {
-        fail("saturn unmanaged", "setup failed");
+        fail("saturn inject", "setup failed");
         goto done;
     }
     root_put(&root, SHARED_BKR, v0, v0_len);
     game g;
-    make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1, SIGIL_SYNC_UNMANAGED);
-    if (sigil_collect(&g.req, &seen) != SIGIL_OK || !seen->data) { fail("saturn unmanaged", "collect failed"); goto done; }
+    make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1);
+    if (sigil_collect(&g.req, &seen) != SIGIL_OK || !seen->data) { fail("saturn inject", "collect failed"); goto done; }
     use_state(&g, seen);
 
     root_put(&root, SHARED_BKR, v0_toki, v0t_len);
     root.writes = 0;
     if (sigil_restore(&g.req, u1, u1_len, &r) != SIGIL_ERR_UNCOLLECTED || root.writes != 0) {
-        fail("saturn unmanaged", "a volume changed since the collect took an inject");
+        fail("saturn inject", "a volume changed since the collect took an inject");
+    } else if (!r || strcmp(r->problem, SHARED_BKR) != 0) {
+        fail("saturn inject", "the refusal didn't name the volume that changed");
     }
     sigil_sync_result_free(r);
     r = NULL;
 
     root_put(&root, SHARED_BKR, v0, v0_len);
-    if (sigil_restore(&g.req, u1, u1_len, &r) != SIGIL_OK) { fail("saturn unmanaged", "restore failed"); goto done; }
+    if (sigil_restore(&g.req, u1, u1_len, &r) != SIGIL_OK) { fail("saturn inject", "restore failed"); goto done; }
     use_state(&g, r);
     if (sigil_restore(&g.req, u2, u2_len, &again) != SIGIL_OK) {
-        fail("saturn unmanaged", "a second restore refused the volume the first one left");
+        fail("saturn inject", "a second restore refused the volume the first one left");
         goto done;
     }
     use_state(&g, again);
 
     root_put(&root, SHARED_BKR, v1, v1_len);
     if (sigil_collect(&g.req, &after) != SIGIL_OK || !after->restore_again || after->changed) {
-        fail("saturn unmanaged", "a core that wrote back the replaced save didn't ask for the restore again");
+        fail("saturn inject", "a core that wrote back the replaced save didn't ask for the restore again");
     }
     sigil_sync_result_free(after);
     after = NULL;
     root_put(&root, SHARED_BKR, v3, v3_len);
     if (sigil_collect(&g.req, &after) != SIGIL_OK || after->restore_again || !after->changed ||
         strcmp(after->identity_hash, id3) != 0) {
-        fail("saturn unmanaged", "local saves matching neither side didn't come back as a plain change");
+        fail("saturn inject", "local saves matching neither side didn't come back as a plain change");
     }
 done:
     sigil_sync_result_free(after);
@@ -661,9 +661,6 @@ done:
     free_shared_saves(&s);
 }
 
-/* Managed: a swap refuses while a save with no owner changed after its
- * holding unit went up, so it can't be swapped away unsaved. A managed
- * swap's `prepared` doesn't make an unmanaged collect take others' saves. */
 /* A listed volume the client can't open is an I/O error, never an absent
  * volume: restore would otherwise write a fresh one over the other games'
  * saves on it. */
@@ -674,12 +671,12 @@ static void check_unopenable_volume(void) {
     size_t lens[2] = { s.zwei_len, s.toki_len };
     size_t v_len = 0, u_len = 0;
     uint8_t *v = saturn_volume(both, lens, 2, &v_len), *u = unit_of(s.zwei, s.zwei_len, &u_len);
-    for (int mode = SIGIL_SYNC_MANAGED; v && u && mode <= SIGIL_SYNC_UNMANAGED; mode++) {
+    if (v && u) {
         mem_root root = {0};
         root_put(&root, SHARED_BKR, v, v_len);
         snprintf(root.unreadable, sizeof(root.unreadable), "%s", SHARED_BKR);
         game g;
-        make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1, mode);
+        make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1);
         sigil_sync_result *r = NULL;
         if (sigil_collect(&g.req, &r) != SIGIL_ERR_IO) fail("unreadable volume", "collect read an unopenable volume as empty");
         sigil_sync_result_free(r);
@@ -696,46 +693,42 @@ static void check_unopenable_volume(void) {
     free_shared_saves(&s);
 }
 
-static void check_saturn_swap_guard(void) {
+/* A restore leaves a save no owner rule gives a game on the shared volume
+ * where it was, and collect keeps naming it for the user to claim. */
+static void check_unowned_stay(void) {
     shared_saves s;
-    if (!load_shared_saves(&s)) { free_shared_saves(&s); fail("saturn swap guard", "setup failed"); return; }
-    uint8_t *toki2 = bup_variant(s.toki, s.toki_len, 1), *z1 = bup_variant(s.zwei, s.zwei_len, 1);
-    const uint8_t *vb[2] = { s.zwei, s.toki }, *vt[2] = { s.zwei, toki2 };
+    if (!load_shared_saves(&s)) { free_shared_saves(&s); fail("unowned stay", "setup failed"); return; }
+    uint8_t *z1 = bup_variant(s.zwei, s.zwei_len, 1);
+    const uint8_t *vb[2] = { s.zwei, s.toki };
     size_t lens[2] = { s.zwei_len, s.toki_len };
-    size_t v_len = 0, vt_len = 0, u1_len = 0;
-    uint8_t *v = saturn_volume(vb, lens, 2, &v_len), *v_toki = saturn_volume(vt, lens, 2, &vt_len);
-    uint8_t *u1 = unit_of(z1, s.zwei_len, &u1_len);
+    size_t v_len = 0, u1_len = 0;
+    uint8_t *v = saturn_volume(vb, lens, 2, &v_len), *u1 = z1 ? unit_of(z1, s.zwei_len, &u1_len) : NULL;
     mem_root root = {0};
-    sigil_sync_result *held = NULL, *r = NULL, *loose = NULL;
-    if (!v || !v_toki || !u1) { fail("saturn swap guard", "setup failed"); goto done; }
+    sigil_sync_result *seen = NULL, *r = NULL, *after = NULL;
+    if (!v || !u1) { fail("unowned stay", "setup failed"); goto done; }
     root_put(&root, SHARED_BKR, v, v_len);
     game g;
-    make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1, SIGIL_SYNC_MANAGED);
-    if (sigil_collect(&g.req, &held) != SIGIL_OK || !held->holding) { fail("saturn swap guard", "collect held nothing"); goto done; }
-    use_state(&g, held);
-    root_put(&root, SHARED_BKR, v_toki, vt_len);
-    root.writes = 0;
-    if (sigil_restore(&g.req, u1, u1_len, &r) != SIGIL_ERR_UNCOLLECTED || root.writes != 0) {
-        fail("saturn swap guard", "a save changed after its holding unit went up was swapped away");
-    }
-    sigil_sync_result_free(r);
-    r = NULL;
-    root_put(&root, SHARED_BKR, v, v_len);
-    if (sigil_restore(&g.req, u1, u1_len, &r) != SIGIL_OK) { fail("saturn swap guard", "swap of a held volume failed"); goto done; }
-
-    root_put(&root, SHARED_BKR, v, v_len);
-    game u;
-    make_shared(&u, &root, ZWEI_CUE, ZWEI_IDS, 1, SIGIL_SYNC_UNMANAGED);
-    use_state(&u, r);
-    if (sigil_collect(&u.req, &loose) != SIGIL_OK || loose->unowned_count != 1 || strcmp(loose->unowned[0], "TOKIMEKI_99") != 0) {
-        fail("saturn swap guard", "a managed swap's prepared record gave an unmanaged collect another game's save");
+    make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1);
+    if (sigil_collect(&g.req, &seen) != SIGIL_OK || seen->unowned_count != 1) { fail("unowned stay", "collect failed"); goto done; }
+    use_state(&g, seen);
+    g.req.overwrite_local = 1;
+    if (sigil_restore(&g.req, u1, u1_len, &r) != SIGIL_OK) { fail("unowned stay", "restore failed"); goto done; }
+    refresh(&g, &root);
+    use_state(&g, r);
+    mem_file *f = root_find(&root, SHARED_BKR);
+    sigil_card_listing *l = f ? listing_of(f->data, f->len) : NULL;
+    if (!has_name(l, "TOKIMEKI_99")) fail("unowned stay", "the restore took an unclaimed save off the volume");
+    sigil_card_listing_free(l);
+    if (sigil_collect(&g.req, &after) != SIGIL_OK || after->unowned_count != 1 ||
+        strcmp(after->unowned[0], "TOKIMEKI_99") != 0) {
+        fail("unowned stay", "collect after the restore stopped naming the unclaimed save");
     }
 done:
-    sigil_sync_result_free(loose);
+    sigil_sync_result_free(after);
     sigil_sync_result_free(r);
-    sigil_sync_result_free(held);
+    sigil_sync_result_free(seen);
     root_free(&root);
-    free(v); free(v_toki); free(u1); free(toki2); free(z1);
+    free(v); free(u1); free(z1);
     free_shared_saves(&s);
 }
 
@@ -770,7 +763,7 @@ static void check_unowned_changed(void) {
         root_put(&root, SHARED_BKR, v, v_len);
         free(v);
         game g;
-        make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1, SIGIL_SYNC_UNMANAGED);
+        make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1);
         if (last) use_state(&g, last);
         sigil_sync_result *r = NULL;
         if (sigil_collect(&g.req, &r) != SIGIL_OK || r->unowned_count != STEPS[i].count ||
@@ -808,10 +801,9 @@ static uint8_t *saturn_broken(const uint8_t *vol, size_t len, const char *name) 
 }
 
 /* A volume naming a corrupt save that may be the game's is DAMAGED naming
- * the volume on collect and on restore in both modes, writing nothing:
- * reading on would take that save as deleted. A shared volume where the
- * corrupt save is another game's syncs unmanaged, keeping it, but refuses a
- * managed swap, which would drop it. */
+ * the volume on collect and on restore, writing nothing: reading on would
+ * take that save as deleted. A shared volume where the corrupt save is
+ * another game's syncs, keeping it. */
 static void check_corrupt_saves(const sigil_sync_result *lunar) {
     shared_saves s;
     size_t lunar_len = 0;
@@ -853,59 +845,51 @@ static void check_corrupt_saves(const sigil_sync_result *lunar) {
         { "saturn shared", SHARED_BKR, NULL, NULL, ZWEI_CUE, NULL, NULL, both_broken, both_len, zwei, unit_len, true },
     };
     for (size_t c = 0; c < sizeof(CASES) / sizeof(CASES[0]); c++) {
-        for (int mode = SIGIL_SYNC_MANAGED; mode <= SIGIL_SYNC_UNMANAGED; mode++) {
-            mem_root root = {0};
-            root_put(&root, CASES[c].path, CASES[c].vol, CASES[c].len);
-            game g;
-            if (CASES[c].shared) {
-                make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1, mode);
-            } else {
-                make_game(&g, &root, CASES[c].layout, CASES[c].platform, CASES[c].content, mode);
-                if (CASES[c].opt_key) add_option(&g, CASES[c].opt_key, CASES[c].opt_value);
-            }
-            g.req.overwrite_local = 1;
-            sigil_sync_result *seen = NULL, *r = NULL;
-            if (sigil_collect(&g.req, &seen) != SIGIL_ERR_DAMAGED || !seen || strcmp(seen->problem, CASES[c].path) != 0) {
-                fail("corrupt saves", CASES[c].what);
-            }
-            if (sigil_restore(&g.req, CASES[c].unit, CASES[c].unit_len, &r) != SIGIL_ERR_DAMAGED || !r ||
-                strcmp(r->problem, CASES[c].path) != 0 || root.writes != 0) {
-                fail("corrupt saves", CASES[c].what);
-            }
-            sigil_sync_result_free(r);
-            sigil_sync_result_free(seen);
-            root_free(&root);
-        }
-    }
-
-    for (int mode = SIGIL_SYNC_MANAGED; mode <= SIGIL_SYNC_UNMANAGED; mode++) {
         mem_root root = {0};
-        root_put(&root, SHARED_BKR, toki_broken, toki_len);
+        root_put(&root, CASES[c].path, CASES[c].vol, CASES[c].len);
         game g;
-        make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1, mode);
-        sigil_sync_result *seen = NULL, *r = NULL;
-        if (sigil_collect(&g.req, &seen) != SIGIL_OK || !seen->data) {
-            fail("corrupt saves", "another game's corrupt save stopped a collect");
+        if (CASES[c].shared) {
+            make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1);
         } else {
-            use_state(&g, seen);
-            g.req.overwrite_local = 1;
-            int rc = sigil_restore(&g.req, zwei, unit_len, &r);
-            mem_file *f = root_find(&root, SHARED_BKR);
-            sigil_card_listing *after = f ? listing_of(f->data, f->len) : NULL;
-            if (mode == SIGIL_SYNC_MANAGED &&
-                (rc != SIGIL_ERR_DAMAGED || !r || strcmp(r->problem, SHARED_BKR) != 0 || root.writes != 0)) {
-                fail("corrupt saves", "a managed swap would drop another game's corrupt save");
-            }
-            if (mode == SIGIL_SYNC_UNMANAGED && (rc != SIGIL_OK || !after || after->corrupt_entry_count != 1 ||
-                                                 strcmp(after->corrupt_entries[0].name, "TOKIMEKI_99") != 0)) {
-                fail("corrupt saves", "an unmanaged restore didn't keep another game's corrupt save");
-            }
-            sigil_card_listing_free(after);
+            make_game(&g, &root, CASES[c].layout, CASES[c].platform, CASES[c].content);
+            if (CASES[c].opt_key) add_option(&g, CASES[c].opt_key, CASES[c].opt_value);
+        }
+        g.req.overwrite_local = 1;
+        sigil_sync_result *seen = NULL, *r = NULL;
+        if (sigil_collect(&g.req, &seen) != SIGIL_ERR_DAMAGED || !seen || strcmp(seen->problem, CASES[c].path) != 0) {
+            fail("corrupt saves", CASES[c].what);
+        }
+        if (sigil_restore(&g.req, CASES[c].unit, CASES[c].unit_len, &r) != SIGIL_ERR_DAMAGED || !r ||
+            strcmp(r->problem, CASES[c].path) != 0 || root.writes != 0) {
+            fail("corrupt saves", CASES[c].what);
         }
         sigil_sync_result_free(r);
         sigil_sync_result_free(seen);
         root_free(&root);
     }
+
+    mem_root root = {0};
+    root_put(&root, SHARED_BKR, toki_broken, toki_len);
+    game g;
+    make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1);
+    sigil_sync_result *seen = NULL, *r = NULL;
+    if (sigil_collect(&g.req, &seen) != SIGIL_OK || !seen->data) {
+        fail("corrupt saves", "another game's corrupt save stopped a collect");
+    } else {
+        use_state(&g, seen);
+        g.req.overwrite_local = 1;
+        int rc = sigil_restore(&g.req, zwei, unit_len, &r);
+        mem_file *f = root_find(&root, SHARED_BKR);
+        sigil_card_listing *after = f ? listing_of(f->data, f->len) : NULL;
+        if (rc != SIGIL_OK || !after || after->corrupt_entry_count != 1 ||
+            strcmp(after->corrupt_entries[0].name, "TOKIMEKI_99") != 0) {
+            fail("corrupt saves", "a restore didn't keep another game's corrupt save");
+        }
+        sigil_card_listing_free(after);
+    }
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(seen);
+    root_free(&root);
 
 saturn_out:
     free(zwei); free(zwei_broken); free(both); free(both_broken); free(with_toki); free(toki_broken);
@@ -916,22 +900,22 @@ out:
 }
 
 /* Who owns a save on a shared volume, each rule against the next: the
- * user's claim beats a learned owner; a learned owner beats the name table
- * and the managed swap record; on a per-game volume only a companion's
- * learned owner counts. */
+ * user's claim beats a learned owner; a learned owner beats the name table.
+ * A per-game volume gives the game every save, a companion's named one
+ * included. */
 static void check_owner_precedence(void) {
     shared_saves s;
     if (!load_shared_saves(&s)) { free_shared_saves(&s); fail("owner precedence", "setup failed"); return; }
     const uint8_t *vb[2] = { s.zwei, s.dwarf };
     size_t lens[2] = { s.zwei_len, s.dwarf_len };
-    size_t v_len = 0, du_len = 0;
-    uint8_t *v = saturn_volume(vb, lens, 2, &v_len), *dwarf_unit = unit_of(s.dwarf, s.dwarf_len, &du_len);
+    size_t v_len = 0;
+    uint8_t *v = saturn_volume(vb, lens, 2, &v_len);
     mem_root root = {0};
-    sigil_sync_result *learned = NULL, *r = NULL, *swapped = NULL;
-    if (!v || !dwarf_unit) { fail("owner precedence", "setup failed"); goto done; }
+    sigil_sync_result *learned = NULL, *r = NULL;
+    if (!v) { fail("owner precedence", "setup failed"); goto done; }
     root_put(&root, SHARED_BKR, v, v_len);
     game d;
-    make_shared(&d, &root, DWARF_CUE, DWARF_IDS, 1, SIGIL_SYNC_MANAGED);
+    make_shared(&d, &root, DWARF_CUE, DWARF_IDS, 1);
     if (sigil_collect(&d.req, &learned) != SIGIL_OK || !learned->data) { fail("owner precedence", "the Dwarves' collect failed"); goto done; }
 
     static const char *const CLAIM[] = { "THREE_DIRTY" };
@@ -941,7 +925,7 @@ static void check_owner_precedence(void) {
     };
     for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
         game g;
-        make_shared(&g, &root, ZWEI_CUE, CASES[i].ids, CASES[i].id_count, SIGIL_SYNC_MANAGED);
+        make_shared(&g, &root, ZWEI_CUE, CASES[i].ids, CASES[i].id_count);
         use_state(&g, learned);
         g.req.claimed = CASES[i].claimed;
         g.req.claimed_count = CASES[i].claimed ? 1 : 0;
@@ -957,106 +941,70 @@ static void check_owner_precedence(void) {
         sigil_sync_result_free(r);
     }
 
-    game z;
-    make_shared(&z, &root, ZWEI_CUE, ZWEI_IDS, 1, SIGIL_SYNC_MANAGED);
-    use_state(&z, learned);
-    size_t zu_len = 0;
-    uint8_t *zwei_unit = unit_of(s.zwei, s.zwei_len, &zu_len);
-    if (!zwei_unit || sigil_restore(&z.req, zwei_unit, zu_len, &swapped) != SIGIL_OK) {
-        fail("owner precedence", "the managed swap failed");
-    } else {
-        root_put(&root, SHARED_BKR, v, v_len);
-        refresh(&z, &root);
-        use_state(&z, swapped);
-        r = NULL;
-        sigil_card_listing *l = NULL;
-        if (sigil_collect(&z.req, &r) != SIGIL_OK || !r->data || has_name(l = listing_of(r->data, r->len), "THREE_DIRTY")) {
-            fail("owner precedence", "the swap record beat a learned owner");
-        }
-        sigil_card_listing_free(l);
-        sigil_sync_result_free(r);
-    }
-    free(zwei_unit);
-
     mem_root own = {0};
     root_put(&own, "Panzer Dragoon II Zwei (USA).srm", v, v_len);
     game p;
-    make_game(&p, &own, "mednafen_saturn", "saturn", ZWEI_CUE, SIGIL_SYNC_MANAGED);
+    make_game(&p, &own, "mednafen_saturn", "saturn", ZWEI_CUE);
     p.req.game_ids = ZWEI_IDS;
     p.req.game_id_count = 1;
-    sigil_sync_companion dwarves = { DWARF_IDS, 1, dwarf_unit, du_len };
+    sigil_sync_companion dwarves = { DWARF_IDS, 1 };
     p.req.companions = &dwarves;
     p.req.companion_count = 1;
-    p.req.overwrite_local = 1;
-    size_t zu2_len = 0;
-    uint8_t *zwei_unit2 = unit_of(s.zwei, s.zwei_len, &zu2_len);
     r = NULL;
-    sigil_sync_result *back = NULL;
-    if (!zwei_unit2 || sigil_restore(&p.req, zwei_unit2, zu2_len, &r) != SIGIL_OK) {
-        fail("owner precedence", "restore with the companion failed");
-    } else {
-        refresh(&p, &own);
-        use_state(&p, r);
-        p.req.companions = NULL;
-        p.req.companion_count = 0;
-        sigil_card_listing *l = NULL;
-        if (sigil_collect(&p.req, &back) != SIGIL_OK || !back->data || !has_name(l = listing_of(back->data, back->len), "THREE_DIRTY")) {
-            fail("owner precedence", "a former companion's learned owner took a save off the game's own volume");
-        }
-        sigil_card_listing_free(l);
+    sigil_card_listing *l = NULL;
+    if (sigil_collect(&p.req, &r) != SIGIL_OK || !r->data || !has_name(l = listing_of(r->data, r->len), "THREE_DIRTY")) {
+        fail("owner precedence", "a companion's save left the game's per-game volume out of its unit");
     }
-    free(zwei_unit2);
-    sigil_sync_result_free(back);
+    sigil_card_listing_free(l);
     sigil_sync_result_free(r);
     root_free(&own);
 done:
-    sigil_sync_result_free(swapped);
     sigil_sync_result_free(learned);
     root_free(&root);
     free(v);
-    free(dwarf_unit);
     free_shared_saves(&s);
 }
 
-/* Managed, a companion whose saves sit on a shared volume keeps them across
- * a swap that carries no unit for it. */
+/* On a shared volume the save-name table tells a companion's save from an
+ * unclaimed one: collect leaves it out of the game's unit and of `unowned`,
+ * and a restore leaves it on the volume. */
 static void check_saturn_companion_shared(void) {
     shared_saves s;
     if (!load_shared_saves(&s)) { free_shared_saves(&s); fail("saturn companion shared", "setup failed"); return; }
     uint8_t *z1 = bup_variant(s.zwei, s.zwei_len, 1);
-    size_t v_len = 0, zu_len = 0, z1u_len = 0, du_len = 0;
-    uint8_t *v = unit_of(s.zwei, s.zwei_len, &v_len);
-    uint8_t *zwei_unit = unit_of(s.zwei, s.zwei_len, &zu_len), *z1_unit = z1 ? unit_of(z1, s.zwei_len, &z1u_len) : NULL;
-    uint8_t *dwarf_unit = unit_of(s.dwarf, s.dwarf_len, &du_len);
+    const uint8_t *vb[2] = { s.zwei, s.dwarf };
+    size_t lens[2] = { s.zwei_len, s.dwarf_len };
+    size_t v_len = 0, z1u_len = 0;
+    uint8_t *v = saturn_volume(vb, lens, 2, &v_len), *z1_unit = z1 ? unit_of(z1, s.zwei_len, &z1u_len) : NULL;
     mem_root root = {0};
-    sigil_sync_result *first = NULL, *r = NULL, *again = NULL;
-    if (!v || !zwei_unit || !z1_unit || !dwarf_unit) { fail("saturn companion shared", "setup failed"); goto done; }
+    sigil_sync_result *first = NULL, *r = NULL;
+    sigil_card_listing *l = NULL;
+    if (!v || !z1_unit) { fail("saturn companion shared", "setup failed"); goto done; }
     root_put(&root, SHARED_BKR, v, v_len);
     game g;
-    make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1, SIGIL_SYNC_MANAGED);
-    sigil_sync_companion dwarves = { DWARF_IDS, 1, dwarf_unit, du_len };
+    make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1);
+    sigil_sync_companion dwarves = { DWARF_IDS, 1 };
     g.req.companions = &dwarves;
     g.req.companion_count = 1;
-    if (sigil_collect(&g.req, &first) != SIGIL_OK) { fail("saturn companion shared", "collect failed"); goto done; }
-    use_state(&g, first);
-    if (sigil_restore(&g.req, zwei_unit, zu_len, &r) != SIGIL_OK) { fail("saturn companion shared", "restore with the companion's unit failed"); goto done; }
-    refresh(&g, &root);
-    use_state(&g, r);
-    dwarves.unit = NULL;
-    dwarves.unit_len = 0;
-    mem_file *f = NULL;
-    sigil_card_listing *l = NULL;
-    if (sigil_restore(&g.req, z1_unit, z1u_len, &again) != SIGIL_OK || !(f = root_find(&root, SHARED_BKR)) ||
-        !has_name(l = listing_of(f->data, f->len), "THREE_DIRTY")) {
-        fail("saturn companion shared", "a swap without the companion's unit dropped its save");
+    if (sigil_collect(&g.req, &first) != SIGIL_OK || !first->data) { fail("saturn companion shared", "collect failed"); goto done; }
+    if (first->unowned_count != 0 || has_name(l = listing_of(first->data, first->len), "THREE_DIRTY")) {
+        fail("saturn companion shared", "the companion's save went into the game's unit or `unowned`");
     }
     sigil_card_listing_free(l);
+    l = NULL;
+    use_state(&g, first);
+    g.req.overwrite_local = 1;
+    mem_file *f = NULL;
+    if (sigil_restore(&g.req, z1_unit, z1u_len, &r) != SIGIL_OK || !(f = root_find(&root, SHARED_BKR)) ||
+        !has_name(l = listing_of(f->data, f->len), "THREE_DIRTY")) {
+        fail("saturn companion shared", "a restore took the companion's save off the volume");
+    }
 done:
-    sigil_sync_result_free(again);
+    sigil_card_listing_free(l);
     sigil_sync_result_free(r);
     sigil_sync_result_free(first);
     root_free(&root);
-    free(v); free(zwei_unit); free(z1_unit); free(dwarf_unit); free(z1);
+    free(v); free(z1_unit); free(z1);
     free_shared_saves(&s);
 }
 
@@ -1128,7 +1076,7 @@ static void check_cart_too_small(void) {
     root_put(&root, "kronos/saturn/" RAYMAN ".ram", internal, int_len);
     root_put(&root, "kronos/saturn/" RAYMAN "-ext1M.ram", cart, cart_len);
     game g, fresh;
-    make_game(&g, &root, "kronos", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "kronos", "saturn", RAYMAN ".cue");
     add_option(&g, "kronos_addon_cartridge", "1M_backup_ram");
     if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit->data) { fail("cart too small", "setup collect failed"); goto done; }
     /* Kronos's default cart, and the 4 Mbit .bcr that Beetle (per game and
@@ -1141,7 +1089,7 @@ static void check_cart_too_small(void) {
     };
     for (size_t i = 0; i < sizeof(CARTS) / sizeof(CARTS[0]); i++) {
         memset(&empty, 0, sizeof(empty));
-        make_game(&fresh, &empty, CARTS[i].layout, "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+        make_game(&fresh, &empty, CARTS[i].layout, "saturn", RAYMAN ".cue");
         if (CARTS[i].key) add_option(&fresh, CARTS[i].key, CARTS[i].value);
         if (sigil_restore(&fresh.req, unit->data, unit->len, &r) != SIGIL_ERR_NO_SPACE || !r || empty.writes != 0 ||
             strcmp(r->problem, "PANDRA_ZWEI") != 0 || r->blocks_short != need - room) {
@@ -1199,13 +1147,13 @@ static void check_kronos_beetle_cross(void) {
         root_put(&src, CROSS[i].int_path, internal, int_len);
         root_put(&src, CROSS[i].cart_path, cart, cart_len);
         game from, to;
-        make_game(&from, &src, CROSS[i].from, "saturn", "Sega Rally Championship (USA).cue", SIGIL_SYNC_MANAGED);
+        make_game(&from, &src, CROSS[i].from, "saturn", "Sega Rally Championship (USA).cue");
         if (CROSS[i].from_key) add_option(&from, CROSS[i].from_key, CROSS[i].from_value);
         if (sigil_collect(&from.req, &unit) != SIGIL_OK || !unit->data) {
             fail("kronos beetle cross", "collect from the real files failed");
             goto next;
         }
-        make_game(&to, &dst, CROSS[i].to, "saturn", "Sega Rally Championship (USA).cue", SIGIL_SYNC_MANAGED);
+        make_game(&to, &dst, CROSS[i].to, "saturn", "Sega Rally Championship (USA).cue");
         if (CROSS[i].to_key) add_option(&to, CROSS[i].to_key, CROSS[i].to_value);
         stored_as(&to, unit->artifact);
         const char *want_cart = CROSS[i].want_cart;
@@ -1247,7 +1195,7 @@ static void check_volume_files(void) {
         mem_root root = {0};
         root_put(&root, "Panzer Dragoon II Zwei (USA).srm", cart, which ? cart_len : 0);
         game g;
-        make_game(&g, &root, "mednafen_saturn", "saturn", ZWEI_CUE, SIGIL_SYNC_MANAGED);
+        make_game(&g, &root, "mednafen_saturn", "saturn", ZWEI_CUE);
         sigil_sync_result *seen = NULL, *r = NULL;
         int collected = sigil_collect(&g.req, &seen);
         int restored = sigil_restore(&g.req, unit, unit_len, &r);
@@ -1268,11 +1216,12 @@ done:
     free_shared_saves(&s);
 }
 
-/* Managed, a kept companion's save that no longer fits beside the game's
- * new save refuses the swap naming the companion's save and its shortfall. */
-static void check_kept_companion_overflow(void) {
+/* A game's new save that doesn't fit beside the other games' saves on a
+ * shared volume refuses the restore, naming the save and its shortfall and
+ * writing nothing. */
+static void check_shared_volume_full(void) {
     shared_saves s;
-    if (!load_shared_saves(&s)) { free_shared_saves(&s); fail("kept companion overflow", "setup failed"); return; }
+    if (!load_shared_saves(&s)) { free_shared_saves(&s); fail("shared volume full", "setup failed"); return; }
     uint32_t dwarf = blocks_on_fresh(s.dwarf, s.dwarf_len, SATURN_INTERNAL_SIZE, false);
     uint32_t room = free_on_fresh(SATURN_INTERNAL_SIZE, false);
     uint8_t *big = NULL;
@@ -1282,37 +1231,30 @@ static void check_kept_companion_overflow(void) {
         if (b && blocks_on_fresh(b, big_len, SATURN_INTERNAL_SIZE, false) == room - dwarf + 1) big = b;
         else free(b);
     }
-    size_t zu_len = 0, bu_len = 0, du_len = 0, v_len = 0;
-    uint8_t *v = unit_of(s.zwei, s.zwei_len, &v_len);
-    uint8_t *zwei_unit = unit_of(s.zwei, s.zwei_len, &zu_len), *dwarf_unit = unit_of(s.dwarf, s.dwarf_len, &du_len);
+    const uint8_t *vb[2] = { s.zwei, s.dwarf };
+    size_t lens[2] = { s.zwei_len, s.dwarf_len };
+    size_t bu_len = 0, v_len = 0;
+    uint8_t *v = saturn_volume(vb, lens, 2, &v_len);
     uint8_t *big_unit = big ? unit_of(big, big_len, &bu_len) : NULL;
     mem_root root = {0};
-    sigil_sync_result *first = NULL, *r = NULL, *again = NULL;
-    if (!v || !zwei_unit || !dwarf_unit || !big_unit) { fail("kept companion overflow", "setup failed"); goto done; }
+    sigil_sync_result *first = NULL, *r = NULL;
+    if (!v || !big_unit) { fail("shared volume full", "setup failed"); goto done; }
     root_put(&root, SHARED_BKR, v, v_len);
     game g;
-    make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1, SIGIL_SYNC_MANAGED);
-    sigil_sync_companion dwarves = { DWARF_IDS, 1, dwarf_unit, du_len };
-    g.req.companions = &dwarves;
-    g.req.companion_count = 1;
-    if (sigil_collect(&g.req, &first) != SIGIL_OK) { fail("kept companion overflow", "collect failed"); goto done; }
+    make_shared(&g, &root, ZWEI_CUE, ZWEI_IDS, 1);
+    if (sigil_collect(&g.req, &first) != SIGIL_OK) { fail("shared volume full", "collect failed"); goto done; }
     use_state(&g, first);
-    if (sigil_restore(&g.req, zwei_unit, zu_len, &r) != SIGIL_OK) { fail("kept companion overflow", "setup restore failed"); goto done; }
-    refresh(&g, &root);
-    use_state(&g, r);
-    dwarves.unit = NULL;
-    dwarves.unit_len = 0;
+    g.req.overwrite_local = 1;
     int writes = root.writes;
-    if (sigil_restore(&g.req, big_unit, bu_len, &again) != SIGIL_ERR_NO_SPACE || !again || root.writes != writes ||
-        strcmp(again->problem, "THREE_DIRTY") != 0 || again->blocks_short != 1) {
-        fail("kept companion overflow", "a kept companion's save that no longer fits wasn't named with its shortfall");
+    if (sigil_restore(&g.req, big_unit, bu_len, &r) != SIGIL_ERR_NO_SPACE || !r || root.writes != writes ||
+        strcmp(r->problem, "PANDRA_ZWEI") != 0 || r->blocks_short != 1) {
+        fail("shared volume full", "a save that doesn't fit beside other games' wasn't named with its shortfall");
     }
 done:
-    sigil_sync_result_free(again);
     sigil_sync_result_free(r);
     sigil_sync_result_free(first);
     root_free(&root);
-    free(v); free(zwei_unit); free(dwarf_unit); free(big_unit); free(big);
+    free(v); free(big_unit); free(big);
     free_shared_saves(&s);
 }
 
@@ -1355,9 +1297,9 @@ static void check_too_big_for_internal(void) {
             mem_root root = {0};
             game g;
             if (i == 3) {
-                make_shared(&g, &root, "Touge King the Spirits (Japan).cue", NULL, 0, SIGIL_SYNC_MANAGED);
+                make_shared(&g, &root, "Touge King the Spirits (Japan).cue", NULL, 0);
             } else {
-                make_game(&g, &root, LAYOUTS[i], "saturn", "Touge King the Spirits (Japan).cue", SIGIL_SYNC_MANAGED);
+                make_game(&g, &root, LAYOUTS[i], "saturn", "Touge King the Spirits (Japan).cue");
             }
             sigil_sync_result *r = NULL;
             if (sigil_restore(&g.req, unit, unit_len, &r) != SIGIL_ERR_NO_SPACE || root.writes != 0 || !r ||
@@ -1391,70 +1333,21 @@ static void check_big_units_and_forms(void) {
         mem_root root = {0};
         root_put(&root, "yabasanshiro/backup.bin", with, with_len);
         game g;
-        make_game(&g, &root, "yabasanshiro", "saturn", "Touge King the Spirits (Japan).cue", SIGIL_SYNC_MANAGED);
+        make_game(&g, &root, "yabasanshiro", "saturn", "Touge King the Spirits (Japan).cue");
         static const char *const TOUGE[] = { "TGKRPLY_RP1" };
         g.req.claimed = TOUGE;
         g.req.claimed_count = 1;
         sigil_sync_result *r = NULL;
         if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data || r->len <= SATURN_INTERNAL_SIZE) {
             fail("big units", "a game's saves too big for 32 KiB didn't travel in a volume of the source's size");
-        } else if (!r->holding) {
-            fail("big units", "the other games' saves weren't held");
-        } else {
-            sigil_zip_member *m = NULL;
-            size_t n = 0;
-            if (sigil_zip_read_mem(r->holding, r->holding_len, 1u << 24, &m, &n) != SIGIL_OK || n != 1 ||
-                m[0].len != r->len) {
-                fail("big units", "the holding unit isn't the source volume's size");
-            }
-            sigil_zip_members_free(m, n);
+        } else if (!r->unowned_count) {
+            fail("big units", "the other games' saves weren't named for a claim");
         }
         sigil_sync_result_free(r);
         root_free(&root);
     }
     free(with);
     free(yaba);
-
-    size_t toki_len = 0;
-    uint8_t *toki = sample(&g_saturn, "saturn", "tokimeki-bup", "TOKIMEKI_99.BUP", &toki_len);
-    sigil_saturn_volume small;
-    sigil_bram_storage expanded;
-    memset(&expanded, 0, sizeof(expanded));
-    expanded.expanded = true;
-    expanded.filler = 0xFF;
-    uint8_t *few = NULL;
-    size_t few_len = 0;
-    if (toki && touge && sigil_saturn_volume_format(&small, 4u * 1024u * 1024u, &expanded) == SIGIL_OK) {
-        if (sigil_saturn_inject(&small, touge, touge_len) != SIGIL_OK || sigil_saturn_inject(&small, toki, toki_len) != SIGIL_OK ||
-            sigil_saturn_volume_write(&small, &few, &few_len) != SIGIL_OK) {
-            few = NULL;
-        }
-        sigil_saturn_volume_free(&small);
-    }
-    if (!few) {
-        fail("big units", "setup failed");
-    } else {
-        mem_root root = {0};
-        root_put(&root, "yabasanshiro/backup.bin", few, few_len);
-        game g;
-        make_game(&g, &root, "yabasanshiro", "saturn", "Touge King the Spirits (Japan).cue", SIGIL_SYNC_MANAGED);
-        static const char *const TOUGE[] = { "TGKRPLY_RP1" };
-        g.req.claimed = TOUGE;
-        g.req.claimed_count = 1;
-        sigil_sync_result *r = NULL;
-        sigil_zip_member *m = NULL;
-        size_t n = 0;
-        if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->holding ||
-            sigil_zip_read_mem(r->holding, r->holding_len, 1u << 24, &m, &n) != SIGIL_OK || n != 1 ||
-            m[0].len != 4u * 1024u * 1024u) {
-            fail("big units", "a holding unit of a few small saves isn't the 4 MiB source volume's size");
-        }
-        sigil_zip_members_free(m, n);
-        sigil_sync_result_free(r);
-        root_free(&root);
-    }
-    free(few);
-    free(toki);
     free(touge);
 
     size_t hd_len = 0;
@@ -1463,7 +1356,7 @@ static void check_big_units_and_forms(void) {
     mem_root root = {0};
     root_put(&root, "Hyper Duel (Japan).srm", hd, hd_len);
     game g;
-    make_game(&g, &root, "yabause", "saturn", "Hyper Duel (Japan).cue", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "yabause", "saturn", "Hyper Duel (Japan).cue");
     sigil_sync_result *r = NULL, *placed = NULL;
     mem_file *f = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data) {
@@ -1517,12 +1410,12 @@ static void check_cart_follows_option(void) {
         root_put(&root, KRONOS[i].from == 512u * 1024u ? "kronos/saturn/" RAYMAN "-ext512K.ram"
                                                          : "kronos/saturn/" RAYMAN "-ext4M.ram", cart, cart_len);
         game g;
-        make_game(&g, &root, "kronos", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+        make_game(&g, &root, "kronos", "saturn", RAYMAN ".cue");
         if (KRONOS[i].from != 512u * 1024u) add_option(&g, "kronos_addon_cartridge", "4M_backup_ram");
         sigil_sync_result *unit = NULL, *placed = NULL, *back = NULL;
         mem_root empty = {0};
         game fresh;
-        make_game(&fresh, &empty, "kronos", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+        make_game(&fresh, &empty, "kronos", "saturn", RAYMAN ".cue");
         add_option(&fresh, "kronos_addon_cartridge", KRONOS[i].option);
         mem_file *made = NULL;
         if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit->data) {
@@ -1552,12 +1445,12 @@ static void check_cart_follows_option(void) {
     mem_root root = {0};
     root_put(&root, "Popful Mail (USA) (RE)_4Mbit_cart.brm", popful, popful_len);
     game g;
-    make_game(&g, &root, "genesis_plus_gx", "segacd", content, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "genesis_plus_gx", "segacd", content);
     add_option(&g, "genesis_plus_gx_cart_bram", "per game");
     sigil_sync_result *unit = NULL, *placed = NULL, *back = NULL;
     mem_root empty = {0};
     game fresh;
-    make_game(&fresh, &empty, "genesis_plus_gx", "segacd", content, SIGIL_SYNC_MANAGED);
+    make_game(&fresh, &empty, "genesis_plus_gx", "segacd", content);
     add_option(&fresh, "genesis_plus_gx_cart_bram", "per game");
     add_option(&fresh, "genesis_plus_gx_cart_size", "1meg");
     mem_file *made = NULL;
@@ -1594,7 +1487,7 @@ static void check_cart_only_unit_is_raw(void) {
     const char *cart_path = "kronos/saturn/" RAYMAN "-ext4M.ram";
     root_put(&root, cart_path, cart, cart_len);
     game g;
-    make_game(&g, &root, "kronos", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "kronos", "saturn", RAYMAN ".cue");
     add_option(&g, "kronos_addon_cartridge", "4M_backup_ram");
     sigil_sync_result *r = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || r->shape != SIGIL_SAVE_SHAPE_SINGLE || strcmp(r->artifact, "cart.ram") != 0 ||
@@ -1606,12 +1499,13 @@ static void check_cart_only_unit_is_raw(void) {
     for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
         mem_root empty = {0};
         game fresh;
-        make_game(&fresh, &empty, "kronos", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+        make_game(&fresh, &empty, "kronos", "saturn", RAYMAN ".cue");
         add_option(&fresh, "kronos_addon_cartridge", "4M_backup_ram");
         stored_as(&fresh, NAMES[i]);
         sigil_sync_result *placed = NULL, *back = NULL;
         if (sigil_restore(&fresh.req, r->data, r->len, &placed) != SIGIL_OK || !root_find(&empty, cart_path) ||
-            root_find(&empty, "kronos/saturn/" RAYMAN ".ram") || strcmp(placed->artifact, "cart.ram") != 0) {
+            root_find(&empty, "kronos/saturn/" RAYMAN ".ram") || placed->artifact[0] ||
+            placed->shape != SIGIL_SAVE_SHAPE_SINGLE || strcmp(placed->content_hash, r->content_hash) != 0) {
             fail(NAMES[i], "the named raw cart didn't go back on the cart");
         } else {
             refresh(&fresh, &empty);
@@ -1626,7 +1520,7 @@ static void check_cart_only_unit_is_raw(void) {
     }
     mem_root unnamed = {0};
     game fresh;
-    make_game(&fresh, &unnamed, "kronos", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+    make_game(&fresh, &unnamed, "kronos", "saturn", RAYMAN ".cue");
     add_option(&fresh, "kronos_addon_cartridge", "4M_backup_ram");
     sigil_sync_result *placed = NULL;
     sigil_restore(&fresh.req, r->data, r->len, &placed);
@@ -1639,8 +1533,8 @@ done:
     free(cart);
 }
 
-/* Yaba Sanshiro keeps every game in one expanded backup.bin. A swap keeps
- * the file's size and form. */
+/* Yaba Sanshiro keeps every game in one expanded backup.bin. A restore
+ * keeps the file's size and form and every other game's save on it. */
 static void check_yabasanshiro(void) {
     size_t len = 0;
     uint8_t *shared = sample(&g_saturn, "saturn", "yabasanshiro-backup", NULL, &len);
@@ -1648,10 +1542,10 @@ static void check_yabasanshiro(void) {
     mem_root root = {0};
     root_put(&root, "yabasanshiro/backup.bin", shared, len);
     game g;
-    make_game(&g, &root, "yabasanshiro", "saturn", "Some Game (USA).cue", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "yabasanshiro", "saturn", "Some Game (USA).cue");
     sigil_sync_result *held = NULL, *claimed = NULL, *r = NULL;
-    if (sigil_collect(&g.req, &held) != SIGIL_OK || !held->holding || held->unowned_count == 0) {
-        fail("yabasanshiro", "the shared backup.bin wasn't held back");
+    if (sigil_collect(&g.req, &held) != SIGIL_OK || held->data || held->unowned_count == 0) {
+        fail("yabasanshiro", "the shared backup.bin's saves weren't named for a claim");
     } else {
         const char *claim[] = { held->unowned[0] };
         g.req.claimed = claim;
@@ -1663,24 +1557,25 @@ static void check_yabasanshiro(void) {
             g.req.claimed_count = 0;
             use_state(&g, NULL);
             if (sigil_restore(&g.req, claimed->data, claimed->len, &r) != SIGIL_ERR_UNCOLLECTED || root.writes != 0) {
-                fail("yabasanshiro", "a swap ran over saves no holding unit passed on");
+                fail("yabasanshiro", "a restore ran over a volume no collect saw");
             }
             sigil_sync_result_free(r);
             r = NULL;
             use_state(&g, claimed);
-            if (sigil_restore(&g.req, claimed->data, claimed->len, &r) != SIGIL_OK || root.writes != 1) {
-                fail("yabasanshiro", "restore after the holding unit went up failed");
+            g.req.overwrite_local = 1;
+            if (sigil_restore(&g.req, claimed->data, claimed->len, &r) != SIGIL_OK) {
+                fail("yabasanshiro", "restore after a collect failed");
             } else {
                 mem_file *f = root_find(&root, "yabasanshiro/backup.bin");
                 sigil_card_listing *l = listing_of(f->data, f->len);
-                if (f->len != len || !l || l->entry_count != 1 || !has_name(l, claim[0])) {
-                    fail("yabasanshiro", "the swapped backup.bin lost its form or holds other saves");
+                if (f->len != len || !l || l->entry_count != entry_count(shared, len) || !has_name(l, claim[0])) {
+                    fail("yabasanshiro", "the restored backup.bin lost its form or other games' saves");
                 }
                 sigil_card_listing_free(l);
             }
             mem_root empty = {0};
             game fresh;
-            make_game(&fresh, &empty, "yabasanshiro", "saturn", "Some Game (USA).cue", SIGIL_SYNC_MANAGED);
+            make_game(&fresh, &empty, "yabasanshiro", "saturn", "Some Game (USA).cue");
             sigil_sync_result *first = NULL;
             if (sigil_restore(&fresh.req, claimed->data, claimed->len, &first) != SIGIL_OK) {
                 fail("yabasanshiro", "restore into an empty root failed");
@@ -1714,14 +1609,14 @@ static void check_yabause(void) {
     mem_root root = {0};
     root_put(&root, srm, vol, len);
     game g;
-    make_game(&g, &root, "yabause", "saturn", cue, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "yabause", "saturn", cue);
     sigil_sync_result *r = NULL, *restored = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data || r->len != 32768) {
         fail("yabause", "collect didn't make a raw internal unit");
     } else {
         mem_root empty = {0};
         game fresh;
-        make_game(&fresh, &empty, "yabause", "saturn", cue, SIGIL_SYNC_MANAGED);
+        make_game(&fresh, &empty, "yabause", "saturn", cue);
         if (sigil_restore(&fresh.req, r->data, r->len, &restored) != SIGIL_OK) {
             fail("yabause", "restore into an empty root failed");
         } else {
@@ -1739,8 +1634,8 @@ static void check_yabause(void) {
 }
 
 /* A save the name table gives the game is the game's on a shared volume
- * nobody claimed; other games' saves stay held, and a game without a row
- * claims nothing. */
+ * nobody claimed; other games' saves stay unclaimed, and a game without a
+ * row claims nothing. */
 static void check_name_table(void) {
     size_t len = 0;
     uint8_t *shared = sample(&g_saturn, "saturn", "yabasanshiro-backup", NULL, &len);
@@ -1748,7 +1643,7 @@ static void check_name_table(void) {
     mem_root root = {0};
     root_put(&root, "yabasanshiro/backup.bin", shared, len);
     game g;
-    make_game(&g, &root, "yabasanshiro", "saturn", "Panzer Dragoon II Zwei (USA).cue", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "yabasanshiro", "saturn", "Panzer Dragoon II Zwei (USA).cue");
     const char *const zwei[] = { "MK-81022" };
     g.req.game_ids = zwei;
     g.req.game_id_count = 1;
@@ -1759,7 +1654,7 @@ static void check_name_table(void) {
         sigil_card_listing *l = listing_of(r->data, r->len);
         if (!l || l->entry_count != 1 || !has_name(l, "PANDRA_ZWEI")) fail("name table", "the unit isn't Zwei's save alone");
         for (size_t i = 0; i < r->unowned_count; i++) {
-            if (strcmp(r->unowned[i], "PANDRA_ZWEI") == 0) fail("name table", "Zwei's save is also held");
+            if (strcmp(r->unowned[i], "PANDRA_ZWEI") == 0) fail("name table", "Zwei's save is also unclaimed");
         }
         sigil_card_listing_free(l);
     }
@@ -1779,12 +1674,12 @@ static void check_name_table(void) {
         mem_root scd = {0};
         root_put(&scd, "scd_J.brm", dw, dw_len);
         game d;
-        make_game(&d, &scd, "genesis_plus_gx", "segacd", "Dark Wizard (Japan).cue", SIGIL_SYNC_MANAGED);
+        make_game(&d, &scd, "genesis_plus_gx", "segacd", "Dark Wizard (Japan).cue");
         const char *const header[] = { "GM G-6005  -00" };
         d.req.game_ids = header;
         d.req.game_id_count = 1;
         r = NULL;
-        if (sigil_collect(&d.req, &r) != SIGIL_OK || !r->data || r->holding) {
+        if (sigil_collect(&d.req, &r) != SIGIL_OK || !r->data || r->unowned_count) {
             fail("name table", "Dark Wizard's saves weren't both claimed by the Sega CD row");
         }
         sigil_sync_result_free(r);
@@ -1795,32 +1690,25 @@ static void check_name_table(void) {
 
 /* ---- Sega CD shared volumes ------------------------------------------------------ */
 
-/* A shared volume nobody claimed yet holds every save back for the user, and
- * the game's unit is empty. A claim moves a save into the unit. */
-static void check_segacd_holding_and_claims(sigil_sync_result **held_state) {
+/* A shared volume nobody claimed yet names every save for the user, and the
+ * game's unit is empty. A claim moves a save into the unit. */
+static void check_segacd_unclaimed_and_claims(void) {
     size_t len = 0;
     uint8_t *multi = segacd("multi-titles-brm", &len);
     if (!multi) return;
     mem_root root = {0};
     root_put(&root, "scd_U.brm", multi, len);
     game g;
-    make_game(&g, &root, "genesis_plus_gx", "segacd", LUNAR, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "genesis_plus_gx", "segacd", LUNAR);
     sigil_sync_result *r = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK) {
-        fail("segacd holding", "collect failed");
+        fail("segacd unclaimed", "collect failed");
     } else {
-        if (r->data) fail("segacd holding", "saves with no owner went into the game's unit");
-        if (!r->holding || r->unowned_count != entry_count(multi, len)) fail("segacd holding", "not every save was held back");
-        sigil_zip_member *m = NULL;
-        size_t n = 0;
-        if (!r->holding || sigil_zip_read_mem(r->holding, r->holding_len, 1u << 24, &m, &n) != SIGIL_OK || n != 1 ||
-            strcmp(m[0].name, "backup.ram") != 0 || entry_count(m[0].data, m[0].len) != r->unowned_count) {
-            fail("segacd holding", "the holding unit isn't a zip of the held saves");
-        }
-        sigil_zip_members_free(m, n);
-        *held_state = r;
-        r = NULL;
+        if (r->data) fail("segacd unclaimed", "saves with no owner went into the game's unit");
+        if (r->unowned_count != entry_count(multi, len)) fail("segacd unclaimed", "not every save was named");
     }
+    sigil_sync_result_free(r);
+    r = NULL;
 
     const char *const claim[] = { "SFCD_DAT_09" };
     g.req.claimed = claim;
@@ -1830,16 +1718,7 @@ static void check_segacd_holding_and_claims(sigil_sync_result **held_state) {
     } else {
         sigil_card_listing *l = listing_of(r->data, r->len);
         if (!l || l->entry_count != 1 || !has_name(l, "SFCD_DAT_09")) fail("segacd claims", "the unit isn't the claimed save");
-        if (r->unowned_count != entry_count(multi, len) - 1) fail("segacd claims", "the claimed save is still held back");
-        sigil_zip_member *m = NULL;
-        size_t n = 0;
-        sigil_card_listing *held = NULL;
-        if (!r->holding || sigil_zip_read_mem(r->holding, r->holding_len, 1u << 24, &m, &n) != SIGIL_OK || n != 1 ||
-            !(held = listing_of(m[0].data, m[0].len)) || has_name(held, "SFCD_DAT_09")) {
-            fail("segacd claims", "the holding unit still carries the claimed save");
-        }
-        sigil_card_listing_free(held);
-        sigil_zip_members_free(m, n);
+        if (r->unowned_count != entry_count(multi, len) - 1) fail("segacd claims", "the claimed save is still unclaimed");
         sigil_card_listing_free(l);
     }
     sigil_sync_result_free(r);
@@ -1847,65 +1726,9 @@ static void check_segacd_holding_and_claims(sigil_sync_result **held_state) {
     free(multi);
 }
 
-/* Managed restore swaps the shared volume only once its saves were passed on;
- * after the swap the volume holds the game's saves alone, and a save the game
- * writes during the session is the game's. */
-static void check_segacd_swap(const sigil_sync_result *held_state, const sigil_sync_result *lunar) {
-    size_t len = 0;
-    uint8_t *multi = segacd("multi-titles-brm", &len);
-    if (!multi || !held_state || !lunar) { free(multi); fail("segacd swap", "setup failed"); return; }
-    mem_root root = {0};
-    root_put(&root, "scd_U.brm", multi, len);
-    game g;
-    make_game(&g, &root, "genesis_plus_gx", "segacd", LUNAR, SIGIL_SYNC_MANAGED);
-
-    sigil_sync_result *r = NULL;
-    if (sigil_restore(&g.req, lunar->data, lunar->len, &r) != SIGIL_ERR_UNCOLLECTED || root.writes != 0) {
-        fail("segacd swap", "a volume with saves nobody passed on was swapped");
-    }
-    sigil_sync_result_free(r);
-    r = NULL;
-
-    use_state(&g, held_state);
-    if (sigil_restore(&g.req, lunar->data, lunar->len, &r) != SIGIL_OK || root.writes != 1) {
-        fail("segacd swap", "restore after the holding unit was passed on failed");
-        sigil_sync_result_free(r);
-        root_free(&root);
-        free(multi);
-        return;
-    }
-    mem_file *f = root_find(&root, "scd_U.brm");
-    sigil_card_listing *l = listing_of(f->data, f->len);
-    if (!l || l->entry_count != 1 || !has_name(l, "GA_LUNAR_01")) fail("segacd swap", "the swapped volume doesn't hold Lunar's save alone");
-    sigil_card_listing_free(l);
-
-    size_t save_len = 0, grown_len = 0;
-    uint8_t *save = segacd_save(multi, len, "SFCD_DAT_09", &save_len);
-    uint8_t *grown = save ? segacd_with(f->data, f->len, save, save_len, &grown_len) : NULL;
-    if (!grown) {
-        fail("segacd swap", "setup of a session write failed");
-    } else {
-        root_put(&root, "scd_U.brm", grown, grown_len);
-        use_state(&g, r);
-        sigil_sync_result *after = NULL;
-        if (sigil_collect(&g.req, &after) != SIGIL_OK || !after->data || !after->changed || after->holding) {
-            fail("segacd swap", "a save written during the session isn't the game's");
-        } else {
-            sigil_card_listing *ul = listing_of(after->data, after->len);
-            if (!ul || ul->entry_count != 2) fail("segacd swap", "the unit misses the new save");
-            sigil_card_listing_free(ul);
-        }
-        sigil_sync_result_free(after);
-    }
-    free(save);
-    free(grown);
-    sigil_sync_result_free(r);
-    root_free(&root);
-    free(multi);
-}
-
-/* Another game's saves on a shared volume block a swap until that game's
- * collect matches them. */
+/* Another game's saves on a shared volume block a restore until a collect
+ * saw them as they are; once seen they stay, so a volume with no room for
+ * the game's save beside them refuses it by name. */
 static void check_segacd_other_game(const sigil_sync_result *lunar) {
     size_t len = 0;
     uint8_t *multi = segacd("multi-titles-brm", &len);
@@ -1913,7 +1736,7 @@ static void check_segacd_other_game(const sigil_sync_result *lunar) {
     mem_root root = {0};
     root_put(&root, "scd_U.brm", multi, len);
     game sonic;
-    make_game(&sonic, &root, "genesis_plus_gx", "segacd", "Sonic CD (USA).cue", SIGIL_SYNC_MANAGED);
+    make_game(&sonic, &root, "genesis_plus_gx", "segacd", "Sonic CD (USA).cue");
     const char *const everything[] = { "POPFUL_MAIL", "DW__DATA_00", "SFCD_DAT_09", "SONICCD__01", "SONICCD__02",
                                        "SONICCD____", "SONICCD__03" };
     sonic.req.claimed = everything;
@@ -1923,10 +1746,12 @@ static void check_segacd_other_game(const sigil_sync_result *lunar) {
         fail("segacd other game", "setup collect failed");
     } else {
         game lunar_game;
-        make_game(&lunar_game, &root, "genesis_plus_gx", "segacd", LUNAR, SIGIL_SYNC_MANAGED);
+        make_game(&lunar_game, &root, "genesis_plus_gx", "segacd", LUNAR);
         use_state(&lunar_game, collected);
-        if (sigil_restore(&lunar_game.req, lunar->data, lunar->len, &r) != SIGIL_OK) {
-            fail("segacd other game", "another game's collected saves blocked the swap");
+        int writes = root.writes;
+        int rc = sigil_restore(&lunar_game.req, lunar->data, lunar->len, &r);
+        if (rc != SIGIL_ERR_NO_SPACE || !r || strcmp(r->problem, "GA_LUNAR_01") != 0 || root.writes != writes) {
+            fail("segacd other game", "the full volume didn't refuse Lunar's save, beside the collected saves, by name");
         }
         sigil_sync_result_free(r);
         r = NULL;
@@ -1941,7 +1766,7 @@ static void check_segacd_other_game(const sigil_sync_result *lunar) {
             root_put(&root, "scd_U.brm", changed, changed_len);
             int writes = root.writes;
             if (sigil_restore(&lunar_game.req, lunar->data, lunar->len, &r) != SIGIL_ERR_UNCOLLECTED || root.writes != writes) {
-                fail("segacd other game", "another game's save that changed since its collect was swapped away");
+                fail("segacd other game", "a restore went ahead over another game's save that changed since a collect");
             }
             sigil_sync_result_free(r);
             r = NULL;
@@ -1972,18 +1797,18 @@ static void check_segacd_region(void) {
     };
     for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
         game g;
-        make_game(&g, &root, "genesis_plus_gx", "segacd", CASES[i].content, SIGIL_SYNC_MANAGED);
+        make_game(&g, &root, "genesis_plus_gx", "segacd", CASES[i].content);
         if (CASES[i].region) add_option(&g, "genesis_plus_gx_region_detect", CASES[i].region);
         sigil_sync_result *r = NULL;
         int rc = sigil_collect(&g.req, &r);
-        if (rc != CASES[i].rc || (rc == SIGIL_OK && (r->holding != NULL) != CASES[i].holds)) {
+        if (rc != CASES[i].rc || (rc == SIGIL_OK && (r->unowned_count > 0) != CASES[i].holds)) {
             fail("segacd region", CASES[i].content);
         }
         sigil_sync_result_free(r);
     }
     root_put(&root, "scd_E.brm", multi, len);
     game g;
-    make_game(&g, &root, "genesis_plus_gx", "segacd", "Lunar.cue", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "genesis_plus_gx", "segacd", "Lunar.cue");
     sigil_sync_result *r = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_ERR_NOT_FOUND) fail("segacd region", "two region files and no region didn't refuse");
     sigil_sync_result_free(r);
@@ -2002,7 +1827,7 @@ static void check_unreadable_volume(const sigil_sync_result *lunar) {
         mem_root root = {0};
         root_put(&root, "4Mbit_cart.brm", blank, blank_len);
         game g;
-        make_game(&g, &root, "genesis_plus_gx", "segacd", LUNAR, SIGIL_SYNC_MANAGED);
+        make_game(&g, &root, "genesis_plus_gx", "segacd", LUNAR);
         add_option(&g, "genesis_plus_gx_system_bram", "per game");
         g.req.repair = repair;
         g.req.overwrite_local = 1;
@@ -2038,7 +1863,7 @@ static void check_segacd_unmanaged_replace(void) {
     root_put(&root, "scd_U.brm", vol, vol_len);
     static const char *const DW_IDS[] = { "G-6005" };
     game g;
-    make_game(&g, &root, "genesis_plus_gx", "segacd", "Dark Wizard (USA).cue", SIGIL_SYNC_UNMANAGED);
+    make_game(&g, &root, "genesis_plus_gx", "segacd", "Dark Wizard (USA).cue");
     g.req.game_ids = DW_IDS;
     g.req.game_id_count = 1;
     if (sigil_collect(&g.req, &seen) != SIGIL_OK || !seen->data) { fail("segacd replace", "collect failed"); goto done; }
@@ -2078,7 +1903,7 @@ static void check_segacd_unmanaged(const sigil_sync_result *lunar) {
     mem_root own = {0};
     root_put(&own, "Shining Force CD (USA).brm", small, small_len);
     game from;
-    make_game(&from, &own, "genesis_plus_gx", "segacd", sfcd, SIGIL_SYNC_UNMANAGED);
+    make_game(&from, &own, "genesis_plus_gx", "segacd", sfcd);
     add_option(&from, "genesis_plus_gx_system_bram", "per game");
     sigil_sync_result *unit = NULL;
     if (sigil_collect(&from.req, &unit) != SIGIL_OK || !unit->data) {
@@ -2092,7 +1917,7 @@ static void check_segacd_unmanaged(const sigil_sync_result *lunar) {
     mem_root root = {0};
     root_put(&root, "scd_U.brm", dw, dw_len);
     game g;
-    make_game(&g, &root, "genesis_plus_gx", "segacd", sfcd, SIGIL_SYNC_UNMANAGED);
+    make_game(&g, &root, "genesis_plus_gx", "segacd", sfcd);
     sigil_sync_result *r = NULL;
     if (sigil_restore(&g.req, unit->data, unit->len, &r) != SIGIL_ERR_UNCOLLECTED || root.writes != 0) {
         fail("segacd unmanaged", "a volume no collect saw took an inject");
@@ -2130,7 +1955,7 @@ static void check_segacd_unmanaged(const sigil_sync_result *lunar) {
         mem_root full = {0};
         root_put(&full, "scd_U.brm", multi, len);
         game crowded;
-        make_game(&crowded, &full, "genesis_plus_gx", "segacd", LUNAR, SIGIL_SYNC_UNMANAGED);
+        make_game(&crowded, &full, "genesis_plus_gx", "segacd", LUNAR);
         sigil_sync_result *looked = NULL;
         if (sigil_collect(&crowded.req, &looked) == SIGIL_OK) {
             use_state(&crowded, looked);
@@ -2157,8 +1982,8 @@ static void expect_same_restore(const char *where, const char *layout, const cha
                                 const uint8_t *unit, size_t unit_len) {
     mem_root from_old = {0}, from_unit = {0};
     game a, b;
-    make_game(&a, &from_old, layout, platform, content, SIGIL_SYNC_MANAGED);
-    make_game(&b, &from_unit, layout, platform, content, SIGIL_SYNC_MANAGED);
+    make_game(&a, &from_old, layout, platform, content);
+    make_game(&b, &from_unit, layout, platform, content);
     if (opt_key) {
         add_option(&a, opt_key, opt_value);
         add_option(&b, opt_key, opt_value);
@@ -2198,7 +2023,7 @@ static void check_argosy_uploads(const sigil_sync_result *lunar) {
         root_put(&root, RAYMAN ".srm", internal, int_len);
         root_put(&root, RAYMAN ".bcr", cart, cart_len);
         game g;
-        make_game(&g, &root, "mednafen_saturn", "saturn", RAYMAN ".cue", SIGIL_SYNC_MANAGED);
+        make_game(&g, &root, "mednafen_saturn", "saturn", RAYMAN ".cue");
         sigil_sync_result *unit = NULL;
         sigil_collect(&g.req, &unit);
         const char *names[] = { RAYMAN ".srm", RAYMAN ".bcr" };
@@ -2219,7 +2044,7 @@ static void check_argosy_uploads(const sigil_sync_result *lunar) {
         mem_root gz = {0};
         root_put(&gz, sf3_srm, sf3, sf3_len);
         root_put(&gz, sf3_bcr, sf3_cart, sf3_cart_len);
-        make_game(&g, &gz, "mednafen_saturn", "saturn", sf3_cue, SIGIL_SYNC_MANAGED);
+        make_game(&g, &gz, "mednafen_saturn", "saturn", sf3_cue);
         unit = NULL;
         sigil_collect(&g.req, &unit);
         const char *gz_names[] = { sf3_srm, sf3_bcr };
@@ -2234,7 +2059,7 @@ static void check_argosy_uploads(const sigil_sync_result *lunar) {
 
         mem_root single = {0};
         root_put(&single, "Hyper Duel (Japan).srm", duel, duel_len);
-        make_game(&g, &single, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue", SIGIL_SYNC_MANAGED);
+        make_game(&g, &single, "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue");
         unit = NULL;
         sigil_collect(&g.req, &unit);
         expect_same_restore("argosy saturn raw file", "mednafen_saturn", "saturn", "Hyper Duel (Japan).cue", NULL, NULL,
@@ -2279,8 +2104,8 @@ int main(void) {
     check_kronos();
     check_cart_only_unit_is_raw();
     check_cart_follows_option();
-    check_saturn_unmanaged();
-    check_saturn_swap_guard();
+    check_saturn_inject();
+    check_unowned_stay();
     check_unowned_changed();
     check_unopenable_volume();
     check_owner_precedence();
@@ -2290,15 +2115,13 @@ int main(void) {
     check_cart_too_small();
     check_kronos_beetle_cross();
     check_volume_files();
-    check_kept_companion_overflow();
+    check_shared_volume_full();
     check_yabasanshiro();
     check_yabause();
     check_name_table();
 
     sigil_sync_result *lunar = lunar_unit();
-    sigil_sync_result *held = NULL;
-    check_segacd_holding_and_claims(&held);
-    check_segacd_swap(held, lunar);
+    check_segacd_unclaimed_and_claims();
     check_segacd_other_game(lunar);
     check_segacd_region();
     check_segacd_unmanaged(lunar);
@@ -2310,7 +2133,6 @@ int main(void) {
         check_faulty_write("segacd faulty write", "genesis_plus_gx", "segacd", LUNAR, "genesis_plus_gx_system_bram",
                            "per game", lunar->data, lunar->len, first_set_byte);
     }
-    sigil_sync_result_free(held);
     sigil_sync_result_free(lunar);
 
     corpus_free(&g_saturn);

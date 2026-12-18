@@ -26,7 +26,7 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *t
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", title_id);
     snprintf(g->result.save_id, sizeof(g->result.save_id), "%s", save_id);
     g->ids[0] = title_id;
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = "wii";

@@ -36,7 +36,7 @@ static void make_game(game *g, mem_root *root, const char *layout, uint32_t feat
     g->result.platform = SIGIL_PLATFORM_GBA;
     g->result.features = features;
     g->ids[0] = "Game";
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = "gba";

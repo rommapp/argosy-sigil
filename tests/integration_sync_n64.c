@@ -38,7 +38,7 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *h
     snprintf(g->result.n64_md5, sizeof(g->result.n64_md5), "%s", MD5);
     snprintf(g->result.n64_md5_n64, sizeof(g->result.n64_md5_n64), "%s", MD5_N64);
     g->ids[0] = code;
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = "n64";
@@ -57,7 +57,6 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *h
 
 /* The restore reads the unit as stored under `name`, the artifact collect gave it. */
 static void stored_as(game *g, const char *name) {
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V4;
     g->req.unit_name = name;
 }
 

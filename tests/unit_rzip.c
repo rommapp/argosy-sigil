@@ -80,7 +80,7 @@ static void make_game(game *g, mem_root *root) {
     g->result.struct_version = SIGIL_RESULT_V4;
     g->result.platform = SIGIL_PLATFORM_GB;
     g->ids[0] = "LA";
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = "gambatte";
     g->req.save.platform = "gb";

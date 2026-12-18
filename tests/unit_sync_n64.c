@@ -42,7 +42,7 @@ static void make_game(game *g, mem_root *root, const char *layout) {
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", "NXXE");
     snprintf(g->result.n64_header, sizeof(g->result.n64_header), "%s", "GAME");
     g->ids[0] = "NXXE";
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = "n64";
@@ -67,7 +67,6 @@ static void make_game(game *g, mem_root *root, const char *layout) {
 }
 
 static void stored_as(game *g, const char *name) {
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V4;
     g->req.unit_name = name;
 }
 
@@ -248,8 +247,12 @@ static void check_restore_by_name(void) {
         }
         free(srm);
         srm = NULL;
-        if (!by_size && restore_srm(file, t->len, plain, SIGIL_SYNC_REQUEST_V3, &srm) != SIGIL_ERR_UNSUPPORTED_FORMAT) {
-            fail(t->where, "a V3 request's unit_name was read");
+        for (uint32_t old = 1; old < SIGIL_SYNC_REQUEST_V5; old++) {
+            if (restore_srm(file, t->len, plain, old, &srm) != SIGIL_ERR_INVALID_ARG || srm) {
+                fail(t->where, "a request laid out as sigil 1.x lays it out wasn't refused");
+            }
+            free(srm);
+            srm = NULL;
         }
         free(srm);
         free(file);

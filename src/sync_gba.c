@@ -217,7 +217,8 @@ int sigil_sync_collect_gba(sigil_sync_ctx *x, sigil_sync_result *r) {
             rc = sigil_zip_store(members, n, &r->data, &r->len);
             r->shape = SIGIL_SAVE_SHAPE_MULTI;
         }
-        sigil_sync_cart_artifact(x->req, r->shape == SIGIL_SAVE_SHAPE_MULTI ? ".zip" : ".srm", r);
+        sigil_sync_cart_name(x->req, r->shape == SIGIL_SAVE_SHAPE_MULTI ? ".zip" : ".srm", r->artifact,
+                             sizeof(r->artifact));
     }
     gba_free(&s);
     return rc;
@@ -314,10 +315,7 @@ int sigil_sync_restore_gba(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
     memset(&local, 0, sizeof(local));
     memset(&f, 0, sizeof(f));
     int rc = read_unit(features_of(x->req), unit, len, &in, r);
-    if (rc == SIGIL_OK) {
-        sigil_sync_cart_artifact(x->req, r->shape == SIGIL_SAVE_SHAPE_MULTI ? ".zip" : ".srm", r);
-        rc = sigil_sync_cart_file_of(x->req, &f);
-    }
+    if (rc == SIGIL_OK) rc = sigil_sync_cart_file_of(x->req, &f);
     if (rc == SIGIL_OK) rc = read_local(x->req, &f, &local);
     if (rc == SIGIL_OK) {
         identity_of(&in, r->identity_hash);

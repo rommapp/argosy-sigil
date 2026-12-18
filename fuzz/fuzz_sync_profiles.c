@@ -154,7 +154,7 @@ static void round_trip(root *r, const char *layout, const char *platform, const 
 
     sigil_sync_request req;
     memset(&req, 0, sizeof(req));
-    req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    req.struct_version = SIGIL_SYNC_REQUEST_V5;
     req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     req.save.layout = layout;
     req.save.platform = platform;

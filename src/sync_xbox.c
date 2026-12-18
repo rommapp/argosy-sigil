@@ -506,7 +506,7 @@ typedef struct {
 
 static int write_part(void *ctx, uint64_t off, const uint8_t *data, size_t len) {
     part_writer *w = (part_writer *)ctx;
-    return sigil_sync_write_at(w->req)(w->req->write_ctx, w->path, off, data, len) == 0 ? SIGIL_OK : SIGIL_ERR_IO;
+    return w->req->write_at(w->req->write_ctx, w->path, off, data, len) == 0 ? SIGIL_OK : SIGIL_ERR_IO;
 }
 
 static int check_part(void *ctx, uint64_t off, const uint8_t *data, size_t len) {
@@ -538,7 +538,7 @@ static int write_parts(const sigil_sync_ctx *x, drive *v) {
  * or reopen the file it had open. */
 static int write_drive(const sigil_sync_ctx *x, drive *v, const char *id, const char *identity) {
     int rc = sigil_sync_path_inside(v->path) ? SIGIL_OK : SIGIL_ERR_IO;
-    if (rc == SIGIL_OK && sigil_sync_write_at(x->req)) {
+    if (rc == SIGIL_OK && x->req->write_at) {
         sigil_fatx_close(v->fs);
         v->fs = NULL;
         sigil_disk_detach(v->disk);
@@ -584,7 +584,7 @@ int sigil_sync_restore_xbox(sigil_sync_ctx *x, const uint8_t *unit, size_t len, 
         return rc;
     }
     rc = files_identity(&incoming, r->identity_hash);
-    artifact_of(x, r);
+    r->shape = SIGIL_SAVE_SHAPE_FOLDER;
     if (rc == SIGIL_OK) rc = game_files(v.fs, id, &local);
     if (rc == SIGIL_ERR_DAMAGED) snprintf(r->problem, sizeof(r->problem), "%s", v.path);
     if (rc == SIGIL_OK) rc = files_identity(&local, local_identity);
@@ -598,7 +598,7 @@ int sigil_sync_restore_xbox(sigil_sync_ctx *x, const uint8_t *unit, size_t len, 
     if (rc == SIGIL_OK && !same) {
         /* Written back whole, in one write no stop shows half done, the new
          * saves may take the old ones' clusters; written in parts, they may not. */
-        if (!sigil_sync_write_at(x->req)) sigil_fatx_free_at_once(v.fs);
+        if (!x->req->write_at) sigil_fatx_free_at_once(v.fs);
         rc = stage_game(v.fs, id, &incoming, r);
         if (rc == SIGIL_ERR_DAMAGED) snprintf(r->problem, sizeof(r->problem), "%s", v.path);
         /* What is staged must read back as the unit before any of it is written. */

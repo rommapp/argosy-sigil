@@ -164,7 +164,7 @@ static void make_game(game *g, mem_root *root, uint32_t features) {
     g->result.platform = SIGIL_PLATFORM_GB;
     g->result.features = features;
     g->ids[0] = "Yellow";
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = "gambatte";
     g->req.save.platform = "gb";

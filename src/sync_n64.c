@@ -159,7 +159,7 @@ static void unit_artifact(const sigil_sync_request *req, const n64_save *s, sigi
     if (region >= 0) {
         snprintf(r->artifact, sizeof(r->artifact), "%s", n64_region_name(region));
     } else {
-        sigil_sync_cart_artifact(req, ".zip", r);
+        sigil_sync_cart_name(req, ".zip", r->artifact, sizeof(r->artifact));
     }
 }
 
@@ -392,7 +392,6 @@ int sigil_sync_restore_n64(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
     if (rc == SIGIL_OK && !neutral_members(in, members, r->identity_hash, NULL)) rc = SIGIL_ERR_NOT_FOUND;
     if (rc == SIGIL_OK) {
         r->shape = len >= 4 && sigil_read_le32(unit) == 0x04034b50u ? SIGIL_SAVE_SHAPE_MULTI : SIGIL_SAVE_SHAPE_SINGLE;
-        unit_artifact(x->req, in, r);
         rc = files_of(x->req, &f, r->problem);
     }
     if (rc == SIGIL_OK) rc = read_local(x->req, &f, local);

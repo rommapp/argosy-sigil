@@ -54,11 +54,11 @@ static void broken(const char *what) {
     abort();
 }
 
-/* Restores the input as a unit from RomM, and as a companion's unit, into a
- * root whose card holds the input too, then collects the root and restores
- * the collected units, with repair on so a damaged .vmp reaches the writer.
- * A restore that succeeds must collect back, without repair, to the same
- * game and companion saves, unchanged. */
+/* Restores the input as a unit from RomM into a root whose card holds the
+ * input too, then collects the root with a companion, whose saves the unit
+ * carries, and restores the collected unit, with repair on so a damaged .vmp
+ * reaches the writer. A restore that succeeds must collect back, without
+ * repair, to the same game saves, unchanged. */
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static const char *const listing[] = { "Game.srm" };
     static const char *const ids[] = { "SLUS-01334" };
@@ -75,7 +75,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 
     sigil_sync_request req;
     memset(&req, 0, sizeof(req));
-    req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    req.struct_version = SIGIL_SYNC_REQUEST_V5;
     req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     req.save.layout = "pcsx_rearmed";
     req.save.platform = "psx";
@@ -91,21 +91,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     req.repair = 1;
     req.write = root_write;
     req.write_ctx = &r;
-    sigil_sync_companion companion = { companion_ids, 1, data, size };
-    req.companions = &companion;
-    req.companion_count = 1;
+    sigil_sync_companion companion = { companion_ids, 1 };
 
     sigil_sync_result *out = NULL;
     sigil_restore(&req, data, size, &out);
     sigil_sync_result_free(out);
     out = NULL;
-    companion.unit = NULL;
-    companion.unit_len = 0;
+    req.companions = &companion;
+    req.companion_count = 1;
     if (sigil_collect(&req, &out) == SIGIL_OK && out->data) {
-        if (out->companion_count == 1 && out->companions[0].data) {
-            companion.unit = out->companions[0].data;
-            companion.unit_len = out->companions[0].len;
-        }
         sigil_sync_result *again = NULL, *back = NULL;
         if (sigil_restore(&req, out->data, out->len, &again) == SIGIL_OK) {
             req.state = again->state;
@@ -114,11 +108,6 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             if (sigil_collect(&req, &back) != SIGIL_OK) broken("collect after a restore failed");
             if (strcmp(back->identity_hash, out->identity_hash) != 0) broken("a restored unit collects back as other saves");
             if (back->changed) broken("a restored unit collects back as changed");
-            if (out->companion_count == 1 &&
-                (back->companion_count != 1 ||
-                 strcmp(back->companions[0].identity_hash, out->companions[0].identity_hash) != 0)) {
-                broken("a restored companion collects back as other saves");
-            }
         }
         sigil_sync_result_free(back);
         sigil_sync_result_free(again);

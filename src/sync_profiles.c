@@ -597,7 +597,6 @@ int sigil_sync_restore_profiles(sigil_sync_ctx *x, const sigil_layout_profiles *
         identity_of(u.parts, u.areas, u.count, -1, r->identity_hash);
         identity_of(l.parts, l.areas, l.count, -1, local_identity);
         r->shape = SIGIL_SAVE_SHAPE_FOLDER;
-        artifact_of(&s, r);
         rc = check_areas(x, &s, &u, &l, r, &already);
     }
     if (rc == SIGIL_OK && !already) rc = write_areas(x, &u, &l);
