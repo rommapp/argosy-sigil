@@ -1845,6 +1845,42 @@ static void check_unreadable_volume(const sigil_sync_result *lunar) {
     free(blank);
 }
 
+/* With system_bram per game and cart_bram per cart, content named
+ * 4Mbit_cart makes the internal volume {stem}.brm and the cart
+ * {cart_size}_cart.brm one file, which Genesis Plus GX opens for each
+ * (bram_load and bram_save in libretro/libretro.c at 51348f6). Collect and
+ * restore refuse naming it, with the file there or not, and write nothing. */
+static void check_segacd_one_file_two_volumes(const sigil_sync_result *lunar) {
+    size_t len = 0;
+    uint8_t *internal = segacd("lunar-ecc-brm", &len);
+    if (!internal || !lunar) { fail("one file two volumes", "setup failed"); free(internal); return; }
+    for (int present = 0; present < 2; present++) {
+        mem_root root = {0};
+        if (present) root_put(&root, "4Mbit_cart.brm", internal, len);
+        game g;
+        make_game(&g, &root, "genesis_plus_gx", "segacd", "4Mbit_cart.cue");
+        add_option(&g, "genesis_plus_gx_system_bram", "per game");
+        sigil_sync_result *seen = NULL, *r = NULL;
+        int rc = sigil_collect(&g.req, &seen);
+        if (rc != SIGIL_ERR_AMBIGUOUS || !seen || strcmp(seen->problem, "4Mbit_cart.brm") != 0) {
+            char msg[96];
+            snprintf(msg, sizeof(msg), "collect rc=%d with the file %s", rc, present ? "there" : "absent");
+            fail("one file two volumes", msg);
+        }
+        rc = sigil_restore(&g.req, lunar->data, lunar->len, &r);
+        if (rc != SIGIL_ERR_AMBIGUOUS || !r || strcmp(r->problem, "4Mbit_cart.brm") != 0 || root.writes != 0) {
+            char msg[96];
+            snprintf(msg, sizeof(msg), "restore rc=%d writes=%zu with the file %s", rc, (size_t)root.writes,
+                     present ? "there" : "absent");
+            fail("one file two volumes", msg);
+        }
+        sigil_sync_result_free(r);
+        sigil_sync_result_free(seen);
+        root_free(&root);
+    }
+    free(internal);
+}
+
 /* Into a shared volume that already holds the game's saves: the
  * game's saves the unit lacks go, the others are replaced, and another
  * game's save stays, though each Sega CD delete moves the saves after it. */
@@ -2127,6 +2163,7 @@ int main(void) {
     check_segacd_inject(lunar);
     check_segacd_replace();
     check_unreadable_volume(lunar);
+    check_segacd_one_file_two_volumes(lunar);
     check_corrupt_saves(lunar);
     check_argosy_uploads(lunar);
     if (lunar) {

@@ -3,7 +3,8 @@
  * restore: Genesis Plus GX's file, which stops at the last byte that isn't
  * 0xFF, and the file restore pads with 0xFF to PicoDrive's size give one
  * identity, PicoDrive's own 0x00 fill crosses as it is, and restore writes
- * each core's own form. */
+ * each core's own form. Also a Sega CD content name that makes one file two
+ * volumes. */
 #include "legacy_units.h"
 #include <stdio.h>
 
@@ -490,7 +491,27 @@ static void check_conflict(void) {
     free(theirs);
 }
 
+/* Sega CD content named 4Mbit_cart, with system_bram per game, makes
+ * Genesis Plus GX's internal volume and its shared cart one file: collect
+ * refuses naming it. integration_sync_volumes covers restore. */
+static void check_segacd_one_file_two_volumes(void) {
+    mem_root root = {0};
+    game g;
+    make_game(&g, &root, "segacd", "genesis_plus_gx");
+    g.req.save.content_path = "4Mbit_cart.cue";
+    sigil_save_option per_game = { "genesis_plus_gx_system_bram", "per game" };
+    g.req.save.options = &per_game;
+    g.req.save.option_count = 1;
+    sigil_sync_result *r = NULL;
+    if (sigil_collect(&g.req, &r) != SIGIL_ERR_AMBIGUOUS || !r || strcmp(r->problem, "4Mbit_cart.brm") != 0) {
+        fail("segacd one file two volumes", "collect didn't refuse naming 4Mbit_cart.brm");
+    }
+    sigil_sync_result_free(r);
+    root_free(&root);
+}
+
 int main(void) {
+    check_segacd_one_file_two_volumes();
     check_gpgx_to_picodrive();
     check_picodrive_to_gpgx();
     check_8bit_size();

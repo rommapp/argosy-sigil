@@ -97,7 +97,12 @@ on a shared volume stays in place.
 A volume file sigil can't read as what its path holds (no card magic, cut
 short, an internal volume where a cart goes) is damaged. Restore returns
 `SIGIL_ERR_NO_TARGET` for a `cart.ram` when the core's settings keep no
-cart file.
+cart file. Content named like the shared cart (`4Mbit_cart.cue`, with
+`system_bram` = `per game` and `cart_bram` = `per cart`) makes the internal
+`{stem}.brm` and the cart one file, which genesis_plus_gx opens as both
+volumes, each write replacing the other's. Collect and restore refuse with
+`SIGIL_ERR_AMBIGUOUS`, naming the file; the user changes one of the two
+options or renames the content.
 
 genesis_plus_gx picks `scd_E`, `scd_U` or `scd_J` by the disc's region.
 sigil takes the region from `genesis_plus_gx_region_detect` when it is

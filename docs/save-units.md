@@ -36,7 +36,7 @@ units.
 | `shape` | `SINGLE` one member travels raw; `MULTI` two or more travel as a flat zip with every member at the root; `FOLDER` a zip of the `save_id` folder. `NONE` when nothing is present. |
 | `members` | present members in archive order, each with its root-relative path, archive entry name, role and area (`ACCOUNT` or `DEVICE` on layouts with profiles, `NONE` elsewhere) |
 | `expected` | absent members the layout says this game should have: every applicable primary, plus the rtc member when `features` has `SIGIL_FEATURE_RTC` (never on GBA, whose cores keep no clock file) |
-| `unkeyed` | shared files seen in the root that belong to every game at once; reported, never bundled. A member template that expands to a shared file's path (a content stem of `4Mbit_cart` makes genesis_plus_gx's `{stem}.brm` the shared `4Mbit_cart.brm`) gives no member or expected file: the file stays here, and sync treats it as a volume every game shares |
+| `unkeyed` | shared files seen in the root that belong to every game at once; reported, never bundled. A member template that expands to a shared file's path (a content stem of `4Mbit_cart` makes genesis_plus_gx's `{stem}.brm` the shared `4Mbit_cart.brm`) gives no member or expected file: the file stays here, and sync refuses it as two volumes in one file ([Sega CD](platforms/segacd.md#sync)) |
 | `artifact` | the file name the unit travels under: the member's own name for `SINGLE`, the first member's name plus `.zip` for `MULTI`, `<key>.zip` for `FOLDER` |
 | `content_hash` | RomM `content_hash` of the artifact |
 | `identity_hash` | the same hash over the non-rtc members, so a clock tick alone does not read as a new save |

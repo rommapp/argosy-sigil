@@ -623,8 +623,8 @@ class SigilNoTargetException extends SigilException {
 }
 
 /// More than one file could be the card the emulator uses, more than one
-/// profile and none picked, or more than one emulator folder under the save
-/// root; [problem] names them, one per line, and [profiles] lists the
+/// profile and none picked, more than one emulator folder under the save
+/// root, or the options make one file two of the game's volumes; [problem] names them, one per line, and [profiles] lists the
 /// profiles. Nothing was written. When you don't know which profile the
 /// user plays as, ask them from [profiles] (or [listProfiles]) and pass
 /// `profile`.
