@@ -263,6 +263,8 @@ again; a save left unrecoverable keeps the card refused.
 | PS1, PS2, Saturn, Sega CD | | every corrupt save the listing names (`chain`) | An empty card file counts as no card, and so does one with
 every byte 0xFF, the erased card AetherSX2, NetherSX2 and ARMSX2 create for
 a slot never used: collect passes over it and restore may format it.
+A GBA save chip with every byte 0xFF counts as no save too
+([gba](platforms/gba.md#sync)).
 
 ## Writing and removing
 

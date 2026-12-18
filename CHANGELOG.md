@@ -88,6 +88,10 @@ for each client, from the calls it makes today.
   file two of the game's volumes, collect and restore refuse with
   `SIGIL_ERR_AMBIGUOUS`, naming it
   ([Sega CD](docs/platforms/segacd.md#sync)).
+- A GBA save chip with every byte 0xFF, which an emulator writes before the
+  game has saved, counts as no save: collect gives no unit, and restore
+  writes over it without `SIGIL_ERR_CONFLICT`
+  ([gba](docs/platforms/gba.md#sync)).
 - Kotlin: the JNI library links with 16 KiB page alignment, so it loads
   on Android 15 devices that use 16 KiB pages.
 - Collect and restore for a game that gained an id (a Saturn or Sega CD
