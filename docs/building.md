@@ -128,7 +128,13 @@ GitHub release holding:
   tarball or `git clone --recurse-submodules`.
 
 The draft stays unpublished until a maintainer publishes it. A tag with a
-pre-release suffix drafts a pre-release.
+pre-release suffix drafts a pre-release. The same job pushes
+`bindings/go/<tag>` at the tagged commit, the tag Go reads the nested
+module's versions from.
+
+Running the workflow by hand (`gh workflow run release.yml --ref <branch>`)
+builds and tests every package from that branch, named after the commit,
+and drafts no release.
 
 Every package carries `LICENSE` and `THIRD_PARTY_LICENSES`: the C
 archives and the AAR at their root, the wheels in their `.dist-info`.
@@ -151,14 +157,26 @@ A tag is `vMAJOR.MINOR.PATCH`, optionally followed by `-alpha.N`,
 CMake's `project()` takes numbers only, so a pre-release carries the
 version it leads to: `sigil_version()` and the CLI report `2.0.0` for
 `v2.0.0-rc.1`. The Dart plugin's podspec and Android build read their
-version from `pubspec.yaml`. Before tagging, run
-`python3 scripts/check_version.py <tag>`; the release's first job runs
-it with `--cli` against the CLI it builds and stops the release on any
-mismatch. Without a tag the script checks that the packages agree with
-`pubspec.yaml`, as the contract tests do.
+version from `pubspec.yaml`. `bindings/python/uv.lock` records the
+Python spelling too. `python3 scripts/set_version.py <tag>` writes the
+tag's spelling into all of these at once, and
+`python3 scripts/check_version.py <tag>` confirms them; the release's
+first job runs the check with `--cli` against the CLI it builds and stops
+the release on any mismatch. Without a tag the check confirms that the
+packages agree with `pubspec.yaml`, as the contract tests do.
 
 Integrator-facing changes go in [CHANGELOG.md](../CHANGELOG.md) before
-the tag.
+the tag. A pre-release and the release that follows it go out in this
+order:
+
+1. `python3 scripts/set_version.py v2.0.0-rc.1`, then
+   `python3 scripts/check_version.py v2.0.0-rc.1`.
+2. Commit the version change and tag that commit `v2.0.0-rc.1`. Pushing
+   the tag drafts the pre-release.
+3. `python3 scripts/set_version.py v2.0.0` and commit, so the branch
+   carries the release's own spelling again.
+4. Tag the commit that ships as `v2.0.0` once it passes
+   `python3 scripts/check_version.py v2.0.0`.
 
 The shared library has its dependencies built in. The static library
 doesn't: link every archive in `static/`, sigil first.

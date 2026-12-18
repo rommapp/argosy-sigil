@@ -30,6 +30,7 @@ LANGUAGES = ("kotlin", "python", "go", "dart")
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import check_version  # noqa: E402
+import set_version  # noqa: E402
 import third_party_licenses  # noqa: E402
 
 
@@ -221,6 +222,22 @@ def test_package_versions_spell_one_release():
     found = check_version.read_versions(ROOT)
     release = check_version.Release.from_tag(f"v{found['dart']}")
     assert check_version.mismatches(found, release) == []
+
+
+def test_set_version_spells_a_tag_in_every_package(tmp_path):
+    for package in check_version.PACKAGES:
+        copy = tmp_path / package.path
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes((ROOT / package.path).read_bytes())
+
+    candidate = check_version.Release.from_tag("v2.0.0-rc.1")
+    assert set_version.set_versions(candidate, tmp_path) == []
+    assert check_version.mismatches(check_version.read_versions(tmp_path), candidate) == []
+
+    committed = check_version.Release.from_tag(f"v{check_version.read_versions(ROOT)['dart']}")
+    assert set_version.set_versions(committed, tmp_path) == []
+    for package in check_version.PACKAGES:
+        assert (tmp_path / package.path).read_bytes() == (ROOT / package.path).read_bytes()
 
 
 def test_third_party_licenses_is_current():

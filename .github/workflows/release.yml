@@ -3,6 +3,12 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Builds every package from a branch without drafting a release.
+  workflow_dispatch:
+
+env:
+  # Names the packages: the tag, or the commit when the run has no tag.
+  RELEASE_NAME: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
 
 jobs:
   version:
@@ -20,7 +26,12 @@ jobs:
           cmake --build build --target sigil_cli
 
       - name: Check the versions
-        run: python3 scripts/check_version.py "$GITHUB_REF_NAME" --cli build/sigil
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            python3 scripts/check_version.py "$GITHUB_REF_NAME" --cli build/sigil
+          else
+            python3 scripts/check_version.py --cli build/sigil
+          fi
 
       - name: Check THIRD_PARTY_LICENSES against the sources
         run: python3 scripts/third_party_licenses.py --check
@@ -37,14 +48,14 @@ jobs:
 
       - name: Pack the checkout
         run: |
-          name="sigil-${GITHUB_REF_NAME}-source"
+          name="sigil-${RELEASE_NAME}-source"
           tar czf "$RUNNER_TEMP/$name.tar.gz" --exclude-vcs --sort=name --owner=0 --group=0 --numeric-owner \
             --transform "s,^\.,$name," .
           mv "$RUNNER_TEMP/$name.tar.gz" .
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sigil-${{ github.ref_name }}-source
+          name: sigil-${{ env.RELEASE_NAME }}-source
           path: sigil-*-source.tar.gz
           if-no-files-found: error
 
@@ -85,7 +96,7 @@ jobs:
       - name: Stage and package (Unix)
         if: runner.os != 'Windows'
         run: |
-          stage="sigil-${GITHUB_REF_NAME}-${{ matrix.slug }}"
+          stage="sigil-${RELEASE_NAME}-${{ matrix.slug }}"
           mkdir -p "$stage/include" "$stage/static" "$stage/shared"
           cp build-static/sigil "$stage/"
           cp build-static/libsigil*.a "$stage/static/"
@@ -98,7 +109,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          stage="sigil-${GITHUB_REF_NAME}-${{ matrix.slug }}"
+          stage="sigil-${RELEASE_NAME}-${{ matrix.slug }}"
           mkdir -p "$stage/include" "$stage/static" "$stage/shared"
           cp build-static/Release/sigil.exe "$stage/"
           cp build-static/Release/sigil*.lib "$stage/static/"
@@ -109,7 +120,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sigil-${{ github.ref_name }}-${{ matrix.slug }}
+          name: sigil-${{ env.RELEASE_NAME }}-${{ matrix.slug }}
           path: |
             sigil-*.tar.gz
             sigil-*.zip
@@ -181,22 +192,37 @@ jobs:
               [ $((align)) -ge 16384 ] || { echo "$abi has a LOAD segment aligned to $align"; exit 1; }
             done
           done
-          cp "$aar" "sigil-${GITHUB_REF_NAME}-android.aar"
-          zip -j "sigil-${GITHUB_REF_NAME}-android.aar" LICENSE THIRD_PARTY_LICENSES
+          cp "$aar" "sigil-${RELEASE_NAME}-android.aar"
+          zip -j "sigil-${RELEASE_NAME}-android.aar" LICENSE THIRD_PARTY_LICENSES
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sigil-${{ github.ref_name }}-android
+          name: sigil-${{ env.RELEASE_NAME }}-android
           path: sigil-*-android.aar
           if-no-files-found: error
 
   release:
     name: Draft GitHub release
     needs: [build, source, wheels, aar]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
+      # The Go module lives in bindings/go, so Go resolves its versions from
+      # tags named bindings/go/vX.Y.Z.
+      - name: Tag the Go module
+        run: |
+          go_tag="bindings/go/$GITHUB_REF_NAME"
+          if git ls-remote --exit-code --tags origin "refs/tags/$go_tag" >/dev/null; then
+            echo "$go_tag already exists"
+          else
+            git tag "$go_tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$go_tag"
+          fi
+
       - uses: actions/download-artifact@v4
         with:
           path: dist

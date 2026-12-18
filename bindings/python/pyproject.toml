@@ -18,8 +18,10 @@ dependencies = ["cffi>=1.15"]
 packages = ["sigil"]
 
 [tool.cibuildwheel]
-# One abi3 wheel per platform: build on the oldest supported CPython only.
-build = "cp310-*"
+# One abi3 wheel per platform, built on the oldest supported CPython. cibuildwheel
+# reuses an abi3 wheel for every later CPython it selects and runs the tests there,
+# so the wheel is tested on the oldest and the newest.
+build = ["cp310-*", "cp315-*"]
 archs = ["native"]
 before-build = [
     "cmake -B {project}/build-python -S {project} -DCMAKE_BUILD_TYPE=Release -DSIGIL_BUILD_CLI=OFF -DSIGIL_BUILD_TESTS=OFF",

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22.1)
 project(sigil-jni C)
 
 # Build sigil's C library by including its top-level CMakeLists. SIGIL_ROOT
-# defaults to ../../../.. so this AAR can sit inside the sigil repo at
+# defaults to ../../../../.. so this AAR can sit inside the sigil repo at
 # bindings/android/. Consumers vendoring sigil at a different path can
 # override SIGIL_ROOT via -DSIGIL_ROOT=... in their externalNativeBuild
 # arguments.

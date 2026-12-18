@@ -9,6 +9,7 @@ A tag is vMAJOR.MINOR.PATCH, optionally followed by -alpha.N, -beta.N or
     tag            v2.0.0-rc.1
     CMakeLists.txt 2.0.0        project() takes numbers only
     pyproject.toml 2.0.0rc1     PEP 440
+    uv.lock        2.0.0rc1     the editable argosy-sigil package's entry
     pubspec.yaml   2.0.0-rc.1   semver
     Kotlin AAR     2.0.0-rc.1   semver
 
@@ -48,6 +49,12 @@ class Package:
 PACKAGES = (
     Package("cmake", "CMakeLists.txt", r"^project\(sigil VERSION (\S+)", "numeric"),
     Package("python", "bindings/python/pyproject.toml", r'^version = "([^"]+)"', "pep440"),
+    Package(
+        "python-lock",
+        "bindings/python/uv.lock",
+        r'^name = "argosy-sigil"\nversion = "([^"]+)"',
+        "pep440",
+    ),
     Package("dart", "bindings/dart/pubspec.yaml", r"^version:\s*(\S+)", "semver"),
     Package("kotlin", "bindings/android/build.gradle.kts", r'^version = "([^"]+)"', "semver"),
 )
