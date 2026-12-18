@@ -456,7 +456,8 @@ typedef struct {
     size_t             member_count;
     sigil_save_member *expected;            /* absent: every applicable primary, and the rtc member when the cart has a clock */
     size_t             expected_count;
-    char             (*unkeyed)[SIGIL_SAVE_PATH_MAX]; /* shared files seen in the root; never bundled */
+    char             (*unkeyed)[SIGIL_SAVE_PATH_MAX]; /* shared files seen in the root, also when a member's
+                                                           template spells one; never bundled */
     size_t             unkeyed_count;
     char               artifact[SIGIL_SAVE_ENTRY_MAX]; /* file name the unit travels under */
     char               content_hash[33];    /* RomM content_hash of the artifact; empty when not hashed */
