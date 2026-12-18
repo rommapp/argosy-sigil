@@ -379,10 +379,14 @@ files that make up the game's save, and you package them yourself:
    When the emulator hasn't created a primary yet, `expected` gives its
    `path`.
 
-This path writes whole files, so it can't merge a game's saves into a
-shared memory card or a profile folder the way `sigil_restore` does. Use
-`sigil_collect` and `sigil_restore` wherever they cover the system. Hash
-rules: [save-units.md](../save-units.md#hash).
+This path writes whole files. That is safe for a file that holds one
+game's save, such as a cartridge or DS save, but it can't
+merge a game's saves into a shared memory card or a profile folder the way
+`sigil_restore` does. For a one-game file, `sigil_collect` adds only a
+conversion, and only where emulators store the same save differently
+([the rule](../sync.md#the-rule)). Use `sigil_collect` and `sigil_restore`
+wherever they cover the system. Hash rules:
+[save-units.md](../save-units.md#hash).
 
 ## Sync
 
