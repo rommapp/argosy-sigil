@@ -1,6 +1,6 @@
 name: argosy_sigil
 description: Identifies games from their ROMs and moves their saves for RomM clients, through the sigil C library.
-version: 2.0.0
+version: 2.0.0-rc.1
 repository: https://github.com/rommapp/argosy-sigil
 publish_to: none
 
