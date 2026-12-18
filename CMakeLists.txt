@@ -166,6 +166,7 @@ set(SIGIL_SOURCES
     src/save_layout.c
     src/save_unit.c
     src/save_profiles.c
+    src/save_folder.c
     src/card.c
     src/card_ps1.c
     src/card_ps2.c

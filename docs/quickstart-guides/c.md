@@ -204,9 +204,10 @@ other option values, such as Beetle Saturn's `.bkr` from a build older
 than its save-method option. Ask the user, or call again with each
 alternate's `options`; sigil never picks one itself.
 
-The listing has to recurse into folders as well as files, twelve levels
-below each of `sigil_save_layout_subdirs`, as the bindings' list helpers
-do. Sigil tells a PCSX2 folder card from a file card by its contents:
+`sigil_save_folder_open` builds the listing from a folder on disk
+([Upload and restore](#upload-and-restore)). A listing you build yourself
+has to recurse into folders as well as files, twelve levels below each of
+`sigil_save_layout_subdirs`, as the save folder does. Sigil tells a PCSX2 folder card from a file card by its contents:
 `memcards/Mcd001.ps2` is a folder card when the listing holds paths below
 it (`memcards/Mcd001.ps2/_pcsx2_superblock`), and a file card when it is
 listed alone.
@@ -267,10 +268,12 @@ int sigil_save_hash(
 
 typedef sigil_io *(*sigil_save_open_fn)(void *ctx, const char *relative_path);
 
-static sigil_io *open_member(void *ctx, const char *relative_path) {
-    char path[SIGIL_SAVE_PATH_MAX * 2];
-    snprintf(path, sizeof(path), "%s/%s", (const char *)ctx, relative_path);
-    return sigil_io_open_file(path);
+/* The save folder's open, for saves on disk: */
+sigil_save_request save = { .struct_version = SIGIL_SAVE_REQUEST_V1, .layout = layout };
+sigil_save_folder *folder = NULL;
+if (sigil_save_folder_open(root, &save, &folder) == SIGIL_OK) {
+    sigil_save_hash(unit, save.open, save.open_ctx);
+    sigil_save_folder_free(folder);
 }
 ```
 
@@ -292,10 +295,9 @@ storage and UI:
 
 ```c
 sigil_sync_request req = { .struct_version = SIGIL_SYNC_REQUEST_V5 };
-req.save = save_request;              /* as for sigil_save_resolve, with open set */
-req.write = write_file;               /* your callbacks, rooted at the save root */
-req.remove = remove_file;
-req.write_ctx = root;
+req.save = save_request;              /* as for sigil_save_resolve, listing left NULL */
+sigil_save_folder *folder = NULL;
+if (sigil_sync_folder_open(root, &req, &folder) != SIGIL_OK) return;   /* lists root, fills the callbacks */
 req.state = stored_state(game, &req.state_len);
 
 /* After the game closes: collect, upload what changed, then keep the state. */
@@ -330,11 +332,34 @@ if (rc == SIGIL_ERR_CONFLICT || rc == SIGIL_ERR_AMBIGUOUS) {
 }
 if (rc == SIGIL_OK) store_state(game, r->state, r->state_len);
 sigil_sync_result_free(r);
+sigil_save_folder_free(folder);
 ```
 
 Upload `data` under the name `artifact`; RomM computes the same
 `content_hash`. Pass back the `state` the last call returned every time,
 so sigil can tell a local change from its own last restore.
+
+The save folder is the default for saves in a folder on a local file
+system: it lists the root, reads, writes each file through a temporary
+file renamed over it, and refuses paths and links that leave the root
+([sync.md, Save folders](../sync.md#save-folders)). Open it once per
+call that lists, since the listing is taken when it opens.
+`sigil_save_folder_open` does the same for a `sigil_save_request` alone,
+for `sigil_save_resolve`, `sigil_save_hash` and `sigil_save_profiles`.
+Write your own `open`, `write`, `remove`, `write_at` and `write_from`
+only when the saves sit somewhere no path reaches.
+
+```c
+int sigil_sync_folder_open(
+    const char *root,             /* required. The save root, UTF-8, / or \ separated. It need not exist. */
+    sigil_sync_request *req,      /* required. Fills save.listing when it is NULL, save.open, save.open_ctx,
+                                     save.root_path when it is NULL, write, write_at, write_from, remove
+                                     and write_ctx. Clear write_at to have restore write whole files. */
+    sigil_save_folder **out       /* required. Free with sigil_save_folder_free once the call is done. */
+);                                /* SIGIL_ERR_IO when root is a file or can't be listed. */
+int sigil_save_folder_open(const char *root, sigil_save_request *req, sigil_save_folder **out);
+void sigil_save_folder_free(sigil_save_folder *folder);
+```
 
 ### Without collect and restore
 
