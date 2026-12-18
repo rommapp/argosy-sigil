@@ -7,6 +7,8 @@ and passes back. The calls and their fields are on each language's page
 ([C](quickstart-guides/c.md#sync), [Python](quickstart-guides/python.md#sync),
 [Go](quickstart-guides/go.md#sync), [Kotlin](quickstart-guides/kotlin.md#sync),
 [Dart](quickstart-guides/dart.md#sync)); this page has the rules they share.
+A client written for sigil 1.x starts with
+[Migrating to 2.0](migrating-to-v2.md).
 
 ## What syncs
 

@@ -136,12 +136,14 @@ conflicts), [CLI](docs/cli.md), [building and testing](docs/building.md).
 
 ## Status
 
-1.0. The C ABI is stable: function signatures and existing field layouts
-don't change. New fields go at the end of a struct behind a new
-`struct_version`, so a consumer built against an older header keeps
-working. Releases are tagged (`v1.0.0`); pin a tag or a commit.
+2.0. Within a major version the C ABI is stable. Function signatures and
+existing field layouts don't change, and new fields go at the end of a
+struct behind a new `struct_version`, so a consumer built against an older
+header keeps working. A major version may remove fields, as 2.0 did from
+the sync request and result. Releases are tagged (`v2.0.0`); pin a tag.
 [CHANGELOG.md](CHANGELOG.md) lists what each release changes for an
-application that calls sigil.
+application that calls sigil, and [Migrating to 2.0](docs/migrating-to-v2.md)
+walks a 1.x client through the move.
 
 ## Issues and contributing
 

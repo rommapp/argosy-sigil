@@ -14,22 +14,75 @@ for each client, from the calls it makes today.
 
 ### Breaking
 
-<!-- One entry per change a 1.x caller must act on: the call or field, what it does now, what to do. -->
-
+- The sync request is `SIGIL_SYNC_REQUEST_V5` and the result
+  `SIGIL_SYNC_RESULT_V4`; the sync calls refuse any other request version
+  with `SIGIL_ERR_INVALID_ARG`. Set the new constant and zero the request
+  before filling it. The bindings set it themselves.
+- `mode` and `sigil_sync_mode` are gone (`mode=` in Python, `Unmanaged`
+  in Go, `unmanaged` in Kotlin, `mode:` and `SigilSyncMode` in Dart).
+  Restore always injects the game's saves into a shared volume beside the
+  others, as an unmanaged restore did, and never swaps the volume. Delete
+  the argument.
+- `holding` and `holding_len` are gone. Unclaimed saves stay on their
+  volume, and `unowned` still names them; delete the code that stored or
+  uploaded `holding`.
+- Companions travel in the game's unit. On a card platform, collect
+  carries each companion's saves on the game's card in the game's own
+  unit; restore writes a carried save only where no save of its id is
+  there, and leaves carried saves out of `identity_hash`, `changed` and
+  the conflict check. `sigil_sync_companion.unit`, the result's
+  `companions` and `sigil_sync_companion_result` are gone, with their
+  forms in each binding (`SigilCompanion(unit=)`, `SigilCompanionResult`,
+  `Companion.Unit`, `CompanionResult`). Stop uploading companion units;
+  ones already on a server keep restoring under their own titles.
+- `companions` on a layout of plain files (a cart, a layout with
+  profiles, an Xbox drive) is `SIGIL_ERR_INVALID_ARG`; 1.x refused it only
+  on layouts with profiles.
+- Restore leaves `artifact` empty, and its `shape` and `content_hash`
+  describe the unit it received. Take a file name from the server's
+  stored name instead.
+- `SIGIL_ERR_UNCOLLECTED` sets `*out` and names the volume in `problem`,
+  and covers a shared Dreamcast VMU as well as Saturn and Sega CD volumes.
+  A C client frees the result as for the other refusals.
 - Go: the module is `github.com/rommapp/argosy-sigil/bindings/go/v2`.
   Change the import path, and point a `replace` directive at a checkout
   of the release tag ([Go quickstart](docs/quickstart-guides/go.md#0-add-the-module)).
+- Every package is versioned 2.0.0, and the shared library's SONAME is
+  `libsigil.so.2`. Pin the `v2.0.0` tag
+  ([building.md](docs/building.md#versions)).
 
 ### Changed
 
-<!-- Behaviour a caller sees differently without changing its calls. -->
-
+- A shared volume too full for the game's saves beside the others refuses
+  with `SIGIL_ERR_NO_SPACE`, naming the save. Saturn's 32 KiB internal
+  volume and a full VMU fill up this way. A shared volume no collect or
+  restore has seen refuses with `SIGIL_ERR_UNCOLLECTED`; collect first.
+- `restore_again` can follow any restore, not only an unmanaged one.
+- A save of another game inside a card platform's unit is carried and
+  seeds the card, where 1.x ignored it. Restore labels each save from the
+  unit, whatever `companions` the request lists.
+- `unit_name` is a hint. A one-file unit's bytes decide its kind: an N64
+  unit of 0x8000 bytes is a pak when its id block validates and SRAM
+  otherwise, and one of 0x20000 bytes is four paks or flash the same way,
+  where 1.x took the kind from the name and refused without one. The name
+  places a lone pak (pak 1 without one) and picks SRAM's and flash's byte
+  order (`.sra`, `.fla`, `.srm` word-swapped, anything else bus order). A
+  raw Saturn, Sega CD or Dreamcast volume goes to the device its name
+  gives, or the main one; its size never places it
+  ([sync.md](docs/sync.md#the-units-stored-name)).
+- A member template that spells a shared file's path (content named
+  `4Mbit_cart` under genesis_plus_gx) leaves that file in `unkeyed`, with
+  no member or expected file, and sync treats it as a volume every game
+  shares ([save-units.md](docs/save-units.md)). When the options make that
+  file two of the game's volumes, collect and restore refuse with
+  `SIGIL_ERR_AMBIGUOUS`, naming it
+  ([Sega CD](docs/platforms/segacd.md#sync)).
 - Kotlin: the JNI library links with 16 KiB page alignment, so it loads
   on Android 15 devices that use 16 KiB pages.
 - Collect and restore for a game that gained an id (a Saturn or Sega CD
   disc's product number, a `title_id` RomM now sends) take the state
-  sigil kept under the content's stem: saves claimed before stay the
-  game's, and its first restore is no false `SIGIL_ERR_CONFLICT`
+  sigil kept under the content's stem. Saves claimed before stay the
+  game's, and its first restore reports no false `SIGIL_ERR_CONFLICT`
   ([sync.md](docs/sync.md#state)).
 - Python, Go and Dart, and Kotlin given `PosixFileAccess`: a save root is
   listed, read and written by the C library's save folder
@@ -45,8 +98,23 @@ for each client, from the calls it makes today.
 
 ### Added
 
-<!-- New calls, fields, options, platforms and emulators. -->
-
+- A card platform's collect result lists in `other_ids` (`OtherIDs` in
+  Go, `otherIds` in Kotlin and Dart) the ids on the game's own card that
+  are neither the game's, a disc id in `game_ids`, nor a companion's, each
+  with its save count. Pass one in `companions` to carry its saves
+  ([sync.md](docs/sync.md#companions)).
+- `sigil_extract_from_path` reads an `.m3u` as the first disc it lists,
+  for PSX, PS2, Dreamcast, Saturn and Sega CD, dropping a double quote at
+  either end of an entry as yabause and Flycast do. `sigil_extract_discs`
+  and `sigil_discs_free` give every disc's result (`extract_discs`,
+  `ExtractDiscs`, `extractDiscs`); pass each `title_id` in `game_ids`
+  ([identification.md](docs/identification.md#playlists)).
+- `sigil_result_from_id` takes a Saturn or Sega CD product number as the
+  disc reader gives it (`T-17701G`, `G-6005-00`).
+- Save-name rows scanned from disc code: the table now covers 62 of the
+  282 Saturn discs and 15 of the 71 Sega CD sets in the test corpus
+  ([saturn](docs/platforms/saturn.md#open-items),
+  [segacd](docs/platforms/segacd.md#open-items)).
 - Prebuilt packages on each GitHub release, beside the C archives:
   - Python wheels for CPython 3.10 and later on Linux x86_64 and aarch64
     (glibc and musl), macOS arm64 and Windows x86_64;
@@ -68,4 +136,6 @@ for each client, from the calls it makes today.
 
 ### Migration
 
-See [Migrating to 2.0](docs/migrating-to-v2.md).
+[Migrating to 2.0](docs/migrating-to-v2.md) has each breaking change in C
+and every binding, the sync contract, and a checklist for Argosy, RomM and
+Batocera ES.
