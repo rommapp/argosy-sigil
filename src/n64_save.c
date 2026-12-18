@@ -67,6 +67,29 @@ void n64_pak_formatted(uint8_t out[N64_PAK_SIZE]) {
     memcpy(out + 0x200, out + 0x100, 0x100);
 }
 
+/* A pak's id block and its three copies (libdragon src/joybus/mempak.c
+ * __validate_header at e356bf3): the copies at 0x20, 0x60, 0x80 and 0xC0
+ * agree in their first 16 bytes, and in each the sum of its first 14
+ * big-endian words, kept to 16 bits, equals the word at 0x1C and 0xFFF2
+ * less the word at 0x1E. */
+bool n64_pak_valid(const uint8_t pak[N64_PAK_SIZE]) {
+    static const size_t ID_BLOCKS[] = { 0x20, 0x60, 0x80, 0xC0 };
+    if (memcmp(pak + 0x20, pak + 0x60, 16) != 0 || memcmp(pak + 0x80, pak + 0xC0, 16) != 0 ||
+        memcmp(pak + 0x20, pak + 0x80, 16) != 0) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(ID_BLOCKS) / sizeof(ID_BLOCKS[0]); i++) {
+        const uint8_t *block = pak + ID_BLOCKS[i];
+        uint32_t sum = 0;
+        for (size_t w = 0; w < 14; w++) sum += sigil_read_be16(block + 2 * w);
+        long checksum = (long)(sum & 0xFFFFu);
+        if (checksum != sigil_read_be16(block + 0x1C) || checksum != 0xFFF2L - (long)sigil_read_be16(block + 0x1E)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool written(const uint8_t *data, size_t len) {
     for (size_t i = 0; i < len; i++) {
         if (data[i] != 0x00 && data[i] != 0xFF) return true;

@@ -47,6 +47,9 @@ void n64_swap32(uint8_t *data, size_t len);
 /** A controller pak as mupen64plus formats a new one, serial all zero (as the libretro cores' first one). */
 void n64_pak_formatted(uint8_t out[N64_PAK_SIZE]);
 
+/** Whether `pak` holds a controller pak's id block that passes libdragon's check: what tells a pak from SRAM. */
+bool n64_pak_valid(const uint8_t pak[N64_PAK_SIZE]);
+
 /**
  * Takes one region from an emulator's file (`data`, `len` bytes, the order
  * the emulators store it). A short file reads as 0xFF past its end, as

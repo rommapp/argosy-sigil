@@ -442,6 +442,81 @@ static void check_conflict(void) {
     free(older);
 }
 
+/* Restores a lone file under `name` (NULL: none) into an empty libretro
+ * root; the .srm written, or NULL. */
+static uint8_t *restored_srm(const uint8_t *unit, size_t len, const char *name) {
+    mem_root root = {0};
+    game g;
+    make_game(&g, &root, "mupen64plus_next", "GAME", "NXXE");
+    if (name) stored_as(&g, name);
+    sigil_sync_result *w = NULL;
+    uint8_t *out = NULL;
+    mem_file *f = NULL;
+    if (sigil_restore(&g.req, unit, len, &w) == SIGIL_OK && (f = root_find(&root, "Game (USA).srm")) &&
+        f->len == N64_BLOB_SIZE) {
+        out = (uint8_t *)malloc(N64_BLOB_SIZE);
+        memcpy(out, f->data, N64_BLOB_SIZE);
+    }
+    sigil_sync_result_free(w);
+    root_free(&root);
+    return out;
+}
+
+/* Real saves tell a pak from SRAM by its id block: every pak the libretro
+ * cores formatted passes, no SRAM a game wrote does, and a lone real pak,
+ * SRAM file or four-pak .mpk restores where its bytes say with or without a
+ * name. */
+static void check_lone_by_content(void) {
+    static const char *const BLOBS[] = {
+        "sm64-retroarch", "banjo-retroarch", "cruisn-usa-mupen64plus-next", "1080-builtin", "majora-builtin",
+        "ssb-mupen64plus-next", "ssb-mupen64plus-next-older",
+    };
+    for (size_t i = 0; i < sizeof(BLOBS) / sizeof(BLOBS[0]); i++) {
+        size_t len = 0;
+        uint8_t *blob = sample(BLOBS[i], &len);
+        if (!blob) continue;
+        for (size_t p = 0; p < N64_PAKS; p++) {
+            if (!n64_pak_valid(blob + 0x800 + p * N64_PAK_SIZE)) fail(BLOBS[i], "a real pak fails the id block check");
+        }
+        if (n64_pak_valid(blob + 0x20800)) fail(BLOBS[i], "real SRAM passes the id block check");
+        free(blob);
+    }
+
+    size_t len = 0, sra_len = 0, mpk_len = 0;
+    uint8_t *cruisn = sample("cruisn-usa-mupen64plus-next", &len);
+    uint8_t *ssb = sample("ssb-mupen64plus-next", &len);
+    uint8_t *sra = corpus_sample(&g_manifest, "n64", "ssb-m64p-split-constructed", NULL, &sra_len);
+    uint8_t *mpk = corpus_sample(&g_manifest, "n64", "cruisn-usa-m64p-split-constructed", "Cruis'n USA.mpk", &mpk_len);
+    if (cruisn && ssb && sra && mpk) {
+        uint8_t *srm = restored_srm(cruisn + 0x800, N64_PAK_SIZE, NULL);
+        if (!srm || memcmp(srm + 0x800, cruisn + 0x800, N64_PAK_SIZE) != 0) fail("lone real pak", "not in pak 1");
+        free(srm);
+        srm = restored_srm(cruisn + 0x800, N64_PAK_SIZE, "SMASH BROTHERS.sra");
+        if (!srm || memcmp(srm + 0x800, cruisn + 0x800, N64_PAK_SIZE) != 0) fail("lone real pak as .sra", "not in pak 1");
+        free(srm);
+        srm = restored_srm(mpk, mpk_len, NULL);
+        if (!srm || memcmp(srm + 0x800, mpk, mpk_len) != 0) fail("real four-pak .mpk", "not in the four paks");
+        free(srm);
+        static const char *const SRA_NAMES[] = { "SMASH BROTHERS.sra", "Super Smash Bros. (USA) [2026-08-05_11-46-25].srm" };
+        for (size_t n = 0; n < 2; n++) {
+            srm = restored_srm(sra, sra_len, SRA_NAMES[n]);
+            if (!srm || memcmp(srm + 0x20800, ssb + 0x20800, N64_SRAM_SIZE) != 0) fail(SRA_NAMES[n], "real SRAM misplaced");
+            free(srm);
+        }
+        uint8_t *bus = (uint8_t *)malloc(sra_len);
+        memcpy(bus, sra, sra_len);
+        n64_swap32(bus, sra_len);
+        srm = restored_srm(bus, sra_len, NULL);
+        if (!srm || memcmp(srm + 0x20800, ssb + 0x20800, N64_SRAM_SIZE) != 0) fail("real SRAM, no name", "misplaced");
+        free(srm);
+        free(bus);
+    }
+    free(cruisn);
+    free(ssb);
+    free(sra);
+    free(mpk);
+}
+
 /* parallel_n64 keeps a loaded 64DD disk after the .srm's 0x48800 bytes: restore leaves it. */
 static void check_disk_tail(void) {
     size_t len = 0;
@@ -488,6 +563,7 @@ int main(void) {
     check_needs_remove();
     check_conflict();
     check_disk_tail();
+    check_lone_by_content();
     corpus_free(&g_manifest);
     printf("n64 sync: %d failures\n", g_fails);
     return corpus_exit(g_fails);

@@ -142,7 +142,7 @@ def test_a_goodname_names_the_first_mupen64plus_save():
         "1080 Snowboarding (JU) [!]-FA27089C" + ext for ext in (".eep", ".sra", ".fla", ".mpk")]
 
 
-def test_the_stored_name_says_a_32_kib_n64_unit_is_sram(tmp_path):
+def test_the_stored_name_picks_a_32_kib_n64_srams_byte_order(tmp_path):
     game = sigil.SigilResult.persisted("n64", "NTEA", "NTEA", 0)
     sram = bytes((i * 5 + 1) & 0xFF for i in range(0x8000))
     named = tmp_path / "named"
@@ -152,8 +152,9 @@ def test_the_stored_name_says_a_32_kib_n64_unit_is_sram(tmp_path):
     assert (named / "1080.srm").read_bytes()[0x20800:0x28800] == sram
     unnamed = tmp_path / "unnamed"
     unnamed.mkdir()
-    with pytest.raises(sigil.SigilUnsupportedFormatError):
-        sigil.restore(sram, game, "mupen64plus_next", "1080.z64", unnamed, overwrite_local=True)
+    sigil.restore(sram, game, "mupen64plus_next", "1080.z64", unnamed, overwrite_local=True)
+    swapped = b"".join(sram[i:i + 4][::-1] for i in range(0, len(sram), 4))
+    assert (unnamed / "1080.srm").read_bytes()[0x20800:0x28800] == swapped
 
 
 def test_extract_ignores_the_file_name_when_fallback_is_off(tmp_path):

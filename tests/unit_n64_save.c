@@ -47,6 +47,45 @@ static void check_formatted_pak(void) {
     free(s);
 }
 
+/* libdragon's id block check (mempak.c __validate_header at e356bf3): a
+ * formatted pak passes; a copy that disagrees, a wrong sum at 0x1C or 0x1E,
+ * blank SRAM of either fill, and a word at 0x1E past 0xFFF2 fail. */
+static void check_pak_valid(void) {
+    uint8_t *pak = (uint8_t *)malloc(N64_PAK_SIZE);
+    n64_pak_formatted(pak);
+    if (!n64_pak_valid(pak)) fail("pak valid", "a formatted pak");
+    static const size_t BREAK[] = { 0x20, 0x60, 0x80, 0xC0, 0x3C, 0x7E, 0x9C, 0xDE };
+    for (size_t i = 0; i < sizeof(BREAK) / sizeof(BREAK[0]); i++) {
+        n64_pak_formatted(pak);
+        pak[BREAK[i]] ^= 0x01;
+        if (n64_pak_valid(pak)) fail("pak valid", "a pak with one id block byte changed");
+    }
+    static const size_t SUMS[] = { 0x3C, 0x3E };
+    for (size_t i = 0; i < 2; i++) {
+        n64_pak_formatted(pak);
+        for (size_t at = 0x20; at < 0x100; at += 0x20) {
+            if (at == 0x40 || at == 0xA0 || at == 0xE0) continue;
+            pak[at - 0x20 + SUMS[i]] ^= 0x01;
+        }
+        if (n64_pak_valid(pak)) fail("pak valid", "a pak whose four copies agree on a wrong sum");
+    }
+    n64_pak_formatted(pak);
+    for (size_t at = 0x20; at < 0x100; at += 0x20) {
+        if (at == 0x40 || at == 0xA0 || at == 0xE0) continue;
+        memset(pak + at, 0, 0x20);
+        pak[at] = pak[at + 1] = 0xFF;
+        pak[at + 0x1C] = pak[at + 0x1D] = 0xFF;
+        pak[at + 0x1E] = 0xFF;
+        pak[at + 0x1F] = 0xF3;
+    }
+    if (n64_pak_valid(pak)) fail("pak valid", "a sum of 0xFFFF with 0xFFF3 at 0x1E, equal only modulo 0x10000");
+    memset(pak, 0xFF, N64_PAK_SIZE);
+    if (n64_pak_valid(pak)) fail("pak valid", "SRAM of 0xFF");
+    memset(pak, 0x00, N64_PAK_SIZE);
+    if (n64_pak_valid(pak)) fail("pak valid", "SRAM of 0x00");
+    free(pak);
+}
+
 /* SRAM is word-swapped on disk; the neutral form is bus order. */
 static void check_sram_order(void) {
     uint8_t *disk = (uint8_t *)malloc(N64_SRAM_SIZE);
@@ -143,6 +182,7 @@ static void check_names(void) {
 int main(void) {
     check_swap32();
     check_formatted_pak();
+    check_pak_valid();
     check_sram_order();
     check_presence();
     check_eeprom_size();

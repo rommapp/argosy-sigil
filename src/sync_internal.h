@@ -246,9 +246,10 @@ int sigil_sync_cart_read_zip(const uint8_t *unit, size_t len, size_t max_member,
  */
 int sigil_sync_collect_n64(sigil_sync_ctx *x, sigil_sync_result *r);
 /**
- * Restore on N64: a neutral unit, a zip of an emulator's files, one
- * emulator file the request's unit_name names, a libretro .srm or a lone
- * EEPROM file, written as the request's emulator keeps it.
+ * Restore on N64: a neutral zip, a zip of an emulator's files, or one file
+ * whose bytes say its kind (the request's unit_name only places a lone pak
+ * and picks SRAM's and flash's byte order), written as the request's
+ * emulator keeps it.
  */
 int sigil_sync_restore_n64(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
                            char local_identity[33]);

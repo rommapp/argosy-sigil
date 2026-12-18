@@ -615,7 +615,7 @@ void main() {
     expect(unit.expected.length, 4);
   });
 
-  test('the stored name says a 32 KiB N64 unit is SRAM', () {
+  test('the stored name picks a 32 KiB N64 SRAM unit\'s byte order', () {
     final game = SigilResult.persisted(platformSlug: 'n64', titleId: 'NTEA', saveId: 'NTEA', features: 0);
     final sram = Uint8List.fromList(List.generate(0x8000, (i) => (i * 5 + 1) & 0xFF));
     final root = tempDir().path;
@@ -625,8 +625,11 @@ void main() {
     expect(srm.sublist(0x20800, 0x28800), sram);
 
     final unnamed = tempDir().path;
-    expect(() => restore(sram, game, 'mupen64plus_next', '1080.z64', unnamed, overwriteLocal: true),
-        throwsA(isA<SigilUnsupportedFormatException>()));
+    restore(sram, game, 'mupen64plus_next', '1080.z64', unnamed, overwriteLocal: true);
+    final swapped = [
+      for (var i = 0; i < sram.length; i += 4) ...[sram[i + 3], sram[i + 2], sram[i + 1], sram[i]]
+    ];
+    expect(File('$unnamed/1080.srm').readAsBytesSync().sublist(0x20800, 0x28800), swapped);
   });
 
   test('locate reads no files, and hashSaves fills the hashes', () {
