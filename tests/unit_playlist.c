@@ -141,6 +141,7 @@ static int run(void) {
         || write_text("later-missing.m3u", "Disc 1.iso\ngone.iso\nsub/Disc 2.iso\n") != 0
         || write_text("first-missing.m3u", "gone.iso\nDisc 1.iso\n") != 0
         || write_text("empty.m3u", "#EXTM3U\n\n   \n") != 0
+        || write_text("quoted.m3u", "\"Disc 1.iso\"\r\n\"\"\n\"sub/Disc 2.iso\"\n") != 0
         || write_text("nested.m3u", "set.m3u\n") != 0
         || write_text("later-nested.m3u", "Disc 1.iso\nset.m3u\n") != 0
         || write_text("other-console.m3u", "Disc 1.iso\ndisc1.gdi\n") != 0) {
@@ -178,6 +179,9 @@ static int run(void) {
     const char *dc_ids[] = { "T-8111N", "T-8112N" };
     failed += expect_discs("Game.M3U", SIGIL_PLATFORM_AUTO, SIGIL_OK, dc_ids, 2, SIGIL_PLATFORM_DREAMCAST,
                            "every disc, platform from each");
+    const char *quoted_ids[] = { "T-1001G", "T-1002G" };
+    failed += expect_discs("quoted.m3u", SIGIL_PLATFORM_SATURN, SIGIL_OK, quoted_ids, 2, SIGIL_PLATFORM_SATURN,
+                           "quotes around an entry name the disc inside them");
     const char *later_ids[] = { "T-1001G", "", "T-1002G" };
     failed += expect_discs("later-missing.m3u", SIGIL_PLATFORM_SATURN, SIGIL_OK, later_ids, 3,
                            SIGIL_PLATFORM_SATURN, "a missing later disc gives no id");
