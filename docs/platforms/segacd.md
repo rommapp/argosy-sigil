@@ -117,4 +117,4 @@ Karlsson, used under the MIT license; the notice is in
 ## Open items
 
 - A `.m3u` isn't read for an id; extract each disc it lists.
-- The save-name table covers some games only: a scan of Saturn discs found the names a game writes for about 44% of them, and Sega CD is unmeasured. A save no name matches comes back in `holding` for the user to claim.
+- The save-name table has rows for 15 of the 71 complete Sega CD sets in the test corpus, 12 of them with a name no other product writes (three Wolf Team discs share `AISLE_LORD_`). A save no name matches comes back in `holding` for the user to claim. The rows come from real saves and from `scripts/scan_save_names.py`, which finds the file info a disc's sub CPU code passes to `BRMWRITE`, either stored whole on the disc or copied from the disc into the buffer it passes. The scan finds nothing on a disc that builds the file info any other way.

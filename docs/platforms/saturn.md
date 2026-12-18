@@ -112,5 +112,5 @@ cart file.
 ## Open items
 
 - A `.m3u` isn't read for an id; extract each disc it lists.
-- The save-name table covers some games only: a scan of Saturn discs found the names a game writes for about 44% of them, and Sega CD is unmeasured. A save no name matches comes back in `holding` for the user to claim.
+- The save-name table has rows for 62 of the 282 Saturn discs in the test corpus, 58 of them with a name no other product writes. A save no name matches comes back in `holding` for the user to claim. The rows come from real saves and from `scripts/scan_save_names.py`, which finds the names a disc's code copies into the BupDir it passes to `BUP_Write`. The scan finds nothing on a disc whose code builds the name somewhere it doesn't follow: in another function, in an overlay whose load address no pointer in it gives away, or behind a function pointer table.
 - ST-V under Kronos (`kronos/stv/{stem}.ram`) is not a Saturn volume and has no row.
