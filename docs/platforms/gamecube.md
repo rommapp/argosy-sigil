@@ -79,7 +79,7 @@ card or a GCI folder, and restore puts them into either; F-Zero GX's save
 is bound to the target card's serial on a raw card, as Dolphin binds it.
 Into a GCI folder, restore refuses with `SIGIL_ERR_NO_SPACE` a save Dolphin
 wouldn't load: Dolphin loads the running game's files first, then other
-games' (a companion's too) in name order while each leaves a tenth of the
+games' (a carried save's too) in name order while each leaves a tenth of the
 folder's blocks free, up to 112 saves, on a folder the size `MemoryCardSize`
 sets. Files are found by a `.gci` extension in any case.
 
@@ -98,7 +98,7 @@ GameCube-specific refusals, on top of the general ones in [Sync](../sync.md):
 
 | Code | When | `problem` |
 |---|---|---|
-| `SIGIL_ERR_REGION` | a GameCube companion's save is from another Dolphin region than the game | the save |
+| `SIGIL_ERR_REGION` | a GameCube carried save is from another Dolphin region than the game | the save |
 | `SIGIL_ERR_AMBIGUOUS` | more than one file could be the emulator's card and the options don't say which: Dolphin raw cards of two sizes with no `MemoryCardSize` | the files |
 | `SIGIL_ERR_EXISTS` | Dolphin's GCI folder holds other games' files under the name Dolphin gives a new save and each of its ten `0`-inserted forms, so Dolphin would write over one | the save |
 

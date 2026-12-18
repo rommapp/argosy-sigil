@@ -39,7 +39,7 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *s
     g->result.platform = SIGIL_PLATFORM_XBOX;
     snprintf(g->result.title_id, sizeof(g->result.title_id), "MS-004");
     snprintf(g->result.save_id, sizeof(g->result.save_id), "%s", save_id);
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = "xbox";
@@ -60,10 +60,7 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *s
     }
     /* The drive must be closed before it is written: a client may replace the file. */
     root->exclusive = 1;
-    if (g_parts) {
-        g->req.struct_version = SIGIL_SYNC_REQUEST_V2;
-        g->req.write_at = root_write_at;
-    }
+    if (g_parts) g->req.write_at = root_write_at;
 }
 
 /* ---- drives ------------------------------------------------------------------- */
@@ -344,7 +341,8 @@ static void check_restore(unsigned bits, unsigned compress_every, unsigned versi
           "restore didn't write the drive, once");
     CHECK(r && strcmp(r->identity_hash, unit->identity_hash) == 0 && strcmp(r->content_hash, unit->content_hash) == 0,
           where, "the restored hashes aren't the unit's");
-    CHECK(r && r->changed == 0 && strcmp(r->artifact, "4D530004.zip") == 0, where, "the result isn't the unit's");
+    CHECK(r && r->changed == 0 && !r->artifact[0] && r->shape == SIGIL_SAVE_SHAPE_FOLDER, where,
+          "the result doesn't describe the unit as received");
 
     xb_guest after;
     xb_tree tree;
@@ -649,7 +647,7 @@ static void check_refusals(void) {
 
     /* Companions go on cards and volumes. */
     static const char *const ids[] = { "MS-005" };
-    sigil_sync_companion companion = { ids, 1, NULL, 0 };
+    sigil_sync_companion companion = { ids, 1 };
     make_game(&game, &root, "xemu", HALO);
     game.req.companions = &companion;
     game.req.companion_count = 1;
@@ -1090,15 +1088,14 @@ static void check_parts_match_whole(unsigned bits, unsigned compress_every, bool
     /* A compressed cluster is written anew, whole, so only an image with plain clusters shows the saving. */
     CHECK(bits < 16 || compress_every == 1 || parts.part_bytes < before / 2, where, "the parts were most of the file");
 
-    /* A request from before write_at existed has no such field to read. */
     mem_root old = {0};
     put_drive(&old, DRIVE, &g, bits, compress_every, 3);
     make_game(&game, &old, "xemu", HALO);
-    game.req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    game.req.write_at = NULL;
     game.req.overwrite_local = 1;
     sigil_sync_result *r3 = NULL;
     CHECK(unit && sigil_restore(&game.req, unit->data, unit->len, &r3) == SIGIL_OK && old.parts == 0 && old.writes == 1,
-          where, "a V1 request was written in parts");
+          where, "a request without write_at was written in parts");
     g_parts = 0;
     sigil_sync_result_free(r3);
     sigil_sync_result_free(r2);

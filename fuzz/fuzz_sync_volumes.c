@@ -143,7 +143,7 @@ static void run_mode(const sync_mode *m, const uint8_t *data, size_t size) {
     r.count = 2;
     sigil_sync_request req;
     memset(&req, 0, sizeof(req));
-    req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    req.struct_version = SIGIL_SYNC_REQUEST_V5;
     req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     req.save.layout = m->layout;
     req.save.platform = m->platform;

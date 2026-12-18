@@ -169,7 +169,7 @@ int sigil_sync_collect_genesis(sigil_sync_ctx *x, sigil_sync_result *r) {
         r->data = ram;
         r->len = len;
         r->shape = SIGIL_SAVE_SHAPE_SINGLE;
-        sigil_sync_cart_artifact(x->req, ".srm", r);
+        sigil_sync_cart_name(x->req, ".srm", r->artifact, sizeof(r->artifact));
         ram = NULL;
     }
     free(ram);
@@ -183,7 +183,6 @@ int sigil_sync_restore_genesis(sigil_sync_ctx *x, const uint8_t *unit, size_t le
     int rc = read_unit(unit, len, &ram, &ram_len, r);
     if (rc != SIGIL_OK) return rc;
     identity_of(ram, ram_len, r->identity_hash);
-    sigil_sync_cart_artifact(x->req, ".srm", r);
 
     sigil_sync_cart_file f;
     uint8_t *local = NULL;
@@ -199,7 +198,7 @@ int sigil_sync_restore_genesis(sigil_sync_ctx *x, const uint8_t *unit, size_t le
         rc = SIGIL_ERR_CONFLICT;
     }
     if (rc == SIGIL_OK && !f.path[0]) {
-        snprintf(r->problem, sizeof(r->problem), "%s", r->artifact);
+        sigil_sync_cart_name(x->req, ".srm", r->problem, sizeof(r->problem));
         rc = SIGIL_ERR_NO_TARGET;
     }
     /* The same save in the other core's form is written again, so the file

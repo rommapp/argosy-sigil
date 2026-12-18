@@ -93,7 +93,7 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *p
     g->result.platform = sigil_platform_from_slug(platform);
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", save_id);
     snprintf(g->result.save_id, sizeof(g->result.save_id), "%s", save_id);
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = platform;
@@ -538,7 +538,7 @@ static void check_two_profiles(const sigil_sync_result *botw, const sigil_sync_r
     sigil_save_unit_free(unit);
 
     const char *const ids[] = { ACNH };
-    sigil_sync_companion companion = { ids, 1, NULL, 0 };
+    sigil_sync_companion companion = { ids, 1 };
     g.req.save.profile = EDEN_USER;
     g.req.companions = &companion;
     g.req.companion_count = 1;

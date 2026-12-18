@@ -45,4 +45,4 @@ emulator's source (2026-09-28).
 
 - HOME does not end a session. A sync client reads only after it sees the content close or the process die, and a kill leaves each file as it last reached disk.
 - For unload-only files (genesis_plus_gx BRAM, Kronos, Beetle Saturn `.smpc`, flycast VMUs) the last in-game save is lost if Android kills a backgrounded RetroArch.
-- Launching new content while earlier content is still loaded makes RetroArch unload the old core first, and that unload writes the old core's save files. A client that swaps a per-game volume in before launch has to be sure the previous content has closed, or the old core's unload overwrites the swapped-in volume.
+- Launching new content while earlier content is still loaded makes RetroArch unload the old core first, and that unload writes the old core's save files. A client that restores a per-game volume before launch has to be sure the previous content has closed, or the old core's unload overwrites the restored volume.

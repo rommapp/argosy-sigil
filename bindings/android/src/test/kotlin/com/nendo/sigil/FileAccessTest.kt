@@ -135,6 +135,25 @@ class FileAccessTest {
     }
 
     @Test
+    fun companionSavesTravelInTheGamesUnit() {
+        val from = source()
+        val alone = Sigil.collect(cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/source", fileAccess = from)
+        assertEquals(listOf("SCUS-94426" to 1), alone.otherIds.map { it.id to it.saves })
+        val carrying = Sigil.collect(cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/source",
+            companions = listOf(SigilCompanion(listOf("SCUS-94426"))), fileAccess = from)
+        assertEquals(alone.identityHash, carrying.identityHash)
+        assertTrue("the accepted id was still named", carrying.otherIds.isEmpty())
+
+        val to = MemoryAccess()
+        val restored = Sigil.restore(carrying.data!!, cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/target",
+            fileAccess = to)
+        assertEquals("", restored.artifact)
+        assertEquals(carrying.contentHash, restored.contentHash)
+        val card = Sigil.listCard("mem:/target/Chrono Cross.srm", to)
+        assertEquals(listOf("BASLUSP01041CROSS", "BASCUS-94426SLOTS"), card.entries.map { it.name })
+    }
+
+    @Test
     fun aListedFileThatWontReadIsAnIoError() {
         val from = source()
         from.unreadable = "Chrono Cross.srm"

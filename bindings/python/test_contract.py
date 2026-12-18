@@ -54,7 +54,7 @@ _JNI_CLASSES = {
     "SigilCardRepairEntry": "g_repair_entry_class",
     "SigilCardRepair": "g_repair_class",
     "SigilSyncResult": "g_sync_result_class",
-    "SigilCompanionResult": "g_companion_result_class",
+    "SigilOtherId": "g_other_id_class",
     "SigilSaveAlternate": "g_alternate_class",
     "SigilException": "g_exception_class",
     "NativeReadable": "g_native_readable_class",
@@ -139,7 +139,6 @@ _UNIT_FIELDS = {
 _SYNC_FIELDS = {
     "claimed": ("claimed", "claimed", "Claimed", "List<String> claimed ="),
     "overwrite local": ("overwriteLocal", "overwrite_local", "OverwriteLocal", "bool overwriteLocal ="),
-    "holding": ("holding", "holding", "Holding", "final Uint8List? holding;"),
     "unowned": ("unowned", "unowned", "Unowned", "final List<String> unowned;"),
     "restore again": ("restoreAgain", "restore_again", "RestoreAgain", "final bool restoreAgain;"),
     "hardcore marker": ("hardcoreMarker", "hardcore_marker", "HardcoreMarker", "final bool hardcoreMarker;"),
@@ -147,8 +146,10 @@ _SYNC_FIELDS = {
     "maker profile": ("makerProfile", "maker_profile", "MakerProfile", "final String makerProfile;"),
     "state": ("state", "state", "State", "final Uint8List state;"),
     "conflict": ("CONFLICT = -9", "SigilConflictError", "ErrConflict ", "class SigilConflictException"),
-    "companions": ("companions", "companions", "Companions", "final List<SigilCompanionResult> companions;"),
+    "companions": ("companions", "companions", "Companions", "List<SigilCompanion> companions ="),
     "companion game ids": ("gameIds", "game_ids", "GameIDs", "final List<String> gameIds;"),
+    "other ids": ("otherIds", "other_ids", "OtherIDs", "final List<SigilOtherId> otherIds;"),
+    "other id save count": ("val saves: Int", "saves: int", "Saves int", "final int saves;"),
     "problem": ("problem", "problem", "Problem:", "final String problem;"),
     "blocks short": ("blocksShort", "blocks_short", "BlocksShort", "final int blocksShort;"),
     "repair": ("repair", "repair", "Repair", "bool repair ="),
@@ -640,7 +641,6 @@ def _c_enum_names(enum: str, prefix: str) -> list[str]:
         ("SigilSaveArea", "sigil_save_area", "SIGIL_SAVE_AREA"),
         ("SigilCardFormat", "sigil_card_format", "SIGIL_CARD_FORMAT"),
         ("SigilCardDamage", "sigil_card_damage", "SIGIL_CARD_DAMAGE"),
-        ("SigilSyncMode", "sigil_sync_mode", "SIGIL_SYNC"),
     ],
 )
 def test_dart_enums_take_every_c_value(dart_enum, c_enum, prefix):

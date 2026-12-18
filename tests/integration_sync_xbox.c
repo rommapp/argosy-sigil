@@ -48,7 +48,7 @@ static void make_game(game *g, mem_root *root, const char *save_id) {
     g->result.struct_version = SIGIL_RESULT_V4;
     g->result.platform = SIGIL_PLATFORM_XBOX;
     snprintf(g->result.save_id, sizeof(g->result.save_id), "%s", save_id);
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = "xemu";
     g->req.save.platform = "xbox";
@@ -66,10 +66,7 @@ static void make_game(game *g, mem_root *root, const char *save_id) {
     g->req.save.options = &g->option;
     g->req.save.option_count = 1;
     root->exclusive = 1;
-    if (g_parts) {
-        g->req.struct_version = SIGIL_SYNC_REQUEST_V2;
-        g->req.write_at = root_write_at;
-    }
+    if (g_parts) g->req.write_at = root_write_at;
 }
 
 /* Puts sample `id`'s drive in `root`; false when the sample isn't on disk. */

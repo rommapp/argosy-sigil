@@ -31,7 +31,7 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *p
     g->result.platform = strcmp(platform, "gbc") == 0 ? SIGIL_PLATFORM_GBC : SIGIL_PLATFORM_GB;
     g->result.features = clock ? SIGIL_FEATURE_RTC : 0;
     g->ids[0] = content;
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = platform;

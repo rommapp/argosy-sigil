@@ -310,12 +310,11 @@ void main() {
 
   const segacdVolume = 'segacd/files/multi-titles-brm/Multiple titles.brm';
   final lunar = SigilResult.persisted(platformSlug: 'segacd', titleId: '', saveId: '', features: 0);
-  test('a Sega CD shared volume holds unclaimed saves back', () {
+  test('a Sega CD shared volume names its unclaimed saves', () {
     final root = tempDir().path;
     writeFiles(root, {'scd_U.brm': sample(segacdVolume)});
     final held = collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', root);
     expect(held.data, isNull);
-    expect(held.holding!.sublist(0, 4), ascii.encode('PK\x03\x04'));
     expect(held.unowned, contains('SFCD_DAT_09'));
     expect(held.unownedChanged, 0);
     final claimed = collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', root, claimed: ['SFCD_DAT_09']);
@@ -324,7 +323,7 @@ void main() {
     expect(claimed.unowned, hasLength(held.unowned.length - 1));
     expect(
       () => restore(claimed.data!, lunar, 'genesis_plus_gx', 'Lunar (USA).cue', root),
-      throwsSigil<SigilUncollectedException>(),
+      throwsSigil<SigilUncollectedException>((e) => e.problem == 'scd_U.brm'),
     );
   }, skip: missing(segacdVolume));
 
@@ -332,14 +331,11 @@ void main() {
     final source = tempDir().path, target = tempDir().path;
     writeFiles(source, {'scd_U.brm': sample(segacdVolume)});
     final claimed = collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', source, claimed: ['SFCD_DAT_09']);
-    final alone =
-        restore(claimed.data!, lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target, mode: SigilSyncMode.unmanaged);
-    final seen =
-        collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target, mode: SigilSyncMode.unmanaged, state: alone.state);
+    final alone = restore(claimed.data!, lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target);
+    final seen = collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target, state: alone.state);
     expect(seen.unowned, isEmpty);
     writeFiles(target, {'scd_U.brm': sample(segacdVolume)});
-    final later =
-        collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target, mode: SigilSyncMode.unmanaged, state: seen.state);
+    final later = collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target, state: seen.state);
     expect(later.unowned, isNotEmpty);
     expect(later.unownedChanged, later.unowned.length);
   }, skip: missing(segacdVolume));
@@ -442,25 +438,25 @@ void main() {
     );
   }, skip: missing(aceFolder));
 
-  test('companion saves go on the card and come back as their unit', () {
-    final prequel =
-        SigilResult.persisted(platformSlug: 'psx', titleId: 'SLUS-00453', saveId: 'SLUS-00453', features: 0);
+  test('companion saves travel in the game\'s unit', () {
     final sequel = SigilResult.persisted(platformSlug: 'psx', titleId: 'SLUS-01334', saveId: 'SLUS-01334', features: 0);
     final src = tempDir().path, target = tempDir().path, full = tempDir().path;
     writeFiles(src, {
-      'Prequel.srm': ps1Card([('BASLUS-00453LEGENDS', 1)]),
-      'Sequel.srm': ps1Card([('BASLUS-01334LEGENDS2', 1)]),
+      'Sequel.srm': ps1Card([('BASLUS-00453LEGENDS', 1), ('BASLUS-01334LEGENDS2', 1)]),
     });
-    final first = collect(prequel, 'pcsx_rearmed', 'Prequel.cue', src);
     final second = collect(sequel, 'pcsx_rearmed', 'Sequel.cue', src);
-    final restored = restore(second.data!, sequel, 'pcsx_rearmed', 'Sequel.cue', target, companions: [
-      SigilCompanion(gameIds: const ['SLUS-00453'], unit: first.data),
-    ]);
-    final back = collect(sequel, 'pcsx_rearmed', 'Sequel.cue', target, state: restored.state, companions: const [
+    expect(second.otherIds.map((o) => (o.id, o.saves)), [('SLUS-00453', 1)]);
+    final carrying = collect(sequel, 'pcsx_rearmed', 'Sequel.cue', src, companions: const [
       SigilCompanion(gameIds: ['SLUS-00453'])
     ]);
+    expect(carrying.identityHash, second.identityHash);
+    expect(carrying.otherIds, isEmpty);
+    final restored = restore(carrying.data!, sequel, 'pcsx_rearmed', 'Sequel.cue', target);
+    expect((restored.artifact, restored.contentHash), ('', carrying.contentHash));
+    expect(listCard('$target/Sequel.srm').entries, hasLength(2));
+    final back = collect(sequel, 'pcsx_rearmed', 'Sequel.cue', target, state: restored.state);
     expect(back.identityHash, second.identityHash);
-    expect(back.companions.map((c) => (c.identityHash, c.changed)), [(first.identityHash, false)]);
+    expect(back.changed, isFalse);
 
     writeFiles(full, {
       'Sequel.srm': ps1Card([('BASLUS-99999OTHER', 15)])

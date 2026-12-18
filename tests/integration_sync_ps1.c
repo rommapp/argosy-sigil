@@ -27,7 +27,7 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *c
     g->result.struct_version = SIGIL_RESULT_V3;
     g->result.platform = SIGIL_PLATFORM_PSX;
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", title_id);
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = "psx";
@@ -651,9 +651,10 @@ done:
     free(card);
 }
 
-/* A unit speaks only for its game: another game's save inside it isn't
- * placed, a unit with none of the game's saves is refused, and so is one
- * holding a broken save. The title id alone names the game's saves. */
+/* A unit says whose each save is: another game's save inside it is carried
+ * onto a card holding none of that id, a unit with none of the game's saves
+ * is refused, and so is one holding a broken save. The title id alone names
+ * the game's saves. */
 static void check_unit_rules(void) {
     size_t len = 0, mml1_len = 0, mml2_len = 0;
     uint8_t *card = sample("megaman-bad-link-mcd", &len);
@@ -676,7 +677,9 @@ static void check_unit_rules(void) {
         mem_file *f = root_find(&root, MML2_CARD);
         size_t got = 0;
         uint8_t *placed = f ? extract_named(f->data, "BASLUS-00453", &got) : NULL;
-        if (!f || placed) fail("unit rules", "another game's save inside the unit was placed");
+        if (!f || !placed || got != mml1_len || memcmp(placed, mml1, got) != 0) {
+            fail("unit rules", "another game's save inside the unit wasn't carried onto the card");
+        }
         free(placed);
     }
     sigil_sync_result_free(r);
@@ -857,14 +860,13 @@ static void check_broken_own_save(void) {
         game g;
         const char *id = own == 2 ? digimon_id : own == 1 ? "SLES-01726" : "SLUS-00001";
         make_game(&g, &root, "pcsx_rearmed", BUGS_CUE, id, own == 2 ? digimon_ids : own == 1 ? BUGS : OTHER, 1);
-        sigil_sync_companion bugs = { BUGS, 1, NULL, 0 };
+        sigil_sync_companion bugs = { BUGS, 1 };
         if (own == 2) {
             g.req.companions = &bugs;
             g.req.companion_count = 1;
         }
         sigil_sync_result *seen = NULL, *r = NULL;
         int collected = sigil_collect(&g.req, &seen);
-        if (own == 2) bugs.unit = unit, bugs.unit_len = PS1_CARD_SIZE;
         int restored = own ? sigil_restore(&g.req, own == 2 ? digimon : unit, PS1_CARD_SIZE, &r) : SIGIL_ERR_DAMAGED;
         if (own && (collected != SIGIL_ERR_DAMAGED || strcmp(seen->problem, BUGS_CARD) != 0 ||
                     restored != SIGIL_ERR_DAMAGED || root.writes != 0)) {

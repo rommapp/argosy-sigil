@@ -150,7 +150,7 @@ class XboxDriveTest {
         Sigil::class.java.getMethod(
             "restore\$default", Sigil::class.java, ByteArray::class.java, SigilResult::class.java, String::class.java,
             String::class.java, String::class.java, List::class.java, Map::class.java, List::class.java,
-            ByteArray::class.java, bool, bool, List::class.java, List::class.java, bool, String::class.java,
+            ByteArray::class.java, bool, List::class.java, List::class.java, bool, String::class.java,
             SigilFileAccess::class.java, Integer.TYPE, Any::class.java
         )
     }

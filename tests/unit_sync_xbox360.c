@@ -46,7 +46,7 @@ static void make_game(game *g, mem_root *root, const char *layout) {
     g->result.platform = SIGIL_PLATFORM_XBOX360;
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", TITLE);
     snprintf(g->result.save_id, sizeof(g->result.save_id), "%s", TITLE);
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = "xbox360";
@@ -185,7 +185,7 @@ static void check_collect(sigil_sync_result **unit) {
     if (!r || r->shape != SIGIL_SAVE_SHAPE_FOLDER || strcmp(r->artifact, TITLE ".zip") != 0 || !r->identity_hash[0]) {
         fail("collect", "shape, artifact or identity");
     }
-    if (!r || r->struct_version < SIGIL_SYNC_RESULT_V2 || r->maker_profile[0]) {
+    if (!r || r->struct_version != SIGIL_SYNC_RESULT_V4 || r->maker_profile[0]) {
         fail("collect", "Edge's headers hold XUID 0, so no maker");
     }
     *unit = r;

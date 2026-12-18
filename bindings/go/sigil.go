@@ -1449,10 +1449,9 @@ type SyncOptions struct {
 	Options        map[string]string
 	GameIDs        []string
 	State          []byte
-	Unmanaged      bool
 	OverwriteLocal bool
 	Claimed        []string    // Saturn, Sega CD, Dreamcast: names from Unowned the user said belong to this game.
-	Companions     []Companion // Games whose saves this game reads, in the order they go on.
+	Companions     []Companion // Collect: games whose saves this game reads, carried in its unit on a card.
 	Repair         bool        // Rebuild what ErrDamaged named, where sigil can.
 	Profile        string      // Layouts with profiles: the profile whose saves to take, by Profile.ID.
 	// Restore: write only the parts that change of a file every game's saves
@@ -1469,27 +1468,26 @@ type SyncOptions struct {
 }
 
 // Companion is a game whose saves this game reads, as a sequel reads its
-// prequel's. Unit is its unit from RomM for Restore, or nil to leave its
-// saves as they are.
+// prequel's. On a card platform Collect carries its saves in the game's unit;
+// on a volume platform the save-name table tells its saves on a shared volume
+// from unclaimed ones.
 type Companion struct {
 	GameIDs []string
-	Unit    []byte
 }
 
-// CompanionResult is what Collect found of a companion's saves with the
-// game's, as the companion's unit. Data is nil when none are there.
-type CompanionResult struct {
-	Data         []byte
-	ContentHash  string
-	IdentityHash string
-	Changed      bool
+// OtherID is an id on the game's own card that is neither the game's nor a
+// companion's, with the count of saves that carry it.
+type OtherID struct {
+	ID    string
+	Saves int
 }
 
 // ProblemError is an error of Collect or Restore that names what is at fault:
 // the save that didn't fit (ErrNoSpace, with BlocksShort the blocks it lacked,
 // 0 when the free blocks were there but a directory slot or a Dreamcast game
-// file's starting blocks weren't), the companion's save from another region
-// (ErrRegion), the damaged file (ErrDamaged), the unit member with no file to
+// file's starting blocks weren't), the carried save from another region
+// (ErrRegion), the volume that changed since the last collect
+// (ErrUncollected), the damaged file (ErrDamaged), the unit member with no file to
 // go in (ErrNoTarget), the files that could each be the emulator's card or the
 // profiles that could each take the saves, one per line (ErrAmbiguous), the
 // save Dolphin's GCI folder has no free name for (ErrExists), or the key of an
@@ -1515,7 +1513,8 @@ func (e *ProblemError) Error() string {
 func (e *ProblemError) Unwrap() error { return e.Err }
 
 // SyncResult is what Collect or Restore produced. Store State and pass it to
-// the next call for this game.
+// the next call for this game. Restore describes the unit as received: its
+// ContentHash and Shape, with Artifact empty.
 type SyncResult struct {
 	Artifact     string
 	Shape        SaveShape
@@ -1524,13 +1523,12 @@ type SyncResult struct {
 	IdentityHash string
 	Changed      bool
 	State        []byte
-	Holding      []byte            // Saturn, Sega CD, Dreamcast: zip of the saves on a shared volume with no known owner.
-	Unowned      []string          // The names of the saves in Holding.
-	RestoreAgain bool              // Unmanaged: the saves the last Restore wrote were overwritten.
-	Companions   []CompanionResult // Collect: one per SyncOptions.Companions, in order.
-	Profiles     []Profile         // Layouts with profiles: every profile the emulator lists.
-	Profile      string            // The profile whose saves were taken or written.
-	Alternates   []SaveAlternate   // Files other option values would take.
+	Unowned      []string        // Saturn, Sega CD, Dreamcast: the saves on a shared volume no owner rule gives a game.
+	RestoreAgain bool            // The saves the last Restore wrote were overwritten.
+	OtherIDs     []OtherID       // Collect, card platforms: ids on the game's own card no companion carries.
+	Profiles     []Profile       // Layouts with profiles: every profile the emulator lists.
+	Profile      string          // The profile whose saves were taken or written.
+	Alternates   []SaveAlternate // Files other option values would take.
 	// Restore: the unit ended in the hardcore marker Argosy appended to
 	// uploads before it used sigil. Restore left it out of the saves.
 	HardcoreMarker bool
@@ -1573,10 +1571,9 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 	var a cAllocs
 	defer a.free()
 	creq := (*C.sigil_sync_request)(a.alloc(C.sizeof_sigil_sync_request))
-	creq.struct_version = C.SIGIL_SYNC_REQUEST_V2
+	creq.struct_version = C.SIGIL_SYNC_REQUEST_V5
 	fillSaveRequest(&a, &creq.save, game, core, contentPath, listing, opts.Options, root, profile)
 	if opts.UnitName != "" {
-		creq.struct_version = C.SIGIL_SYNC_REQUEST_V4
 		creq.unit_name = a.str(opts.UnitName)
 	}
 	creq.game_ids = a.strings(opts.GameIDs)
@@ -1590,18 +1587,9 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 			k := &slots[i]
 			k.game_ids = a.strings(opts.Companions[i].GameIDs)
 			k.game_id_count = C.size_t(len(opts.Companions[i].GameIDs))
-			if unit := opts.Companions[i].Unit; unit != nil {
-				buf := a.alloc(C.size_t(len(unit) + 1))
-				copy(unsafe.Slice((*byte)(buf), len(unit)), unit)
-				k.unit = (*C.uint8_t)(buf)
-				k.unit_len = C.size_t(len(unit))
-			}
 		}
 		creq.companions = companions
 		creq.companion_count = C.size_t(n)
-	}
-	if opts.Unmanaged {
-		creq.mode = C.SIGIL_SYNC_UNMANAGED
 	}
 	if opts.OverwriteLocal {
 		creq.overwrite_local = 1
@@ -1660,38 +1648,31 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 	if cres.state != nil {
 		out.State = C.GoBytes(unsafe.Pointer(cres.state), C.int(cres.state_len))
 	}
-	if cres.holding != nil {
-		out.Holding = C.GoBytes(unsafe.Pointer(cres.holding), C.int(cres.holding_len))
-	}
 	for _, name := range unsafe.Slice(cres.unowned, cres.unowned_count) {
 		out.Unowned = append(out.Unowned, C.GoString(&name[0]))
 	}
-	for _, c := range unsafe.Slice(cres.companions, cres.companion_count) {
-		result := CompanionResult{
-			ContentHash:  C.GoString(&c.content_hash[0]),
-			IdentityHash: C.GoString(&c.identity_hash[0]),
-			Changed:      c.changed != 0,
-		}
-		if c.data != nil {
-			result.Data = C.GoBytes(unsafe.Pointer(c.data), C.int(c.len))
-		}
-		out.Companions = append(out.Companions, result)
+	for _, o := range unsafe.Slice(cres.other_ids, cres.other_id_count) {
+		out.OtherIDs = append(out.OtherIDs, OtherID{ID: C.GoString(&o.id[0]), Saves: int(o.saves)})
 	}
 	return out, nil
 }
 
 // Collect gathers game's saves under saveRoot into the unit that travels to
-// RomM. Store the returned State once the unit reached RomM. docs/quickstart-guides/go.md
+// RomM, each companion's saves on a card carried beside them. Store the
+// returned State once the unit reached RomM. docs/quickstart-guides/go.md
 // defines every input.
 func Collect(game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
 	return runSync(nil, game, core, contentPath, saveRoot, opts)
 }
 
-// Restore puts unit back under saveRoot and reads it back. Each of these
-// writes nothing: ErrConflict when the saves there changed since the last sync
-// and opts.OverwriteLocal is false; ErrUncollected when a shared volume holds
-// saves no collect has passed on yet; and, as a *ProblemError naming what is at
-// fault, ErrNoSpace, ErrRegion, ErrNoTarget, ErrAmbiguous, ErrDamaged unless
+// Restore puts unit back under saveRoot and reads it back. On a card platform
+// a save in the unit carrying another game's id is carried: written only where
+// no save of that id is there, and left out of the conflict check, whatever
+// opts.Companions lists. Each of these writes nothing: ErrConflict when the
+// saves there changed since the last sync and opts.OverwriteLocal is false;
+// and, as a *ProblemError naming what is at fault, ErrUncollected when a shared
+// volume changed since the last collect saw it, ErrNoSpace, ErrRegion,
+// ErrNoTarget, ErrAmbiguous, ErrDamaged unless
 // opts.Repair rebuilt it (a card sigil can't read stays ErrDamaged), and
 // ErrInvalidArg naming an option the emulator needs that opts lacks, which
 // Collect returns the same way.

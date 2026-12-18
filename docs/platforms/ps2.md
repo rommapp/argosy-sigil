@@ -86,7 +86,9 @@ nothing, when it must remove a file and `remove` is NULL. A path ending in
 '/' is a directory sigil emptied (a dropped PCSX2 save folder, which PCSX2
 would still show): remove it.
 
-General refusals and `companions` are in [sync](../sync.md).
+General refusals and `companions`, carried in the game's unit card, are in
+[sync](../sync.md#companions). `other_ids` leaves out the system saves
+(`BADATA-SYSTEM`, `BWNETCNF`), whose names carry no id.
 
 ## Open items
 

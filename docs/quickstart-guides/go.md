@@ -238,12 +238,7 @@ if res.Changed && res.Data != nil {
     if err := romm.UploadSave(game, res.Artifact, res.Data, res.ContentHash); err != nil {
         return err
     }
-    if res.Holding != nil {
-        if err := romm.UploadSave(game, "holding.zip", res.Holding, ""); err != nil {
-            return err
-        }
-    }
-    store.SetState(game, res.State) // only once every upload succeeded
+    store.SetState(game, res.State) // only once the upload succeeded
 }
 
 // Before the next launch: put the server's save back.
@@ -305,7 +300,8 @@ cards, GameCube cards and Dolphin's GCI folder, Saturn and Sega CD backup RAM,
 Dreamcast VMUs, the save folders the yuzu forks, Cemu, Vita3K and RPCS3
 keep per user profile, and PSP save folders work today. `Restore` returns
 `sigil.ErrNotFound` for a unit holding none of the game's saves, and
-ignores other games' saves inside a unit. The rules every system shares are
+carries other games' saves inside a card unit onto a card holding none of
+their id. The rules every system shares are
 in [sync.md](../sync.md); what a unit holds, how Saturn and Sega CD saves find
 their owner, and how genesis_plus_gx's region file is picked are on each
 system's page under [platforms/](../platforms/README.md). For Saturn and Sega CD, build the game with
@@ -316,9 +312,9 @@ sigil.Collect(game *Result, core, contentPath, saveRoot string, opts *SyncOption
 sigil.Restore(unit []byte, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error)
 
 type ProblemError struct {
-    Err         error   // sigil.ErrNoSpace, ErrRegion, ErrNoTarget, ErrAmbiguous, ErrDamaged, ErrExists
-                        // or ErrInvalidArg.
-    Problem     string  // The save, unit member or file at fault; for ErrAmbiguous the files, or the
+    Err         error   // sigil.ErrUncollected, ErrNoSpace, ErrRegion, ErrNoTarget, ErrAmbiguous, ErrDamaged,
+                        // ErrExists or ErrInvalidArg.
+    Problem     string  // The volume, save, unit member or file at fault; for ErrAmbiguous the files, or the
                         // profiles as "id name", one per line; for ErrInvalidArg the option's key.
     BlocksShort uint32  // ErrNoSpace: blocks the save lacked; 0 when the free blocks were there but a
                         // directory slot or a Dreamcast game file's starting blocks weren't.
@@ -332,14 +328,11 @@ type Profile struct {
 
 type Companion struct {
     GameIDs []string // The companion's ids, as for GameIDs.
-    Unit    []byte   // Restore: its unit from RomM, or nil to leave its saves as they are.
 }
 
-type CompanionResult struct {
-    Data         []byte // The companion's unit. nil when none of its saves are there.
-    ContentHash  string
-    IdentityHash string
-    Changed      bool   // IdentityHash differs from the companion's last sync.
+type OtherID struct {
+    ID    string // An id on the game's own card, neither the game's nor a companion's.
+    Saves int    // The saves on the card that carry it.
 }
 
 type SyncOptions struct {
@@ -347,31 +340,30 @@ type SyncOptions struct {
     Options        map[string]string // The core's current option values.
     GameIDs        []string          // Every id the game's saves may carry: all discs of a set.
     State          []byte            // What the last call returned for this platform and emulator.
-    Unmanaged      bool              // The game runs outside the caller.
     OverwriteLocal bool              // Restore: the user chose to replace saves that changed locally.
     Repair         bool              // Rebuild what ErrDamaged named, where sigil can.
     Claimed        []string          // Saturn, Sega CD, Dreamcast: names from Unowned the user gave this game.
-    Companions     []Companion       // Games whose saves this game reads, in the order they go on.
+    Companions     []Companion       // Collect: games whose saves this game reads, carried in its unit on a card.
     Profile        string            // Layouts with profiles: the profile whose saves to take.
     WritesParts    bool              // Restore: an Xbox drive image's changed parts alone, in place (sync.md).
     UnitName       string            // Restore: the file name RomM stored the unit under (sync.md).
 }
 
 type SyncResult struct {
-    Artifact     string    // File name the unit travels under.
-    Shape        SaveShape
+    Artifact     string    // Collect: file name the unit travels under; "" from Restore.
+    Shape        SaveShape // Of the unit Collect built, or Restore received.
     Data         []byte    // Collect: the unit. nil when the game has no saves.
-    ContentHash  string    // RomM content_hash of the unit.
-    IdentityHash string    // Over the saves themselves; placement and timestamps don't move it.
+    ContentHash  string    // RomM content_hash of the unit Collect built, or Restore received.
+    IdentityHash string    // Over the game's saves themselves; placement, timestamps and carried saves
+                           //   don't move it.
     Changed      bool      // IdentityHash differs from the last sync.
-    State        []byte    // Store it once every upload succeeded; pass it back next time.
-    Holding      []byte    // Saturn, Sega CD, Dreamcast: zip of the unclaimed saves on a shared volume.
-                           //   Managed: keep it until they're claimed (sync.md, "Unclaimed saves").
-    Unowned      []string  // The names of the saves in Holding, for the user to claim.
+    State        []byte    // Store it once the upload succeeded; pass it back next time.
+    Unowned      []string  // Saturn, Sega CD, Dreamcast: the saves on a shared volume no owner rule gives
+                           //   a game, for the user to claim. They stay on the volume.
     UnownedChanged int     // How many names at the front of Unowned are new or rewritten since the last collect.
-    RestoreAgain bool      // Unmanaged: the saves the last Restore wrote were overwritten.
+    RestoreAgain bool      // The saves the last Restore wrote were overwritten.
                            //   Restore again instead of uploading.
-    Companions   []CompanionResult // Collect: one per SyncOptions.Companions, in order.
+    OtherIDs     []OtherID         // Collect, card platforms: other ids on the game's own card.
     Profiles     []Profile         // Layouts with profiles: every profile the emulator lists.
     Profile      string            // The profile whose saves were taken or written; "" for none.
     MakerProfile string            // The profile the account saves' own records name as their maker
@@ -381,8 +373,9 @@ type SyncResult struct {
 }
 ```
 
-A companion's saves go on the game's card beside the game's own and stay
-out of the game's unit; [sync.md](../sync.md#companions) has the rules.
+A companion's saves on a card travel in the game's unit beside the game's
+own, outside its identity, and go back only where no save of their id is
+there; [sync.md](../sync.md#companions) has the rules.
 
 ### Refusals
 
@@ -396,9 +389,9 @@ what is at fault in `Problem`.
 | Error | Meaning | ProblemError |
 |---|---|---|
 | `ErrConflict` | the saves under `saveRoot` changed since the last sync; pass `OverwriteLocal` once the user agrees | |
-| `ErrUncollected` | a shared volume holds saves no collect has passed on yet; collect for the game that ran last first | |
+| `ErrUncollected` | the shared volume `Problem` names changed since the last collect; collect for the game that ran last first | yes |
 | `ErrNoSpace` | the saves don't fit; `BlocksShort` says by how much | yes |
-| `ErrRegion` | a companion's save is from another region | yes |
+| `ErrRegion` | a carried save is from another region | yes |
 | `ErrNoTarget` | the unit holds a volume or member with no file to go in | yes |
 | `ErrAmbiguous` | more than one card file or profile could take the saves; ask the user, then pass the choice | yes |
 | `ErrDamaged` | a file the saves are in is damaged; pass `Repair` once the user agrees | yes |

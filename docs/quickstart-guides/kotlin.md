@@ -231,8 +231,7 @@ val collected = Sigil.collect(game, core, content, root, state = store.state(gam
 val data = collected.data
 if (collected.changed && data != null) {
     romm.uploadSave(game, collected.artifact, data, collected.contentHash)
-    collected.holding?.let { romm.uploadSave(game, "holding.zip", it, null) }
-    store.setState(game, collected.state)     // only once every upload succeeded
+    store.setState(game, collected.state)     // only once the upload succeeded
 }
 
 // Before the next launch: put the server's save back.
@@ -289,7 +288,8 @@ cards, GameCube cards and Dolphin's GCI folder, Saturn and Sega CD backup RAM,
 Dreamcast VMUs, the save folders the yuzu forks, Cemu, Vita3K and RPCS3
 keep per user profile, and PSP save folders work today. `restore` raises `SigilException`
 with code `SigilException.NOT_FOUND` for a unit holding none of the game's
-saves, and ignores other games' saves inside a unit. The rules every system
+saves, and carries other games' saves inside a card unit onto a card holding
+none of their id. The rules every system
 shares are in [sync.md](../sync.md); what a unit holds, how Saturn and Sega CD
 saves find their owner, and how genesis_plus_gx's region file is picked are
 on each system's page under [platforms/](../platforms/README.md). For Saturn and Sega CD, build the
@@ -302,9 +302,8 @@ Sigil.collect(
     options: Map<String, String> = emptyMap(),
     gameIds: List<String> = emptyList(),    // Every id the game's saves may carry: all discs of a set.
     state: ByteArray? = null,               // What the last call returned for this platform and emulator.
-    unmanaged: Boolean = false,             // The game runs outside the caller.
     claimed: List<String> = emptyList(),    // Saturn, Sega CD, Dreamcast: names from `unowned` the user gave this game.
-    companions: List<SigilCompanion> = emptyList(),   // Games whose saves this game reads, in the order they go on.
+    companions: List<SigilCompanion> = emptyList(),   // Games whose saves this game reads, carried in its unit on a card.
     repair: Boolean = false,                // Rebuild what SigilException.DAMAGED named, where sigil can.
     profile: String? = null,                // Layouts with profiles: the profile whose saves to take.
     fileAccess: SigilFileAccess = PosixFileAccess,   // How sigil reads, writes and removes the files.
@@ -329,33 +328,30 @@ Sigil.restoreFrom(unitFile: File, /* restore's inputs */): SigilSyncResult
 
 class SigilCompanion(
     gameIds: List<String>,      // The companion's ids, as for gameIds.
-    unit: ByteArray? = null,    // restore: its unit from RomM, or null to leave its saves as they are.
 )
 
-class SigilCompanionResult(     // collect: one per companion, in request order.
-    data: ByteArray?,           // The companion's unit. null when none of its saves are there.
-    contentHash: String,
-    identityHash: String,
-    changed: Boolean,           // identityHash differs from the companion's last sync.
+class SigilOtherId(
+    id: String,                 // An id on the game's own card, neither the game's nor a companion's.
+    saves: Int,                 // The saves on the card that carry it.
 )
 
 class SigilSyncResult(
-    artifact: String,           // File name the unit travels under.
-    shape: SigilSaveUnit.Shape,
+    artifact: String,           // collect: file name the unit travels under; "" from restore.
+    shape: SigilSaveUnit.Shape, // Of the unit collect built, or restore received.
     data: ByteArray?,           // collect: the unit. null when the game has no saves.
-    contentHash: String,        // RomM content_hash of the unit.
-    identityHash: String,       // Over the saves themselves; placement and timestamps don't move it.
+    contentHash: String,        // RomM content_hash of the unit collect built, or restore received.
+    identityHash: String,       // Over the game's saves themselves; placement, timestamps and carried
+                                //   saves don't move it.
     changed: Boolean,           // identityHash differs from the last sync.
-    state: ByteArray,           // Store it once every upload succeeded; pass it back next time.
-    holding: ByteArray?,        // Saturn, Sega CD, Dreamcast: zip of the unclaimed saves on a shared volume.
-                                //   Managed: keep it until they're claimed (sync.md, "Unclaimed saves").
-    unowned: List<String>,      // The names of the saves in holding, escaped as SigilCardEntry.name
-                                //   is. Pass them to `claimed` as they are.
+    state: ByteArray,           // Store it once the upload succeeded; pass it back next time.
+    unowned: List<String>,      // Saturn, Sega CD, Dreamcast: the saves on a shared volume no owner rule
+                                //   gives a game, escaped as SigilCardEntry.name is. They stay on the
+                                //   volume; pass them to `claimed` as they are.
     unownedChanged: Int,        // How many names at the front of unowned are new or rewritten since
                                 //   the last collect.
-    restoreAgain: Boolean,      // Unmanaged: the saves the last restore wrote were overwritten.
+    restoreAgain: Boolean,      // The saves the last restore wrote were overwritten.
                                 //   Restore again instead of uploading.
-    companions: List<SigilCompanionResult>,
+    otherIds: List<SigilOtherId>, // collect, card platforms: other ids on the game's own card.
     profiles: List<SigilProfile>,   // Layouts with profiles: every profile the emulator lists.
     profile: String,            // The profile whose saves were taken or written; "" for none.
     alternates: List<SigilSaveAlternate>, // Listed files other option values would take, as on SigilSaveUnit.
@@ -371,8 +367,9 @@ data class SigilProfile(
 )
 ```
 
-A companion's saves go on the game's card beside the game's own and stay
-out of the game's unit; [sync.md](../sync.md#companions) has the rules.
+A companion's saves on a card travel in the game's unit beside the game's
+own, outside its identity, and go back only where no save of their id is
+there; [sync.md](../sync.md#companions) has the rules.
 
 A save too large to hold in memory (a folder of a gigabyte) syncs through
 files: `collectTo(null, ...)` to compare hashes, `collectTo(file, ...)` to
@@ -394,9 +391,9 @@ line escaped as `SigilCardEntry.name` is.
 | Code | Meaning |
 |---|---|
 | `CONFLICT` | the saves under `saveRoot` changed since the last sync; pass `overwriteLocal = true` once the user agrees |
-| `UNCOLLECTED` | a shared volume holds saves no collect has passed on yet; collect for the game that ran last first |
+| `UNCOLLECTED` | the shared volume `problem` names changed since the last collect; collect for the game that ran last first |
 | `NO_SPACE` | the saves don't fit; `blocksShort` says by how much |
-| `REGION` | a companion's save is from another region |
+| `REGION` | a carried save is from another region |
 | `NO_TARGET` | the unit holds a volume or member with no file to go in |
 | `AMBIGUOUS` | more than one card file or profile could take the saves; `profiles` lists the profiles, so ask the user and pass the choice |
 | `DAMAGED` | a file the saves are in is damaged; pass `repair = true` once the user agrees |

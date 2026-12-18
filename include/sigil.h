@@ -35,13 +35,11 @@ extern "C" {
 #define SIGIL_SAVE_REQUEST_V1 1u
 #define SIGIL_SAVE_UNIT_V1    1u
 #define SIGIL_CARD_LISTING_V1 1u
-#define SIGIL_SYNC_REQUEST_V1 1u
-#define SIGIL_SYNC_REQUEST_V2 2u   /* adds write_at */
-#define SIGIL_SYNC_REQUEST_V3 3u   /* adds write_from */
-#define SIGIL_SYNC_REQUEST_V4 4u   /* adds unit_name */
-#define SIGIL_SYNC_RESULT_V1  1u
-#define SIGIL_SYNC_RESULT_V2  2u
-#define SIGIL_SYNC_RESULT_V3  3u   /* adds unit_size */
+/* The sync request and result as sigil 2.0 lays them out. Earlier versions
+ * held fields 2.0 removed, so sync calls refuse any other struct_version with
+ * SIGIL_ERR_INVALID_ARG. */
+#define SIGIL_SYNC_REQUEST_V5 5u
+#define SIGIL_SYNC_RESULT_V4  4u
 #define SIGIL_UNIT_SINK_V1    1u
 #define SIGIL_SUPPORT_V1  1u
 #define SIGIL_OPTIONS_V1  1u
@@ -683,39 +681,28 @@ typedef struct {
     void    *ctx;
 } sigil_unit_sink;
 
-typedef enum {
-    SIGIL_SYNC_MANAGED = 0,   /* the caller launches the game and calls collect after it closes */
-    SIGIL_SYNC_UNMANAGED      /* the game runs outside the caller, which syncs on its own schedule */
-} sigil_sync_mode;
-
-/* Another game whose saves the game reads, as a sequel reads its prequel's:
- * its saves go on the game's card or volume beside the game's own. */
+/* Another game whose saves the game reads, as a sequel reads its prequel's.
+ * On a card platform collect carries its saves on the game's card in the
+ * game's unit; on a volume platform the save-name table tells its saves on a
+ * shared volume from unclaimed ones, and they stay on the volume. */
 typedef struct {
     const char *const *game_ids;   /* the companion's ids, as for the game's own game_ids; at least one */
     size_t             game_id_count;
-    const uint8_t     *unit;       /* restore: the companion's unit from RomM, or NULL to leave its saves as they are */
-    size_t             unit_len;
 } sigil_sync_companion;
 
-/* What collect found of a companion's saves on the game's cards or volumes. */
+/* An id on the game's own card that is neither the game's nor a companion's. */
 typedef struct {
-    uint8_t *data;                 /* the companion's unit; NULL when none of its saves are there */
-    size_t   len;
-    char     content_hash[33];
-    char     identity_hash[33];
-    int      changed;              /* 1 when identity_hash differs from the companion's last sync */
-} sigil_sync_companion_result;
+    char   id[SIGIL_CARD_OWNER_MAX];
+    size_t saves;                  /* the saves on the card that carry it */
+} sigil_sync_other_id;
 
 typedef struct {
-    uint32_t              struct_version;   /* SIGIL_SYNC_REQUEST_V4; _V3 for a request that ends before unit_name,
-                                               _V2 for one that ends before write_from, _V1 for one that ends
-                                               before write_at */
-    sigil_save_request    save;             /* the emulator, content, options and save root; save.open is required */
+    uint32_t              struct_version;   /* SIGIL_SYNC_REQUEST_V5 */
+    sigil_save_request    save;            /* the emulator, content, options and save root; save.open is required */
     const char *const    *game_ids;         /* every id the game's saves may carry, as disc identification reports
                                                them: all discs of a set, and PCSX2's memcardFilters for PS2 */
     size_t                game_id_count;
-    int                   mode;             /* sigil_sync_mode */
-    const uint8_t        *state;            /* the blob the last call returned, or NULL */
+    const uint8_t        *state;           /* the blob the last call returned, or NULL */
     size_t                state_len;
     int                   overwrite_local;  /* restore: the user chose to replace saves that changed locally */
     sigil_save_write_fn   write;            /* restore: writes a file of the save root. Paths given to write and
@@ -731,67 +718,62 @@ typedef struct {
                                                SIGIL_ERR_INVALID_ARG, writing nothing, when it must remove one and
                                                this is NULL. A path ending in '/' names a directory sigil emptied
                                                (a dropped PCSX2 save folder): remove the directory */
-    const sigil_sync_companion *companions; /* games whose saves this game reads, in the order they go on.
-                                               SIGIL_ERR_INVALID_ARG on a layout with profiles */
+    const sigil_sync_companion *companions; /* collect: games whose saves this game reads (sigil_sync_companion).
+                                               Restore takes the carried saves from the unit and reads none of
+                                               these. SIGIL_ERR_INVALID_ARG on a layout of plain files */
     size_t                companion_count;
     int                   repair;           /* 1 to rebuild the damaged structures that SIGIL_ERR_DAMAGED
                                                named, instead of refusing */
-    sigil_save_write_at_fn write_at;        /* restore, optional, read when struct_version is SIGIL_SYNC_REQUEST_V2:
-                                               writes part of a file of the save root, called with write_ctx. Where
-                                               every game's saves sit inside one large file (an Xbox hard-disk image),
-                                               restore writes only the parts of it that change, in place, and reads
-                                               them back. NULL, or a V1 request, has restore hand the whole file to
-                                               `write` instead. A restore that stops between two of these writes (the
+    sigil_save_write_at_fn write_at;        /* restore, optional: writes part of a file of the save root, called
+                                               with write_ctx. Where every game's saves sit inside one large file (an
+                                               Xbox hard-disk image), restore writes only the parts of it that
+                                               change, in place, and reads them back. NULL has restore hand the
+                                               whole file to `write` instead. A restore that stops between two of these writes (the
                                                process ends, the power goes, or a write fails) leaves every reference
                                                in the image counted and every chain on the drive whole, each of the
                                                game's save folders on it either as it was or as the unit has it; space
                                                nothing refers to is all it can leave behind (docs/platforms/xbox.md,
                                                "Writing in parts") */
-    sigil_save_write_from_fn write_from;    /* restore, optional, read when struct_version is SIGIL_SYNC_REQUEST_V3 or
-                                               later: writes a file of the save root from a stream, called with
-                                               write_ctx. On a layout with profiles, restore hands each unit member
-                                               to it as a stream over the unit, so no member is held whole in
-                                               memory, and reads the file back in chunks to check its length and
-                                               MD5. NULL, or an older request, has restore read each member whole
-                                               and hand it to `write` */
-    const char           *unit_name;        /* restore, optional, read when struct_version is SIGIL_SYNC_REQUEST_V4:
-                                               the file name the unit was stored under (RomM's file_name), as the
+    sigil_save_write_from_fn write_from;    /* restore, optional: writes a file of the save root from a stream,
+                                               called with write_ctx. On a layout with profiles, restore hands each
+                                               unit member to it as a stream over the unit, so no member is held
+                                               whole in memory, and reads the file back in chunks to check its
+                                               length and MD5. NULL has restore read each member whole and hand it
+                                               to `write` */
+    const char           *unit_name;        /* restore, optional: the file name the unit was stored under (RomM's
+                                               file_name), as the
                                                server reports it. A unit of one raw file says by its name alone
                                                what it holds where its bytes can't: an N64 unit of 0x8000 bytes is
                                                SRAM as `.sra` and controller pak 1 as `.mpk`, and a Saturn, Sega CD
                                                or Dreamcast volume is the device its name ends in. Only the name's
                                                end is read (its extension, or a layout file name's tail), so text a
-                                               server adds in front of the extension doesn't matter. NULL, or an
-                                               older request, has restore read the unit by its bytes alone */
+                                               server adds in front of the extension doesn't matter. NULL has
+                                               restore read the unit by its bytes alone */
 } sigil_sync_request;
 
 typedef struct {
-    uint32_t  struct_version;                  /* SIGIL_SYNC_RESULT_V3 */
-    char      artifact[SIGIL_SAVE_ENTRY_MAX];  /* the file name the unit travels under */
-    int       shape;                           /* sigil_save_shape */
+    uint32_t  struct_version;                  /* SIGIL_SYNC_RESULT_V4 */
+    char      artifact[SIGIL_SAVE_ENTRY_MAX];  /* collect: the file name the unit travels under; empty from restore */
+    int       shape;                           /* sigil_save_shape of the unit collect built, or restore received */
     uint8_t  *data;                            /* sigil_collect: the unit to upload; NULL when the game has no saves.
                                                   sigil_collect_to: always NULL, the unit went to the sink */
     size_t    len;
-    char      content_hash[33];                /* RomM content_hash of the unit */
-    char      identity_hash[33];               /* hash over the saves themselves, unmoved by timestamps and placement */
+    char      content_hash[33];                /* RomM content_hash of the unit collect built, or restore received */
+    char      identity_hash[33];               /* hash over the game's saves themselves, unmoved by timestamps and
+                                                  placement; carried saves are left out */
     int       changed;                         /* 1 when identity_hash differs from the last sync */
     int       conflict;                        /* restore: 1 when it wrote nothing because local saves changed */
     uint8_t  *state;                           /* store it once every upload succeeded; pass it back next time */
     size_t    state_len;
-    uint8_t  *holding;                         /* collect, Saturn, Sega CD and Dreamcast: a zip of the unclaimed
-                                                  saves on a shared volume (no known owner), one member per volume
-                                                  named as in a unit ("backup.ram", "cart.ram", "vmu_A1.bin"); NULL
-                                                  when none. Managed: keep it until they're claimed, since a managed
-                                                  restore takes them off the volume (docs/sync.md, "Unclaimed saves") */
-    size_t    holding_len;
-    char    (*unowned)[SIGIL_CARD_NAME_MAX];   /* the names of the saves in `holding`, for the user to claim */
+    char    (*unowned)[SIGIL_CARD_NAME_MAX];   /* collect, Saturn, Sega CD and Dreamcast: the names of the saves on a
+                                                  shared volume that no owner rule gives a game, for the user to
+                                                  claim (docs/sync.md, "Unclaimed saves"). They stay on the volume */
     size_t    unowned_count;
-    int       restore_again;                   /* collect, unmanaged: 1 when the saves the last restore wrote were
-                                                  overwritten, as a core does when it unloads after the restore */
-    sigil_sync_companion_result *companions;   /* collect: one per request companion, in request order */
-    size_t    companion_count;
+    int       restore_again;                   /* collect: 1 when the saves the last restore wrote were overwritten,
+                                                  as a core does when it unloads after the restore */
     char      problem[SIGIL_SAVE_PATH_MAX];    /* with SIGIL_ERR_NO_SPACE or _REGION, the save at fault; with
                                                   SIGIL_ERR_DAMAGED, the damaged file; with
+                                                  SIGIL_ERR_UNCOLLECTED, the volume; with
                                                   SIGIL_ERR_NO_TARGET, the unit member with no file; with
                                                   SIGIL_ERR_AMBIGUOUS, the candidate files, one per line;
                                                   with SIGIL_ERR_INVALID_ARG, the key of the option the
@@ -811,15 +793,20 @@ typedef struct {
                                                   marker out of the saves; content_hash still covers it */
     size_t    unowned_changed;                 /* collect: the first this many of `unowned` are new or rewritten since
                                                   the last collect saw their volume; 0 on a volume no collect has seen */
-    char      maker_profile[SIGIL_PROFILE_ID_MAX]; /* struct_version >= SIGIL_SYNC_RESULT_V2, layouts with profiles:
-                                                  the profile the account saves' own records name as the one they
+    char      maker_profile[SIGIL_PROFILE_ID_MAX]; /* layouts with profiles: the profile the account saves' own records name as the one they
                                                   were made under, as Xenia keeps it in a save's header; collect
                                                   reads the saves on disk, restore the unit. Empty when the
                                                   records name none, or name different ones */
-    uint64_t  unit_size;                       /* struct_version >= SIGIL_SYNC_RESULT_V3, collect: the unit's length
-                                                  in bytes, as `len` gives it or as the sink got it; with no
-                                                  sink, the length it would have with every file stored
-                                                  uncompressed; 0 when the game has no saves */
+    uint64_t  unit_size;                       /* collect: the unit's length in bytes, as `len` gives it or as the
+                                                  sink got it; with no sink, the length it would have with every
+                                                  file stored uncompressed; 0 when the game has no saves */
+    sigil_sync_other_id *other_ids;            /* collect, card platforms: the ids on the game's own card (the
+                                                  layout's per-game card, not a shared one) that are neither
+                                                  the game's, one of game_ids, nor a companion's, sorted, each
+                                                  with its save count. Saves whose name carries no id (PS2's
+                                                  BADATA-SYSTEM, BWNETCNF) aren't listed. Pass one in
+                                                  `companions` to carry its saves in the game's unit */
+    size_t    other_id_count;
 } sigil_sync_result;
 
 /* Gathers the game's saves into one unit. Returns SIGIL_ERR_DAMAGED as restore does,
@@ -830,8 +817,7 @@ SIGIL_API int  sigil_collect(const sigil_sync_request *req, sigil_sync_result **
 /* sigil_collect, with the unit written to `sink` instead of returned in `data`, which stays NULL.
  * On a layout with profiles the unit goes out member by member, each read from save.open in
  * chunks, so sigil never holds a member or the unit whole; other units are built whole as
- * sigil_collect builds them, then written. Companion units and `holding` still come back in the
- * result. A NULL sink is a hash-only collect: every member is read and hashed, nothing is
+ * sigil_collect builds them, then written. A NULL sink is a hash-only collect: every member is read and hashed, nothing is
  * written, and the result is what sigil_collect gives apart from `data` and `len` (NULL, 0);
  * `unit_size` is the unit's length with every file stored, as nothing is compressed. Refusals are
  * sigil_collect's, and also:
@@ -843,18 +829,23 @@ SIGIL_API int  sigil_collect(const sigil_sync_request *req, sigil_sync_result **
  * A sink with another struct_version or no write_at is SIGIL_ERR_INVALID_ARG. */
 SIGIL_API int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_sink *sink, sigil_sync_result **out);
 /* Puts the unit `unit` back into the save root through req->write, then reads it back to verify.
- * Each of these refusals writes nothing:
+ * On a card platform the unit says whose each save is: one carrying the game's id replaces the
+ * game's save, and one carrying any other id is carried, written only when no save on the game's
+ * cards carries that id, whatever req->companions lists. Carried saves are left out of
+ * identity_hash and the conflict check. A volume platform's unit is the game's saves alone,
+ * injected into the volumes as they are. The result describes the unit as received: its
+ * content_hash and shape, with `artifact` empty. A unit holding none of the game's saves is
+ * SIGIL_ERR_NOT_FOUND. Each of these refusals writes nothing:
  *   SIGIL_ERR_CONFLICT     the saves on disk changed since the last sync and req->overwrite_local is 0.
- *   SIGIL_ERR_UNCOLLECTED  a shared Saturn or Sega CD volume holds saves of other games, or with no
- *                          known owner, that no collect has passed on yet: call collect for the game
- *                          that ran last, then restore again.
+ *   SIGIL_ERR_UNCOLLECTED  a shared Saturn, Sega CD or Dreamcast volume changed since the last collect
+ *                          saw it: call collect for the game that ran last, then restore again.
+ *                          `problem` names the volume.
  *   SIGIL_ERR_NO_SPACE     the saves don't fit; `problem` names the save, `blocks_short` its shortfall.
- *   SIGIL_ERR_REGION       a GameCube companion's save belongs to another region than the game;
+ *   SIGIL_ERR_REGION       a GameCube carried save belongs to another region than the game;
  *                          `problem` names it.
  *   SIGIL_ERR_DAMAGED      a file the saves go in is damaged and req->repair is 0; it isn't a
- *                          card sigil can read at all; it holds a corrupt save that may be the
- *                          game's or a companion's; or, managed, it is a shared volume holding any
- *                          corrupt save, which a swap would drop. Only the first lifts with
+ *                          card sigil can read at all; or it holds a corrupt save that may be the
+ *                          game's or a companion's. Only the first lifts with
  *                          repair; for a corrupt save, pass the file to sigil_card_repair,
  *                          write back what it repaired, and collect again. `problem` names
  *                          the file.
@@ -884,7 +875,7 @@ SIGIL_API int  sigil_restore(const sigil_sync_request *req, const uint8_t *unit,
 /* sigil_restore, reading the unit through `unit`, whose size must be known. On a layout with
  * profiles sigil reads the unit's central directory and each member in chunks (a stored member
  * as a range of `unit`, a deflated one inflated as it is read), hashes the files on disk in
- * chunks, and writes each member through req->write_from (SIGIL_SYNC_REQUEST_V3), or `write`
+ * chunks, and writes each member through req->write_from, or `write`
  * with that one member read whole; Argosy's hardcore marker is found by reading the unit's last
  * bytes. Other units are read whole, then restored as sigil_restore restores them. Refusals are
  * sigil_restore's; a stream that won't read is SIGIL_ERR_IO. */

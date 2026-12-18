@@ -75,8 +75,10 @@ signature doesn't match its card, which the console refuses, is damaged.
 A multi-disc game saves under disc 1's product code on every disc, so a
 later disc finds the save only by that code. A game that reads an
 earlier title's save, as a sequel reads its prequel's, lists that title
-in `companions`. Multi-disc sets pass every disc's id in `game_ids`. The
-general rules for both are in [sync](../sync.md).
+in `companions`: collect carries its saves on the game's unit card, and
+`other_ids` names the other ids on the game's own card to pick from.
+Multi-disc sets pass every disc's id in `game_ids`. The general rules for
+both are in [sync](../sync.md#companions).
 
 ## Open items
 

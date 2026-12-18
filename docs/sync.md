@@ -44,8 +44,9 @@ N64 SRAM file and a controller pak are both 0x8000 bytes, flash and four
 paks 0x20000, and a Saturn cart or a Dreamcast VMU B1 reads as any other
 volume. Its name says it: collect names it in `artifact`, and RomM keeps
 that name as the save's `file_name`. Pass that name back to restore as
-`unit_name` (`SIGIL_SYNC_REQUEST_V4`; `unit_name=`, `UnitName`,
-`unitName` in the bindings), exactly as the server reports it.
+`unit_name` (`unit_name=`, `UnitName`, `unitName` in the bindings),
+exactly as the server reports it. Restore's result describes the unit as
+it received it: its `content_hash` and `shape`, with `artifact` empty.
 
 Restore reads only the name's end. It first takes out the version tag
 RomM puts before the extension, ` [YYYY-MM-DD_HH-MM-SS-mmm]` with or
@@ -65,9 +66,7 @@ without the milliseconds (`backend/utils/uploads.py`
 A name that says nothing, or no name, leaves restore reading the unit by
 its bytes: a raw volume is the platform's main one (internal memory, VMU
 A1), and an N64 file of 0x8000 or 0x20000 bytes is refused with
-`SIGIL_ERR_UNSUPPORTED_FORMAT`. Companion units carry no name, so a
-companion's unit is one raw volume only on the main device and a zip
-otherwise.
+`SIGIL_ERR_UNSUPPORTED_FORMAT`.
 
 ### Units from before sigil
 
@@ -92,7 +91,8 @@ next collect then gives the save in sigil's form; upload that.
 | Mega Drive, 32X, Master System, Game Gear | a raw `.srm` from genesis_plus_gx or picodrive, or a zip of the one save as `save.sram`, `.srm` or `.sav` |
 | Xbox | a zip of `UDATA/` and `TDATA/` as they sit on a drive's E:, in any case, other games' folders left out |
 | CD-i | the raw NVRAM, or SAME CDi's NVRAM folder zipped (`<stem>/cdimono1/mk48t08`) |
-| Any | any of the above, or sigil's own unit, ending in the hardcore marker Argosy appended (`{"h":true,...}`, its length as a little-endian u32, then `ARGOSY` 01 00). Restore leaves the marker out of the saves, companion units included, and sets `hardcore_marker`; `content_hash` still covers it |
+| Any | any of the above, or sigil's own unit, ending in the hardcore marker Argosy appended (`{"h":true,...}`, its length as a little-endian u32, then `ARGOSY` 01 00). Restore leaves the marker out of the saves and sets `hardcore_marker`; `content_hash` still covers it |
+| PS1, PS2, GameCube | a companion's own unit, uploaded under the companion's title before sigil 2.0 carried companions in the game's unit: it restores as that title's unit, since its saves carry that title's ids |
 | Switch | one folder rooted at `<title>/`: the device save for the titles that keep theirs on the device (Animal Crossing: New Horizons, Nintendo Switch Sports, 1-2-Switch, Ring Fit Adventure, the four Labo kits, Go Vacation), the account save for any other |
 
 ## Whose saves
@@ -103,7 +103,8 @@ after its title id ([xbox](platforms/xbox.md#sync)). Restore puts each save back
 on, or on the game's own card when it is new; it never touches another
 game's save, and refuses with `SIGIL_ERR_NO_SPACE` before writing when the
 saves don't fit. A unit holding none of the game's saves is refused with
-`SIGIL_ERR_NOT_FOUND`. Saves of other games inside a unit are ignored.
+`SIGIL_ERR_NOT_FOUND`. A save of another game inside a card platform's
+unit is carried (see [Companions](#companions)).
 
 Saturn, Sega CD and Dreamcast saves carry no game id. Every save on a
 per-game volume (Beetle Saturn's `<stem>.srm` and `.bcr`, genesis_plus_gx
@@ -111,19 +112,24 @@ with `system_bram` = `per game`, flycast's per-game VMUs) is the game's. On
 a shared volume (genesis_plus_gx's default `scd_U.brm`, Beetle's shared
 volumes, Yaba Sanshiro's `backup.bin`, flycast's `vmu_save_A1.bin`) a save
 belongs to the game the user claimed it for, else to the game the state
-learned it belongs to, else, in managed mode, to the game the volume was
-last swapped in for, else to the game the save-name table gives it by one
+learned it belongs to, else to the game the save-name table gives it by one
 of the ids in `title_id` or `game_ids` (`src/save_names.c`; Saturn and
 Sega CD product codes as the disc header spells them, Dreamcast product
 numbers), else to the companion the table gives it by one of that
-companion's `game_ids`. The rest are unclaimed saves; see below.
+companion's `game_ids`. A companion's save stays on the volume and out of
+the game's unit. The rest are unclaimed saves; see below.
+
+For a shared volume, set the emulator to keep a volume per game where it
+can (genesis_plus_gx's `system_bram`, Beetle Saturn's save method,
+flycast's per-game VMUs): every save on it is then the game's. Without
+that, the save-name table and then the user's claims decide.
 
 ### Unclaimed saves
 
-Collect returns the saves on a shared volume that no rule gives a game
-in `holding`, a zip of the volumes they're on, and their names in
-`unowned`. They're real saves of a game sigil couldn't identify. Call
-them unclaimed saves to the user.
+Collect names the saves on a shared volume that no rule gives a game in
+`unowned`. They stay on the volume: restore injects the game's saves
+beside them and never takes them off. They're real saves of a game sigil
+couldn't identify. Call them unclaimed saves to the user.
 
 - A client claims a save by passing its name, exactly as `unowned` gave
   it, in `claimed` on that game's collect. From then on the save is that
@@ -136,28 +142,29 @@ them unclaimed saves to the user.
   before launching the game, then claim the first `unowned_changed`
   names from the collect after it exits. Without the collect before
   launch, those names include whatever any other game wrote since.
-- In managed mode, a restore swaps the shared volume for one holding only
-  the game's saves, so `holding` becomes the only copy of the unclaimed
-  saves. A managed client keeps the latest `holding` per volume, and
-  uploads or stores it, until those saves are claimed. In unmanaged mode
-  a restore never takes them off the volume, and a client needs only the
-  claim.
 
 On layouts with profiles, the profile decides whose saves are taken: see
 [save-units.md](save-units.md#profiles).
 
-## Managed and unmanaged
+## Restoring into a volume
 
-In managed mode the caller launches the game and calls collect after it
-closes. Restore swaps each shared volume for one holding only the
-game's saves, keeping the file's form (gzip, byte expansion). It refuses
-with `SIGIL_ERR_UNCOLLECTED` while the volume holds a save that isn't in
-the last holding unit or doesn't match its game's last collect: call
-collect for the game that ran last, upload, then restore again. In
-unmanaged mode the game runs outside the caller, and restore never swaps.
-It replaces only the game's saves,
-and only when the volume is as the last collect saw it; a collect that
-then finds the old saves back sets `restore_again`.
+The client restores before launch and collects after exit. Restore
+injects the unit's saves into each volume as it is: it removes the
+game's saves there, puts the unit's in, and keeps every other save and
+the file's form (gzip, byte expansion). A volume too full for the game's
+saves beside the others refuses with `SIGIL_ERR_NO_SPACE`, naming the
+save in `problem`: Saturn's 32 KiB internal volume and a full VMU fill
+up this way.
+
+A shared volume takes the inject only when it is as the last collect or
+restore saw it. Otherwise restore refuses with `SIGIL_ERR_UNCOLLECTED`,
+naming the volume in `problem`: call collect for the game that ran last,
+upload, then restore again.
+
+Every restore records what it wrote and what it replaced. A collect that
+then finds the replaced saves back, as a core that unloads after the
+restore writes them, sets `restore_again`: restore again instead of
+uploading.
 
 ## Compressed saves
 
@@ -178,9 +185,9 @@ magic, cut short, an internal volume where a cart goes) is damaged, and so
 is a save folder of the game or a companion that sigil can't pack. So is a
 card or volume holding a corrupt save that may be the game's or a
 companion's (one carrying their id, one the owner rules give them, or one
-whose name the card lost), since collect would read that save as deleted. A
-managed restore also refuses a shared volume holding any corrupt save,
-which the swap would drop; unmanaged keeps it in place. `repair` rebuilds
+whose name the card lost), since collect would read that save as deleted.
+Restore keeps another game's corrupt save on a shared volume in place.
+`repair` rebuilds
 the structures sigil can rebuild (a `.vmp` signature, a PCSX2 index or
 superblock) and changes none of the rest: sigil never writes over saves it
 can't read.
@@ -218,8 +225,8 @@ saves the unit lacks through `remove`; it refuses with
 dropped PCSX2 save folder, which PCSX2 would still show): remove it.
 
 `write` takes a whole file. Where every game's saves sit inside one large
-file, an Xbox hard-disk image, a request may also give `write_at`
-(`SIGIL_SYNC_REQUEST_V2`), which writes part of a file that is there at a
+file, an Xbox hard-disk image, a request may also give `write_at`,
+which writes part of a file that is there at a
 byte offset and returns once the bytes are stored. Restore then writes
 only the parts of the image that change, in place, each run at most
 1 MiB, and reads them back. Without `write_at`, restore holds the image in
@@ -267,7 +274,7 @@ and the same hashes:
   hashes every file and writes nothing. The result is the collect's,
   hashes, `changed` and state included, with no `data`. Use it to learn
   whether a save changed before writing a large unit anywhere.
-- `unit_size` (`SIGIL_SYNC_RESULT_V3`) gives the unit's length from every
+- `unit_size` gives the unit's length from every
   collect: the length of `data`, or of what the sink got. Hash-only, it is
   the length the unit would have with every file stored, since nothing
   is compressed.
@@ -276,7 +283,7 @@ and the same hashes:
   member in chunks: a stored member as a range of the stream, a deflated
   one inflated as it is read. The files on disk are hashed in chunks, and
   the hardcore marker is looked for in the last 1036 bytes alone.
-- `write_from` (`SIGIL_SYNC_REQUEST_V3`) writes a file of the save root
+- `write_from` writes a file of the save root
   from a stream, with `write`'s contract: a temporary file renamed over
   the old one, 0 once stored. On a layout with profiles,
   `sigil_restore_from` hands each member to it as a stream over the unit,
@@ -290,8 +297,7 @@ Every other unit (a card, a volume, a cartridge's save, an Xbox drive's
 folders) is built or read whole, as `sigil_collect` and `sigil_restore`
 do, then written to the sink or restored. On layouts with profiles, Xbox
 360 content headers are read whole too, since restore rewrites each in
-the form the target emulator keeps. Companion units and `holding` come
-back in the result from both collects; both are small.
+the form the target emulator keeps.
 
 `sigil_collect` and `sigil_restore` cap each file of a layout with
 profiles at 512 MiB, since they hold it in memory. The streaming calls
@@ -307,12 +313,35 @@ was read.
 ## Companions
 
 A game that reads an earlier title's save, as a sequel reads its prequel's,
-lists that title in `companions`. Restore puts each companion's saves on the
-game's card, volume or GCI folder beside the game's own. A companion without
-a unit keeps the saves it already has there. Collect leaves companion saves
-out of the game's unit and hash, and returns each companion's saves as its
-own unit, with `changed` against that companion's last sync. Layouts with
-profiles take no companions (`SIGIL_ERR_INVALID_ARG`).
+lists that title in `companions` on collect. On a card platform (PS1, PS2,
+GameCube), collect carries the companion's saves beside the game's in the
+game's own unit, one card (or GCI files) uploaded under the game's title
+only. Carried saves:
+
+- stay out of `identity_hash`, `changed` and the conflict check;
+- go back on restore only where none of the game's cards (or its GCI
+  folder) holds a save of their id: a copy already there is the
+  companion's own, and restore leaves it as it is;
+- are never removed by a restore.
+
+The unit decides on restore: a save carrying one of the game's ids is the
+game's, and a save carrying any other id is carried, whatever
+`companions` the restoring request lists. A GameCube carried save from
+another region than the game is refused with `SIGIL_ERR_REGION`.
+
+Collect names, in `other_ids`, the ids on the game's own card (the
+layout's per-game card, not a shared one) that are neither the game's, a
+disc id in `game_ids`, nor a companion's, each with its save count. Pass
+one in `companions` to carry its saves. Saves whose name carries no id,
+such as PS2's system saves (`BADATA-SYSTEM`, `BWNETCNF`), aren't listed. A
+PCSX2 folder card shows the game only its own, its companions' and the
+system's folders, so it lists none.
+
+On a volume platform (Saturn, Sega CD, Dreamcast) saves carry no id: a
+companion's saves on a shared volume are told apart by the save-name table
+and claims, as in [Whose saves](#whose-saves), and stay on the volume.
+Layouts of plain files (carts, profiles, an Xbox drive) take no companions
+(`SIGIL_ERR_INVALID_ARG`).
 
 ## Refusals
 
@@ -321,9 +350,9 @@ Restore refuses, writing nothing, with:
 | Code | When | `problem` |
 |---|---|---|
 | `SIGIL_ERR_CONFLICT` | the saves on disk changed since the last sync and `overwrite_local` is 0 | |
-| `SIGIL_ERR_UNCOLLECTED` | a shared volume holds saves no collect has passed on yet | |
+| `SIGIL_ERR_UNCOLLECTED` | a shared volume changed since the last collect or restore saw it | the volume |
 | `SIGIL_ERR_NO_SPACE` | the saves don't fit; `blocks_short` says by how much | the save |
-| `SIGIL_ERR_REGION` | a GameCube companion's save is from another Dolphin region than the game | the save |
+| `SIGIL_ERR_REGION` | a GameCube carried save is from another Dolphin region than the game | the save |
 | `SIGIL_ERR_DAMAGED` | a file the saves go in is damaged and `repair` is 0, it isn't a card sigil can read, or it holds a corrupt save of the game or a companion (above) | the file |
 | `SIGIL_ERR_AMBIGUOUS` | more than one file could be the emulator's card and the options don't say which: Dolphin raw cards of two sizes with no `MemoryCardSize`. On layouts with profiles, two or more profiles and none picked, for a unit with an account save (ask the user which profile is theirs; `profiles` or `sigil_save_profiles` lists them); or two emulator folders under the root. Collect refuses the same way | the files, the profiles as `id name` (the id alone where the emulator keeps no name), or the folders, one per line |
 | `SIGIL_ERR_NO_TARGET` | the unit holds a volume the emulator's settings keep no file for: a `cart.ram` for a core with no cart, a VMU port flycast doesn't keep per game. On layouts with profiles, a member no folder of the game takes, an account save with no profile there, or a folder outside the root. On Xbox, the save root holds no drive image, or a file's name can't be a FATX name | the unit member; the drive image's name when there is none |

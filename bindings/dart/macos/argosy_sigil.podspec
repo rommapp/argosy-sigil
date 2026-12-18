@@ -6,7 +6,7 @@
 # The framework exports sigil's C API, which the Dart code opens.
 Pod::Spec.new do |s|
   s.name             = 'argosy_sigil'
-  s.version          = '1.0.0'
+  s.version          = '2.0.0'
   s.summary          = 'Identifies games from their ROMs and moves their saves for RomM clients.'
   s.homepage         = 'https://github.com/rommapp/argosy-sigil'
   s.license          = { :type => 'MPL-2.0', :file => '../../../LICENSE' }
