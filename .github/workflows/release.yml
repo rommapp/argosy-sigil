@@ -22,6 +22,32 @@ jobs:
       - name: Check the versions
         run: python3 scripts/check_version.py "$GITHUB_REF_NAME" --cli build/sigil
 
+      - name: Check THIRD_PARTY_LICENSES against the sources
+        run: python3 scripts/third_party_licenses.py --check
+
+  source:
+    # GitHub's generated source archives leave the submodules out; this one holds them.
+    name: Source tarball
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Pack the checkout
+        run: |
+          name="sigil-${GITHUB_REF_NAME}-source"
+          tar czf "$RUNNER_TEMP/$name.tar.gz" --exclude-vcs --sort=name --owner=0 --group=0 --numeric-owner \
+            --transform "s,^\.,$name," .
+          mv "$RUNNER_TEMP/$name.tar.gz" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sigil-${{ github.ref_name }}-source
+          path: sigil-*-source.tar.gz
+          if-no-files-found: error
+
   build:
     name: ${{ matrix.slug }}
     needs: version
@@ -65,7 +91,7 @@ jobs:
           cp build-static/libsigil*.a "$stage/static/"
           cp build-shared/libsigil.* "$stage/shared/"
           cp include/sigil.h "$stage/include/"
-          cp LICENSE README.md "$stage/"
+          cp LICENSE THIRD_PARTY_LICENSES README.md "$stage/"
           tar czf "$stage.tar.gz" "$stage"
 
       - name: Stage and package (Windows)
@@ -78,7 +104,7 @@ jobs:
           cp build-static/Release/sigil*.lib "$stage/static/"
           cp build-shared/Release/sigil.dll build-shared/Release/sigil.lib "$stage/shared/"
           cp include/sigil.h "$stage/include/"
-          cp LICENSE README.md "$stage/"
+          cp LICENSE THIRD_PARTY_LICENSES README.md "$stage/"
           7z a "$stage.zip" "$stage"
 
       - uses: actions/upload-artifact@v4
@@ -156,6 +182,7 @@ jobs:
             done
           done
           cp "$aar" "sigil-${GITHUB_REF_NAME}-android.aar"
+          zip -j "sigil-${GITHUB_REF_NAME}-android.aar" LICENSE THIRD_PARTY_LICENSES
 
       - uses: actions/upload-artifact@v4
         with:
@@ -165,7 +192,7 @@ jobs:
 
   release:
     name: Draft GitHub release
-    needs: [build, wheels, aar]
+    needs: [build, source, wheels, aar]
     runs-on: ubuntu-latest
     permissions:
       contents: write

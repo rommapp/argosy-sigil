@@ -19,6 +19,11 @@ cmake -B argosy-sigil/build -S argosy-sigil -DSIGIL_BUILD_CLI=OFF -DSIGIL_BUILD_
 cmake --build argosy-sigil/build --target sigil
 ```
 
+The "Source code" zip and tarball GitHub generates for a release lack the
+submodules sigil builds from (libchdr and tiny-AES-c). Use a recursive
+clone, or the release's `sigil-<tag>-source.tar.gz`, which holds them;
+unpacked, it stands in for the `argosy-sigil` folder above.
+
 `sigil.go` looks for the libraries in `build/` at the checkout's root
 (`make build` in `bindings/go` runs the same two cmake commands). Then
 point your `go.mod` at the checkout:
