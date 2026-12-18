@@ -2,7 +2,7 @@
 // Builds libsigil.so with the NDK through ../src/CMakeLists.txt.
 
 group = "com.nendo.argosy_sigil"
-version = "1.0.0"
+version = "2.0.0"
 
 buildscript {
     repositories {
