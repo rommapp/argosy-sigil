@@ -288,7 +288,13 @@ SIGIL_API int sigil_extract_from_io(const sigil_io *io,
  * an 8-hex low half (3DS, Wii U) or a 4-character game id (Wii, GameCube);
  * letters in any case. The result is what the filename fallback gives for
  * that id, with `source` SIGIL_SOURCE_ID, and save_id stays empty where the
- * id alone names no save location (a 3DS low half). `platform` must be
+ * id alone names no save location (a 3DS low half). Saturn and Sega CD,
+ * which have no filename pattern, take the title_id their disc reader gives,
+ * as written: printable ASCII holding an uppercase letter or a digit, with
+ * no trailing space; for Saturn at most 16 characters and no 'V' followed by
+ * a digit (T-17701G, MK-81029), for Sega CD at most 12 and no space
+ * (G-6005-00, T-153015-0). title_id, raw_serial and save_id are the id.
+ * `platform` must be
  * named: SIGIL_ERR_UNKNOWN_PLATFORM for AUTO, SIGIL_ERR_NOT_FOUND for a
  * platform with no id pattern or an id that isn't wholly one. */
 SIGIL_API int sigil_result_from_id(sigil_platform platform, const char *id, sigil_result *out);

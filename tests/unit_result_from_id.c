@@ -61,6 +61,30 @@ int main(void) {
                        SIGIL_USAGE_FOLDER_EXACT, "wii");
     failures += expect(SIGIL_PLATFORM_GAMECUBE, "GZLE", "475A4C45", "GZLE", "GZLE",
                        SIGIL_USAGE_FILE_PREFIX, "gamecube");
+    failures += expect(SIGIL_PLATFORM_SATURN, "T-17701G", "T-17701G", "T-17701G", "T-17701G",
+                       SIGIL_USAGE_FILE_PREFIX, "saturn");
+    failures += expect(SIGIL_PLATFORM_SATURN, "MK-81029", "MK-81029", "MK-81029", "MK-81029",
+                       SIGIL_USAGE_FILE_PREFIX, "saturn first-party");
+    failures += expect(SIGIL_PLATFORM_SATURN, "12512H", "12512H", "12512H", "12512H",
+                       SIGIL_USAGE_FILE_PREFIX, "saturn product without a prefix");
+    failures += expect(SIGIL_PLATFORM_SATURN, "T-1234567890ABCD", "T-1234567890ABCD", "T-1234567890ABCD",
+                       "T-1234567890ABCD", SIGIL_USAGE_FILE_PREFIX, "saturn product filling its field");
+    failures += expect(SIGIL_PLATFORM_SEGACD, "G-6005-00", "G-6005-00", "G-6005-00", "G-6005-00",
+                       SIGIL_USAGE_FILE_PREFIX, "sega cd");
+    failures += expect(SIGIL_PLATFORM_SEGACD, "T-153015-0", "T-153015-0", "T-153015-0", "T-153015-0",
+                       SIGIL_USAGE_FILE_PREFIX, "sega cd product filling its field");
+    failures += expect(SIGIL_PLATFORM_SEGACD, "T-23015-", "T-23015-", "T-23015-", "T-23015-",
+                       SIGIL_USAGE_FILE_PREFIX, "sega cd product cut by its field");
+    failures += expect(SIGIL_PLATFORM_SEGACD, "MK-4657", "MK-4657", "MK-4657", "MK-4657",
+                       SIGIL_USAGE_FILE_PREFIX, "sega cd first-party");
+    failures += expect(SIGIL_PLATFORM_SEGACD, "T-5740?\?-01", "T-5740?\?-01", "T-5740?\?-01", "T-5740?\?-01",
+                       SIGIL_USAGE_FILE_PREFIX, "sega cd product with punctuation");
+    failures += expect(SIGIL_PLATFORM_SATURN, "T-1234 H", "T-1234 H", "T-1234 H", "T-1234 H",
+                       SIGIL_USAGE_FILE_PREFIX, "saturn product with an inner space");
+    failures += expect(SIGIL_PLATFORM_SATURN, "AVB-1", "AVB-1", "AVB-1", "AVB-1",
+                       SIGIL_USAGE_FILE_PREFIX, "saturn product with a V before its version");
+    failures += expect(SIGIL_PLATFORM_SATURN, "t-17701G", "t-17701G", "t-17701G", "t-17701G",
+                       SIGIL_USAGE_FILE_PREFIX, "saturn id taken as written");
     failures += expect(SIGIL_PLATFORM_PS2, "slus-20152", "SLUS-20152", "SLUS-20152", "BASLUS-20152",
                        SIGIL_USAGE_FOLDER_PREFIX, "lowercase id");
     failures += expect(SIGIL_PLATFORM_WIIU, "000500001010ec00", "1010EC00", "000500001010EC00",
@@ -69,6 +93,15 @@ int main(void) {
     failures += refuse(SIGIL_PLATFORM_AUTO, "SLUS-20152", SIGIL_ERR_UNKNOWN_PLATFORM, "no platform named");
     failures += refuse(SIGIL_PLATFORM_GB, "SLUS-20152", SIGIL_ERR_NOT_FOUND, "a platform with no id pattern");
     failures += refuse(SIGIL_PLATFORM_DREAMCAST, "T-8101N", SIGIL_ERR_NOT_FOUND, "dreamcast has no id pattern");
+    failures += refuse(SIGIL_PLATFORM_SATURN, "MK-81029V1", SIGIL_ERR_NOT_FOUND, "a saturn id with its version");
+    failures += refuse(SIGIL_PLATFORM_SATURN, "T-1234567890ABCDE", SIGIL_ERR_NOT_FOUND, "a saturn id past its field");
+    failures += refuse(SIGIL_PLATFORM_SATURN, "t-v", SIGIL_ERR_NOT_FOUND, "a saturn id with no uppercase or digit");
+    failures += refuse(SIGIL_PLATFORM_SATURN, "T-17701G ", SIGIL_ERR_NOT_FOUND, "a saturn id with a trailing space");
+    failures += refuse(SIGIL_PLATFORM_SATURN, "T-17701G\t1", SIGIL_ERR_NOT_FOUND, "a saturn id with a tab");
+    failures += refuse(SIGIL_PLATFORM_SEGACD, "GM G-6005-00", SIGIL_ERR_NOT_FOUND, "a sega cd id with its type");
+    failures += refuse(SIGIL_PLATFORM_SEGACD, "G-6005  -00", SIGIL_ERR_NOT_FOUND, "a sega cd id with its spaces");
+    failures += refuse(SIGIL_PLATFORM_SEGACD, "T-1530150-000", SIGIL_ERR_NOT_FOUND, "a sega cd id past its field");
+    failures += refuse(SIGIL_PLATFORM_SEGACD, "\xC3\xA9-6005", SIGIL_ERR_NOT_FOUND, "a sega cd id past ascii");
     failures += refuse(SIGIL_PLATFORM_PS3, "SLUS-20152", SIGIL_ERR_NOT_FOUND, "another console's serial");
     failures += refuse(SIGIL_PLATFORM_PS2, "SLUS-20152X", SIGIL_ERR_NOT_FOUND, "an id that only contains one");
     failures += refuse(SIGIL_PLATFORM_PS2, "XSLUS-20152", SIGIL_ERR_NOT_FOUND, "an id that only ends with one");

@@ -15,7 +15,7 @@
 #define SATURN_MAGIC       "SEGA SEGASATURN"
 #define SATURN_MAGIC_LEN   15
 #define SATURN_PRODUCT_OFF 0x20
-#define SATURN_ID_LEN      16
+#define SATURN_ID_LEN      SIGIL_SATURN_PRODUCT_LEN
 
 static size_t up_to_version(const uint8_t *field) {
     size_t len = 0;

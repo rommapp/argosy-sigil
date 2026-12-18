@@ -34,6 +34,13 @@ static int check(const char *path, const char *name) {
         fprintf(stderr, "  FAIL %s: source=%d title_id='%s' raw='%s'\n", name, r.source, r.title_id, r.raw_serial);
         return -1;
     }
+    sigil_result known;
+    if (sigil_result_from_id(SIGIL_PLATFORM_SATURN, r.title_id, &known) != SIGIL_OK
+        || strcmp(known.title_id, r.title_id) != 0 || strcmp(known.save_id, r.save_id) != 0
+        || known.usage != r.usage) {
+        fprintf(stderr, "  FAIL %s: sigil_result_from_id doesn't take '%s' back\n", name, r.title_id);
+        return -1;
+    }
     for (size_t i = 0; i < sizeof(NAMED) / sizeof(NAMED[0]); i++) {
         if (strncmp(name, NAMED[i].disc, strlen(NAMED[i].disc)) != 0) continue;
         const char *ids[] = { r.title_id };

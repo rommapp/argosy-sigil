@@ -18,7 +18,7 @@
 #define SEGACD_MAGIC_LEN   14
 #define SEGACD_TYPE_OFF    0x180
 #define SEGACD_PRODUCT_OFF 0x182
-#define SEGACD_PRODUCT_LEN 12
+#define SEGACD_PRODUCT_LEN SIGIL_SEGACD_PRODUCT_LEN
 #define SEGACD_HEADER_LEN  (SEGACD_PRODUCT_OFF + SEGACD_PRODUCT_LEN)
 
 static int squeeze_spaces(const char *field, char *out, size_t cap) {
