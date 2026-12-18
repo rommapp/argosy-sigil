@@ -30,6 +30,7 @@ LANGUAGES = ("kotlin", "python", "go", "dart")
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import check_version  # noqa: E402
+import third_party_licenses  # noqa: E402
 
 
 def _dart_source() -> str:
@@ -218,6 +219,11 @@ def test_package_versions_spell_one_release():
     found = check_version.read_versions(ROOT)
     release = check_version.Release.from_tag(f"v{found['dart']}")
     assert check_version.mismatches(found, release) == []
+
+
+def test_third_party_licenses_is_current():
+    committed = third_party_licenses.OUTPUT.read_text(encoding="utf-8")
+    assert committed == third_party_licenses.render(), "run scripts/third_party_licenses.py"
 
 
 def test_python_usage_map_covers_c_enum():
