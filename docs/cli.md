@@ -110,7 +110,7 @@ back in `--claimed` is the same bytes.
 | `experimental` | boolean | The extractor is unverified against real samples. |
 | `switch_content_type` | string | Switch: `application`, `patch`, `addon`; `unknown` elsewhere. |
 | `title_version` | number | Switch: the content's version; 0 elsewhere. |
-| `features` | array of string | The `SIGIL_FEATURE_*` bits set: `rtc`, `mbc2`, `gba-sram`, `gba-flash`, `gba-flash1m`, `gba-eeprom`, `gb-scratch-gen1`, `gb-scratch-gold-silver`, `gb-scratch-crystal`. |
+| `features` | array of string | The `SIGIL_FEATURE_*` bits set: `rtc`, `mbc2`, `gba-sram`, `gba-flash`, `gba-flash1m`, `gba-eeprom`, `gb-scratch-gen1`, `gb-scratch-gold-silver`, `gb-scratch-crystal`, `saves-declared`, `account-save`, `device-save`. |
 | `n64_header` | string | N64: the cart's internal name. |
 | `n64_md5` | string | N64: the ROM's MD5 in `.z64` order. |
 | `n64_md5_n64` | string | N64: the ROM's MD5 in `.n64` order. |

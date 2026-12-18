@@ -23,6 +23,14 @@ const int featureGbScratchGen1 = SIGIL_FEATURE_GB_SCRATCH_GEN1;
 const int featureGbScratchGoldSilver = SIGIL_FEATURE_GB_SCRATCH_GOLD_SILVER;
 const int featureGbScratchCrystal = SIGIL_FEATURE_GB_SCRATCH_CRYSTAL;
 
+/// The saves a Switch game's control data declares, read with prod.keys.
+/// [featureSavesDeclared] says it was read; without it nothing is known.
+/// [featureAccountSave] is a save per user, [featureDeviceSave] one every
+/// user of the console shares; a game can declare both.
+const int featureSavesDeclared = SIGIL_FEATURE_SAVES_DECLARED;
+const int featureAccountSave = SIGIL_FEATURE_ACCOUNT_SAVE;
+const int featureDeviceSave = SIGIL_FEATURE_DEVICE_SAVE;
+
 /// Whether the id came from the file's contents or from its name.
 enum SigilSource {
   binary(sigil_source.SIGIL_SOURCE_BINARY),

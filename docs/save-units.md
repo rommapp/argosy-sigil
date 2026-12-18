@@ -86,7 +86,11 @@ absent. With one non-rtc member left it is that member's raw hash.
 ## Features
 
 `sigil_result.features` (struct version 3) is a bitfield read from the
-cart header. `SIGIL_FEATURE_RTC` says the cart carries a real-time clock;
+game. `SIGIL_FEATURE_SAVES_DECLARED`, `_ACCOUNT_SAVE` and `_DEVICE_SAVE`
+hold the saves a Switch game's control data declares
+([Declared saves](platforms/switch.md#declared-saves)); they are for the
+client, and collect and restore don't read them. The rest come from the
+cart. `SIGIL_FEATURE_RTC` says the cart carries a real-time clock;
 on Game Boy and SNES a libretro core exposes it as `RETRO_MEMORY_RTC` and
 RetroArch persists it beside the save as `<stem>.rtc`. `SIGIL_FEATURE_MBC2`
 says a Game Boy cart's RAM is MBC2's 512 four-bit cells, which emulators

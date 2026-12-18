@@ -81,6 +81,18 @@ data class SigilResult(
         const val FEATURE_GB_SCRATCH_CRYSTAL = 256
 
         /**
+         * A Switch game's control data was read with prod.keys, so [FEATURE_ACCOUNT_SAVE] and
+         * [FEATURE_DEVICE_SAVE] hold what the game declares. Without this bit nothing is known.
+         */
+        const val FEATURE_SAVES_DECLARED = 512
+
+        /** The game declares a save per user. */
+        const val FEATURE_ACCOUNT_SAVE = 1024
+
+        /** The game declares a save every user of the console shares. */
+        const val FEATURE_DEVICE_SAVE = 2048
+
+        /**
          * A result rebuilt from stored columns, or built for a platform that has no title id.
          * [platformSlug] selects the save layout; the rest is what [Sigil.extract] returned.
          * [rawSerial] names pcsx_rearmed's per-disc cards, which follow the boot file as written.

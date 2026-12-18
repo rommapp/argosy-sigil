@@ -56,7 +56,7 @@ SigilResult(
     experimental: bool,
     switch_content_type: str,   # "unknown", "application", "patch", "addon".
     title_version: int,         # Switch only.
-    features: int,              # Bit set. FEATURE_RTC: cart has a clock. has_rtc reads it. FEATURE_GBA_*: a GBA cart's save chip.
+    features: int,              # Bit set. FEATURE_RTC: cart has a clock. has_rtc reads it. FEATURE_GBA_*: a GBA cart's save chip. FEATURE_SAVES_DECLARED, _ACCOUNT_SAVE, _DEVICE_SAVE: a Switch game's saves.
     n64_header: str,            # N64 only. The cart's name; "" when not plain ASCII.
     n64_md5: str,               # N64 only. The ROM's MD5 in .z64 byte order, uppercase.
     n64_md5_n64: str,           # N64 only. The same in .n64 byte order, as Project64 hashes it.

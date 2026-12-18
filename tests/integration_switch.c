@@ -13,6 +13,17 @@ static bool is_switch_title_id(const char *id) {
     return strlen(id) == 16 && id[0] == '0' && id[1] == '1';
 }
 
+/* The features of games whose saves on a device show which kinds they keep; 0 for another game. */
+static uint32_t known_saves(const char *title_id) {
+    if (strcmp(title_id, "01006F8002326000") == 0) {   /* Animal Crossing: New Horizons */
+        return SIGIL_FEATURE_SAVES_DECLARED | SIGIL_FEATURE_DEVICE_SAVE;
+    }
+    if (strcmp(title_id, "0100152000022000") == 0) {   /* Mario Kart 8 Deluxe */
+        return SIGIL_FEATURE_SAVES_DECLARED | SIGIL_FEATURE_ACCOUNT_SAVE | SIGIL_FEATURE_DEVICE_SAVE;
+    }
+    return 0;
+}
+
 /* Without keys a package gives the game its tickets name, read from file
  * content and with no content type, or SIGIL_ERR_NEEDS_KEY when it carries
  * none. Returns 0 when the read is one of those; *read is true for the first. */
@@ -78,6 +89,15 @@ static int check(const char *path, const char *name) {
     }
     if (r.source != SIGIL_SOURCE_BINARY) {
         fprintf(stderr, "  FAIL %s: source=filename (want binary — wrong tweak math?)\n", name);
+        return -1;
+    }
+    /* A game and its update carry control data, a DLC none. */
+    bool game = r.switch_content_type == SIGIL_SWITCH_CONTENT_APPLICATION
+             || r.switch_content_type == SIGIL_SWITCH_CONTENT_PATCH;
+    uint32_t known = known_saves(r.title_id);
+    if (((r.features & SIGIL_FEATURE_SAVES_DECLARED) != 0) != game || (game && known && r.features != known)) {
+        fprintf(stderr, "  FAIL %s: features=%#x\n", name, (unsigned)r.features);
+        g_unsound++;
         return -1;
     }
     /* The tickets name the game and the content the CNMTs do. */

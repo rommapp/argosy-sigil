@@ -121,6 +121,9 @@ static const struct { uint32_t bit; const char *name; } FEATURE_NAMES[] = {
     { SIGIL_FEATURE_GB_SCRATCH_GEN1, "gb-scratch-gen1" },
     { SIGIL_FEATURE_GB_SCRATCH_GOLD_SILVER, "gb-scratch-gold-silver" },
     { SIGIL_FEATURE_GB_SCRATCH_CRYSTAL, "gb-scratch-crystal" },
+    { SIGIL_FEATURE_SAVES_DECLARED, "saves-declared" },
+    { SIGIL_FEATURE_ACCOUNT_SAVE, "account-save" },
+    { SIGIL_FEATURE_DEVICE_SAVE, "device-save" },
 };
 #define FEATURE_COUNT (sizeof(FEATURE_NAMES) / sizeof(FEATURE_NAMES[0]))
 

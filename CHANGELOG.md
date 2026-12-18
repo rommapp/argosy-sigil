@@ -157,6 +157,11 @@ for each client, from the calls it makes today.
   and `sigil_discs_free` give every disc's result (`extract_discs`,
   `ExtractDiscs`, `extractDiscs`); pass each `title_id` in `game_ids`
   ([identification.md](docs/identification.md#playlists)).
+- With `prod.keys`, a Switch game's result says in `features` whether the
+  game declares a save per user, one for the whole console, or both:
+  `SIGIL_FEATURE_SAVES_DECLARED`, `SIGIL_FEATURE_ACCOUNT_SAVE` and
+  `SIGIL_FEATURE_DEVICE_SAVE`
+  ([switch](docs/platforms/switch.md#declared-saves)).
 - `sigil_result_from_id` takes a Saturn or Sega CD product number as the
   disc reader gives it (`T-17701G`, `G-6005-00`).
 - Save-name rows scanned from disc code: the table now gives a save name

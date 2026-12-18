@@ -165,6 +165,16 @@ typedef enum {
 #define SIGIL_FEATURE_GB_SCRATCH_GEN1        (1u << 6)
 #define SIGIL_FEATURE_GB_SCRATCH_GOLD_SILVER (1u << 7)
 #define SIGIL_FEATURE_GB_SCRATCH_CRYSTAL     (1u << 8)
+/* Switch, read with prod.keys from the game's control data (control.nacp):
+ * the saves the game may keep. ACCOUNT_SAVE is one per user, DEVICE_SAVE one
+ * every user of the console shares; a game can declare both, or neither.
+ * SAVES_DECLARED says the control data was read, so a kind whose bit is unset
+ * is one the game doesn't declare; without it nothing is known. A dump that
+ * holds the game beside its update sets what either declares. They say what
+ * to expect, not what is on disk: collect carries the saves it finds. */
+#define SIGIL_FEATURE_SAVES_DECLARED (1u << 9)
+#define SIGIL_FEATURE_ACCOUNT_SAVE   (1u << 10)
+#define SIGIL_FEATURE_DEVICE_SAVE    (1u << 11)
 
 /* ID: the caller supplied the id to sigil_result_from_id; sigil read no file. */
 typedef enum {

@@ -316,6 +316,13 @@ Argosy builds the Kotlin binding from its `sigil` submodule.
   stored without the folders still settles as unchanged, so it goes
   without them until the game writes its save again and collect uploads
   it.
+- Read a Switch game's kinds of save from `features`:
+  `FEATURE_SAVES_DECLARED` with `FEATURE_ACCOUNT_SAVE` and
+  `FEATURE_DEVICE_SAVE`
+  ([Declared saves](platforms/switch.md#declared-saves)). Extract sets
+  them when it is given the whole `prod.keys`, not the header key alone.
+  `DEVICE_SAVE_TITLE_IDS` in `SwitchSaveHandler.kt` names Ring Fit
+  Adventure and Nintendo Switch Sports, which declare an account save too.
 - Claim from `unownedChanged`. `claimNewSaves` (`SigilSaveHandler.kt:862`)
   claims names absent from the previous collect's `unowned`, which misses
   an unclaimed save the session rewrote. Collect before launch and claim

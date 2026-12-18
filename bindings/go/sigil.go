@@ -77,6 +77,16 @@ const (
 	FeatureGBScratchCrystal    uint32 = C.SIGIL_FEATURE_GB_SCRATCH_CRYSTAL
 )
 
+// The saves a Switch game's control data declares, read with prod.keys.
+// FeatureSavesDeclared says it was read; without it nothing is known.
+// FeatureAccountSave is a save per user, FeatureDeviceSave one every user of
+// the console shares; a game can declare both.
+const (
+	FeatureSavesDeclared uint32 = C.SIGIL_FEATURE_SAVES_DECLARED
+	FeatureAccountSave   uint32 = C.SIGIL_FEATURE_ACCOUNT_SAVE
+	FeatureDeviceSave    uint32 = C.SIGIL_FEATURE_DEVICE_SAVE
+)
+
 // Slug returns the canonical string slug for this platform.
 func (p Platform) Slug() string {
 	return C.GoString(C.sigil_platform_to_slug(C.sigil_platform(p)))

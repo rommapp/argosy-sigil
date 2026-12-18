@@ -201,8 +201,53 @@ typedef struct {
     char     application_id[17];   /* the game it belongs to, whose id the save folder carries */
     int      content_type;   /* enum sigil_switch_content_type */
     uint32_t version;
+    uint32_t features;       /* SIGIL_FEATURE_SAVES_DECLARED and the saves declared; 0 when unread */
     bool     from_cnmt;
 } sigil_switch_title;
+
+/* A PFS0 or HFS0 file table, `data_start` the container offset its entries'
+ * data offsets count from. `entry_size` is 24 for PFS0 and 64 for HFS0; both
+ * start an entry with the data offset, the size and the name offset. */
+typedef struct {
+    uint64_t       data_start;
+    const uint8_t *entries;
+    uint32_t       count;
+    size_t         entry_size;
+    const uint8_t *names;
+    uint32_t       names_size;
+} sigil_switch_files;
+
+/* File `i`: its container offset, size and name, which isn't terminated.
+ * False when the name lies outside the table. */
+bool sigil_switch_file(const sigil_switch_files *t, uint32_t i, uint64_t *off, uint64_t *size, const char **name,
+                       size_t *name_len);
+bool sigil_switch_name_is_nca(const char *name, size_t len);
+
+/* The AES-CTR key of an NCA's sections: from its key area, or from the title
+ * key its ticket carries. Both come wrapped by a key of prod.keys:
+ * SIGIL_ERR_NEEDS_KEY without one, SIGIL_ERR_KEYS_INCOMPATIBLE when it lacks
+ * the NCA's generation. */
+int sigil_nca_section_key(const uint8_t header[SIGIL_NCA_HEADER_SIZE], const sigil_support *sup,
+                          const uint8_t *title_key_or_null, uint8_t out[16]);
+/* Section 0's size; 0 when the NCA has none. */
+uint64_t sigil_nca_section_size(const uint8_t header[SIGIL_NCA_HEADER_SIZE]);
+/* `len` bytes at `off` of section 0, decrypted. SIGIL_ERR_NOT_FOUND for a
+ * range outside it. */
+int sigil_nca_read_section(const sigil_io *io, uint64_t nca_offset, const uint8_t header[SIGIL_NCA_HEADER_SIZE],
+                           const uint8_t key[16], uint64_t off, uint8_t *buf, size_t len);
+
+/* The wrapped title key of the ticket naming `rights_id`. False for an
+ * all-zero rights id, with no such ticket, and for a ticket made for one
+ * console, whose key only that console unwraps. */
+bool sigil_switch_ticket_key(const sigil_io *io, const sigil_switch_files *files, const uint8_t rights_id[16],
+                             uint8_t out[16]);
+
+/* The saves game `application_id` declares in the Control NCAs among `files`,
+ * its own and a bundled update's together: SIGIL_FEATURE_SAVES_DECLARED with
+ * SIGIL_FEATURE_ACCOUNT_SAVE and SIGIL_FEATURE_DEVICE_SAVE. 0 when none of
+ * them reads. */
+uint32_t sigil_switch_declared_saves(const sigil_io *io, const sigil_switch_files *files, const uint8_t header_key[32],
+                                     const sigil_support *sup, const char application_id[17]);
 
 /* The game a Switch content id belongs to, read from the id alone (a file
  * name's, a NUP record's or a ticket's): an id ending in 800 is an update of

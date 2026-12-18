@@ -65,7 +65,7 @@ class SigilResult {
   final bool experimental;
   final SigilSwitchContentType switchContentType;  // unknown, application, patch, addon.
   final int titleVersion;        // Switch only.
-  final int features;            // Bit set. featureRtc: cart has a clock. hasRtc reads it.
+  final int features;            // Bit set. featureRtc: cart has a clock. hasRtc reads it. featureSavesDeclared, featureAccountSave, featureDeviceSave: a Switch game's saves.
                                  //   featureGba*: a GBA cart's save chip.
   final String n64Header;        // N64 only. The cart's name; "" when not plain ASCII.
   final String n64Md5;           // N64 only. The ROM's MD5 in .z64 byte order, uppercase.
