@@ -1592,6 +1592,107 @@ static void check_psp(void) {
     root_free(&root);
 }
 
+#define PSP_DATA     "PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN"
+#define PSP_SETTINGS "PSP/SAVEDATA/ULUS10064SETTINGS/PARAM.SFO"
+
+static bool psp_stick_is(mem_root *root, const char *data, const char *settings) {
+    return root_holds(root, PSP_DATA, data) && root_holds(root, PSP_SETTINGS, settings);
+}
+
+static bool temp_left(mem_root *root) {
+    for (size_t i = 0; i < root->count; i++) {
+        if (strstr(root->files[i].path, "/.sigil-")) return true;
+    }
+    return false;
+}
+
+/* A restore that stopped with some files written: it names the file, hands
+ * back the state, and the next collect asks for the restore again where it
+ * would have counted the saves as changed; the next restore raises no
+ * conflict over sigil's own writes. */
+static void check_unfinished(const char *where, game *g, mem_root *root, const sigil_sync_result *newer) {
+    sigil_sync_result *w = NULL;
+    expect_rc(where, restore(g, newer, &w), SIGIL_ERR_IO);
+    if (!w || strcmp(w->problem, PSP_SETTINGS) != 0) fail(where, "problem doesn't name the file that failed");
+    if (!w || !w->state) fail(where, "no state to store");
+    if (!psp_stick_is(root, "new data", "settings")) fail(where, "the first file isn't written");
+    if (w && w->state) keep_state(g, w);
+
+    root->fail_write = 0;
+    root->fail_rename = 0;
+    sigil_sync_result *c = NULL;
+    expect_rc(where, collect(g, &c), SIGIL_OK);
+    if (!c || !c->restore_again || c->changed) fail(where, "collect doesn't ask for the restore again");
+
+    sigil_sync_result *again = NULL;
+    expect_rc(where, restore(g, newer, &again), SIGIL_OK);
+    if (!psp_stick_is(root, "new data", "new settings")) fail(where, "the restore again didn't finish");
+    if (again) keep_state(g, again);
+    sigil_sync_result *after = NULL;
+    expect_rc(where, collect(g, &after), SIGIL_OK);
+    if (!after || after->changed || after->restore_again) fail(where, "collect after the restore again");
+    sigil_sync_result_free(after);
+    sigil_sync_result_free(again);
+    sigil_sync_result_free(c);
+    sigil_sync_result_free(w);
+}
+
+/* A restore of two save folders changes both files or neither. */
+static void check_psp_all_or_nothing(void) {
+    const char *const pairs[] = {
+        "ULUS10064DATA00/PARAM.SFO", "sfo",
+        "ULUS10064DATA00/DATA.BIN", "new data",
+        "ULUS10064SETTINGS/PARAM.SFO", "new settings",
+    };
+    sigil_sync_result *newer = unit_of(pairs, 3);
+    sigil_sync_result *r = NULL, *w = NULL;
+
+    mem_root root = {0};
+    psp_stick(&root, "");
+    game g;
+    make_game(&g, &root, "ppsspp", "psp", "ULUS10064");
+    g.req.rename = root_rename;
+    expect_rc("psp staged collect", collect(&g, &r), SIGIL_OK);
+    if (r) keep_state(&g, r);
+    root.fail_write = root.writes + 2;
+    expect_rc("psp staged write fails", restore(&g, newer, &w), SIGIL_ERR_IO);
+    if (!psp_stick_is(&root, "data", "settings")) fail("psp staged write fails", "a file changed");
+    if (temp_left(&root)) fail("psp staged write fails", "a temporary file stayed");
+    if (root.renames) fail("psp staged write fails", "renamed before every file was written");
+    if (!w || strcmp(w->problem, PSP_SETTINGS) != 0) fail("psp staged write fails", "problem");
+    sigil_sync_result_free(w);
+    root.fail_write = 0;
+    w = NULL;
+    expect_rc("psp staged restore", restore(&g, newer, &w), SIGIL_OK);
+    if (!psp_stick_is(&root, "new data", "new settings") || temp_left(&root)) fail("psp staged restore", "files");
+    sigil_sync_result_free(w);
+    sigil_sync_result_free(r);
+    root_free(&root);
+
+    psp_stick(&root, "");
+    make_game(&g, &root, "ppsspp", "psp", "ULUS10064");
+    g.req.rename = root_rename;
+    r = NULL;
+    expect_rc("psp rename fails", collect(&g, &r), SIGIL_OK);
+    if (r) keep_state(&g, r);
+    root.fail_rename = 2;
+    check_unfinished("psp rename fails", &g, &root, newer);
+    if (temp_left(&root)) fail("psp rename fails", "a temporary file stayed");
+    sigil_sync_result_free(r);
+    root_free(&root);
+
+    psp_stick(&root, "");
+    make_game(&g, &root, "ppsspp", "psp", "ULUS10064");
+    r = NULL;
+    expect_rc("psp write in place fails", collect(&g, &r), SIGIL_OK);
+    if (r) keep_state(&g, r);
+    root.fail_write = root.writes + 2;
+    check_unfinished("psp write in place fails", &g, &root, newer);
+    sigil_sync_result_free(r);
+    root_free(&root);
+    unit_of_free(newer);
+}
+
 /* ---- names and the base ----------------------------------------------------------- */
 
 static void expect_base(const char *layout, const char *path, const char *base, const char *profile) {
@@ -2222,6 +2323,7 @@ static void check_others(void) {
     check_vita3k();
     check_rpcs3();
     check_psp();
+    check_psp_all_or_nothing();
     check_psp_game_data();
     check_skyline();
     check_peanuts();

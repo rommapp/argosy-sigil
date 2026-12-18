@@ -7,6 +7,7 @@
  *   sigil-state 1
  *   synced   <game>  <identity>          the game's saves as last collected or restored
  *   restored <game>  <new> <old>         the last restore and what it replaced
+ *   unfinished <game> <new>              a restore that stopped with some of its files written
  *   owner    <volume> <save name> <game> the game a save on a shared volume belongs to
  *   seen     <volume> <identity>         every save on the volume at the last collect or restore
  *   unowned  <volume> <save name> <md5>  a save on a shared volume no rule gave a game
@@ -122,14 +123,15 @@ int sigil_sync_state_put(sigil_sync_state *s, const char *tag, const char *key, 
     return put_prefixed(s, prefix, value);
 }
 
-/* The offset of the game key in `line` when it is a synced or restored
- * record of game `key`, or with `areas` of one of its profile areas
- * (`key#area`, `key@profile#area`); 0 otherwise. */
+/* The offset of the game key in `line` when it is a synced, restored or
+ * unfinished record of game `key`, or with `areas` of one of its profile
+ * areas (`key#area`, `key@profile#area`); 0 otherwise. */
 static size_t game_record_at(const char *line, const char *key, bool areas) {
     const char *tab = strchr(line, '\t');
     if (!tab) return 0;
     size_t tag = (size_t)(tab - line), n = strlen(key);
-    bool kept = (tag == 6 && strncmp(line, "synced", 6) == 0) || (tag == 8 && strncmp(line, "restored", 8) == 0);
+    bool kept = (tag == 6 && strncmp(line, "synced", 6) == 0) || (tag == 8 && strncmp(line, "restored", 8) == 0) ||
+                (tag == 10 && strncmp(line, "unfinished", 10) == 0);
     if (!kept || strncmp(tab + 1, key, n) != 0) return 0;
     char next = tab[1 + n];
     return next == '\t' || (areas && (next == '#' || next == '@')) ? tag + 1 : 0;

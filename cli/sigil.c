@@ -312,7 +312,7 @@ static void json_names(const char (*names)[SIGIL_CARD_NAME_MAX], size_t count) {
     putchar(']');
 }
 
-static int print_error(const char *command, int code, const sigil_sync_result *r) {
+static int print_error_state(const char *command, int code, const sigil_sync_result *r, const char *state_path) {
     bool first;
     json_begin(command, &first);
     json_key("error", &first);
@@ -323,12 +323,17 @@ static int print_error(const char *command, int code, const sigil_sync_result *r
     field_str("name", error_name(code), &efirst);
     field_str("message", sigil_strerror(code), &efirst);
     field_str("problem", r ? r->problem : "", &efirst);
+    field_str("state", state_path, &efirst);
     field_num("blocks_short", r ? r->blocks_short : 0, &efirst);
     json_key("profiles", &efirst);
     json_profiles(r ? r->profiles : NULL, r ? r->profile_count : 0);
     putchar('}');
     json_end();
     return 1;
+}
+
+static int print_error(const char *command, int code, const sigil_sync_result *r) {
+    return print_error_state(command, code, r, NULL);
 }
 
 /* ---- arguments ------------------------------------------------------------------ */
@@ -783,16 +788,18 @@ static int cmd_sync(const cli_args *a, game_ctx *g, bool restore) {
     }
 
     const char *unit_written = NULL, *state_written = NULL;
+    bool unit_lost = false;
     if (rc == SIGIL_OK && !restore && a->unit_out && r->data) {
-        if (!write_file(a->unit_out, r->data, r->len)) rc = SIGIL_ERR_IO;
+        unit_lost = !write_file(a->unit_out, r->data, r->len);
+        if (unit_lost) rc = SIGIL_ERR_IO;
         else unit_written = a->unit_out;
     }
-    if (rc == SIGIL_OK && a->state_out) {
-        if (!write_file(a->state_out, r->state, r->state_len)) rc = SIGIL_ERR_IO;
+    if (r && r->state && a->state_out && !unit_lost) {
+        if (!write_file(a->state_out, r->state, r->state_len)) rc = rc == SIGIL_OK ? SIGIL_ERR_IO : rc;
         else state_written = a->state_out;
     }
     int exit_code = rc == SIGIL_OK ? (print_sync(command, r, unit_written, state_written), 0)
-                                   : print_error(command, rc, r);
+                                   : print_error_state(command, rc, r, state_written);
     sigil_sync_result_free(r);
     sigil_save_folder_free(folder);
     free(state);

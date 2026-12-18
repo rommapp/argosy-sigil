@@ -360,6 +360,53 @@ func TestRestoreWritesTheUnitAndRefusesOverUnsyncedChanges(t *testing.T) {
 	}
 }
 
+func TestARestoreThatCantWriteOneFolderChangesNeither(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("write permission doesn't bind here")
+	}
+	game, err := ResultFromID(PlatformPSP, "ULUS10064")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, target := t.TempDir(), t.TempDir()
+	for root, text := range map[string]string{source: "new", target: "old"} {
+		for _, folder := range []string{"ULUS10064DATA00", "ULUS10064SETTINGS"} {
+			dir := filepath.Join(root, "PSP", "SAVEDATA", folder)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "DATA.BIN"), []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	unit, err := Collect(game, "ppsspp", "game.iso", source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := Collect(game, "ppsspp", "game.iso", target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(target, "PSP", "SAVEDATA", "ULUS10064SETTINGS")
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Restore(unit.Data, game, "ppsspp", "game.iso", target, &SyncOptions{State: local.State})
+	os.Chmod(locked, 0o755)
+	var pe *ProblemError
+	if !errors.As(err, &pe) || !errors.Is(err, ErrIO) || pe.Problem != "PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN" || len(pe.State) == 0 {
+		t.Fatalf("err = %v, want ErrIO naming the file with a state", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(target, "PSP", "SAVEDATA", "ULUS10064DATA00", "DATA.BIN")); string(data) != "old" {
+		t.Fatalf("a failed restore wrote %q", data)
+	}
+	restored, err := Restore(unit.Data, game, "ppsspp", "game.iso", target, &SyncOptions{State: pe.State})
+	if err != nil || restored.IdentityHash != unit.IdentityHash {
+		t.Fatalf("restore again = %+v, %v", restored, err)
+	}
+}
+
 func TestAUnitStreamsThroughAFileFromCollectToToRestoreFrom(t *testing.T) {
 	source, target, work := t.TempDir(), t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(source, "Chrono Cross.srm"), ps1Card([]cardSave{{"BASLUSP01041CROSS", 2}}), 0o644); err != nil {

@@ -314,6 +314,34 @@ void main() {
     expect(File(unitFile).existsSync(), isFalse);
   }, skip: Platform.isWindows ? 'POSIX permissions' : false);
 
+  test('a restore that can\'t write one folder changes neither', () {
+    final game = resultFromId('psp', 'ULUS10064');
+    final source = tempDir().path, target = tempDir().path;
+    for (final (root, text) in [(source, 'new'), (target, 'old')]) {
+      writeFiles(root, {
+        'PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN': utf8.encode(text),
+        'PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN': utf8.encode(text),
+      });
+    }
+    final unit = collect(game, 'ppsspp', 'game.iso', source);
+    final local = collect(game, 'ppsspp', 'game.iso', target);
+    final locked = '$target/PSP/SAVEDATA/ULUS10064SETTINGS';
+    expect(Process.runSync('chmod', ['555', locked]).exitCode, 0);
+    SigilIoException? failed;
+    try {
+      restore(unit.data!, game, 'ppsspp', 'game.iso', target, state: local.state);
+    } on SigilIoException catch (e) {
+      failed = e;
+    } finally {
+      Process.runSync('chmod', ['755', locked]);
+    }
+    expect(failed?.problem, 'PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN');
+    expect(failed?.state, isNotEmpty);
+    expect(File('$target/PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN').readAsStringSync(), 'old');
+    final restored = restore(unit.data!, game, 'ppsspp', 'game.iso', target, state: failed!.state);
+    expect(restored.identityHash, unit.identityHash);
+  }, skip: Platform.isWindows ? 'POSIX permissions' : false);
+
   test('restore replaces a file whole and keeps its permissions', () {
     final source = tempDir().path, target = tempDir().path;
     writeFiles(source, {

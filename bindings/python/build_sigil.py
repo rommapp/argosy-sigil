@@ -370,6 +370,7 @@ typedef int (*sigil_save_remove_fn)(void *ctx, const char *relative_path);
 typedef int (*sigil_save_write_at_fn)(void *ctx, const char *relative_path, uint64_t offset, const uint8_t *data,
                                       size_t len);
 typedef int (*sigil_save_write_from_fn)(void *ctx, const char *relative_path, const sigil_io *src);
+typedef int (*sigil_save_rename_fn)(void *ctx, const char *from, const char *to);
 
 typedef struct {
     uint32_t struct_version;
@@ -406,6 +407,7 @@ typedef struct {
     sigil_save_write_at_fn write_at;
     sigil_save_write_from_fn write_from;
     const char           *unit_name;
+    sigil_save_rename_fn  rename;
 } sigil_sync_request;
 
 typedef struct {

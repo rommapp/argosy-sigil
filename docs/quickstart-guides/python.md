@@ -373,8 +373,9 @@ SigilSyncResult(
                                 #   volume; pass them to `claimed` as they are.
     unowned_changed: int,       # How many names at the front of unowned are new or rewritten since
                                 #   the last collect.
-    restore_again: bool,        # The saves the last restore wrote were overwritten.
-                                #   Restore again instead of uploading.
+    restore_again: bool,        # The saves the last restore wrote were overwritten, or it
+                                #   stopped with some files written. Restore again instead of
+                                #   uploading.
     other_ids: tuple[SigilOtherId, ...],  # collect, card platforms: other ids on the game's own card.
     profiles: tuple[SigilProfile, ...],   # Layouts with profiles: every profile the emulator lists.
     profile: str,               # The profile whose saves were taken or written; "" for none.

@@ -182,6 +182,7 @@ set(SIGIL_SOURCES
     src/sync_kind_sega.c
     src/sync_kind_gamecube.c
     src/sync_units.c
+    src/sync_stage.c
     src/sync_cards.c
     src/sync_folder_cards.c
     src/sync_volumes.c

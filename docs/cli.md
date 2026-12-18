@@ -170,7 +170,7 @@ back in `--claimed` is the same bytes.
 | `conflict` | boolean | false; a conflict is the `conflict` error. |
 | `unowned` | array of string | collect, Saturn, Sega CD and Dreamcast: saves on a shared volume no owner rule gives a game ([sync.md](sync.md#unclaimed-saves)). |
 | `unowned_changed` | number | How many names at the front of `unowned` are new or rewritten since the last collect. |
-| `restore_again` | boolean | collect: the saves the last restore wrote were overwritten; restore again instead of uploading. |
+| `restore_again` | boolean | collect: the saves the last restore wrote were overwritten, or it stopped with some files written; restore again instead of uploading. |
 | `other_ids` | array of object | collect, card platforms: `{"id", "saves"}` for each id on the game's own card that is neither the game's nor a companion's. |
 | `profiles` | array of object | Layouts with profiles: `{"id", "name"}` for every profile the emulator lists. |
 | `profile` | string | The profile whose saves collect took or restore wrote. |
@@ -189,6 +189,7 @@ With exit status 1 the object holds `schema`, `command` and `error`:
 | `message` | string | `sigil_strerror`'s text. |
 | `problem` | string | The file, save, member, option or candidates at fault, one per line ([sync.md, Refusals](sync.md#refusals)); empty when there is none. |
 | `blocks_short` | number | `no_space`: the blocks the save lacked. |
+| `state` | string or null | The `--state-out` file written, or null. A restore that fails with `io` naming a file in `problem` writes it: keep it as after a restore that succeeded ([sync.md](sync.md#writing-and-removing)). |
 | `profiles` | array of object | `ambiguous` on a layout with profiles: `{"id", "name"}` for each, to ask the user and pass one as `--profile`. |
 
 A unit file that can't be opened, or an output file that can't be

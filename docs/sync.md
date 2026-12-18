@@ -274,6 +274,39 @@ as it was: one file can hold every game's saves (a shared card or volume).
 The [save folder](#save-folders) writes a temporary file beside it, named
 `.sigil-<random>.tmp`, and renames it over the file, keeping its
 permissions. A caller with its own `write` does the same.
+
+A restore that changes more than one file (a game's two PPSSPP save
+folders, a Saturn's internal volume and cart, an N64 game's paks, a PCSX2
+folder card) changes them all or none when the request gives `rename`,
+which moves a file over another in one step. Restore then writes each
+file to a temporary file beside it, `.sigil-stage-<n>.tmp`, through
+`write` or `write_from`, and reads it back from there. Removals wait. Only
+once every file is written and verified does it rename each temporary
+file over its file and make the removals, in the order it made them, so
+an order a format needs (the Switch save index's `lastPublishedId` before
+the index) holds.
+A write or read-back that fails before then is `SIGIL_ERR_IO` naming the
+file in `problem`; restore removes its temporary files through `remove`
+and every file is as it was. A folder it made for a new file can stay
+behind, empty.
+
+What can still fail is a rename or a removal once the first has gone
+through. Restore stops there with `SIGIL_ERR_IO`, `problem` naming the
+file, and removes the temporary files left. The result carries `state`,
+which the client stores as after a restore that succeeded: it records the
+restore as unfinished. The next collect sets `restore_again` instead of
+`changed`, so the client restores again instead of uploading the mix, and
+the next restore takes the files on disk as sigil's own writes: no
+`SIGIL_ERR_CONFLICT` and no `SIGIL_ERR_UNCOLLECTED` over them. A collect
+that finds the files as the restore would have left them clears the
+record.
+
+Without `rename`, restore writes each file in place, one after another,
+and a failure part way leaves some files new and some old. It reports
+that the same way: `SIGIL_ERR_IO` naming the file, with the state that
+records the restore as unfinished. The save folder and Kotlin's
+`PosixFileAccess` give `rename`; a Kotlin `SigilFileAccess` gives it by
+implementing `SigilRenameFileAccess`.
 Where saves are files of their own (Dolphin's GCI folder, PCSX2 folder
 cards, layouts with profiles), restore removes the files of the game's
 saves the unit lacks through `remove`; it refuses with
@@ -311,7 +344,7 @@ save folder's are.
 A client whose saves sit in a folder on a local file system doesn't write
 these callbacks itself. `sigil_sync_folder_open` opens the folder as the
 save root of a sync request, lists it when the request holds no listing,
-and fills `open`, `write`, `write_at`, `write_from` and `remove`;
+and fills `open`, `write`, `write_at`, `write_from`, `remove` and `rename`;
 `sigil_save_folder_open` does the same for a `sigil_save_request`, with
 `open` alone. `sigil_save_folder_free` ends both. The Python, Go and Dart
 bindings reach every save root through it, and so does Kotlin's
@@ -338,6 +371,13 @@ bindings reach every save root through it, and so does Kotlin's
   (`rename`, or `ReplaceFileW` keeping the target's attributes on Windows),
   making the folders above it. `write_at` writes in place and stores before
   it returns. `remove` with a trailing `/` removes an empty folder.
+  `rename` moves a file over another the same way, keeping the target's
+  permissions, and stores the folder.
+- The temporary files sigil writes, named `.sigil-<...>.tmp`, are never
+  listed, so a write the process never finished isn't collected or
+  restored over. `sigil_sync_folder_open` deletes the ones it passes while
+  it lists; `sigil_save_folder_open` leaves them. Kotlin's walker for
+  another `SigilFileAccess` leaves them out of its listing too.
 - On Windows the save folder takes `\` or `/` and reaches every path in the
   `\\?\` form, so paths past `MAX_PATH` work.
 
@@ -382,7 +422,10 @@ and the same hashes:
   the hardcore marker is looked for in the last 1036 bytes alone.
 - `write_from` writes a file of the save root
   from a stream, with `write`'s contract: a temporary file renamed over
-  the old one, 0 once stored. On a layout with profiles,
+  the old one, 0 once stored. With `rename` it writes to restore's own
+  temporary file, so a large save is on disk twice, the old and the new,
+  until the restore renames it ([Writing and removing](#writing-and-removing)).
+  On a layout with profiles,
   `sigil_restore_from` hands each member to it as a stream over the unit,
   then reads the file back in chunks and checks its length and MD5.
   Without `write_from` each member is read whole, one at a time, and
@@ -461,6 +504,11 @@ unit, and a restore compares against the last sync instead of reporting a
 conflict. For a disc set, that is the stem of the disc being synced; once
 the id holds records, another disc's stem records stay where they are.
 
+A restore that stopped with some of its files written files that under
+the game too, with the identity the restore would have left. Until a
+restore finishes or a collect finds that identity on disk, collect sets
+`restore_again` and restore raises no conflict over the files.
+
 ## Refusals
 
 Restore refuses, writing nothing, with:
@@ -482,5 +530,11 @@ Restore refuses, writing nothing, with:
 Collect refuses with `SIGIL_ERR_DAMAGED`, `SIGIL_ERR_AMBIGUOUS`,
 `SIGIL_ERR_IO` and `SIGIL_ERR_INVALID_ARG` naming an option in the same
 way. With each of these the call still sets `*out`; free it as usual.
+
+Restore also fails, once it has begun to write, with:
+
+| Code | When | `problem` |
+|---|---|---|
+| `SIGIL_ERR_IO` | a write, read-back, rename or removal failed. With `rename`, nothing changed unless a rename or removal failed after the first went through; without it, the files before the one named are written. Either way `*out` carries `state` to store, which records a restore that changed files as unfinished ([Writing and removing](#writing-and-removing)) | the file |
 sigil reports and the client decides: re-run with `overwrite_local` or
 `repair` once the user agreed, or leave the saves as they are.

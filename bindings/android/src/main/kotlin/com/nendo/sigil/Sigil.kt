@@ -113,17 +113,21 @@ data class SigilResult(
  * with no file to go in ([NO_TARGET]), the files that could each be the emulator's card or the
  * profiles that could each take the saves, one per line ([AMBIGUOUS]), the save Dolphin's GCI
  * folder has no free name for or the saves on a shared volume in the way of a unit save of the
- * same name, one per line ([EXISTS]), or the key of an option the emulator has no default for
- * that `options` lacks or gives empty ([INVALID_ARG]; empty for any other bad call). Each line is
+ * same name, one per line ([EXISTS]), the file a restore's write, read-back, rename or removal
+ * failed on ([IO]), or the key of an option the emulator has no default for that `options`
+ * lacks or gives empty ([INVALID_ARG]; empty for any other bad call). Each line is
  * escaped as [SigilCardEntry.name] is.
  * [profiles] lists every profile the emulator lists, on a layout with profiles: when you don't
  * know which one the user plays as, ask them from it (or [Sigil.listProfiles]) and pass `profile`.
+ * [state] is set when a restore's write failed on a file: store it as after a restore that
+ * succeeded.
  */
 class SigilException(
     val code: Int,
     message: String,
     val problem: String = "",
     val blocksShort: Int = 0,
+    val state: ByteArray? = null,
     val profiles: List<SigilProfile> = emptyList()
 ) : Exception(message) {
     companion object {
@@ -356,8 +360,8 @@ class SigilCardRepair(
  * [unowned] names, for Saturn, Sega CD and Dreamcast, the saves on a shared volume no owner rule
  * gives a game, with bytes outside printable ASCII, and '%', written as %XX; they stay on the
  * volume. Pass a name back in `claimed` as it is.
- * [restoreAgain] is true when the saves the last restore wrote were overwritten: restore again
- * instead of uploading.
+ * [restoreAgain] is true when the saves the last restore wrote were overwritten, or it stopped with
+ * some of its files written: restore again instead of uploading.
  * [otherIds] lists, after a collect on a card platform, the ids on the game's own card that are
  * neither the game's nor a companion's, each with its save count; pass one as a companion to carry
  * its saves in the game's unit.
@@ -475,6 +479,23 @@ interface SigilStreamFileAccess : SigilFileAccess {
     fun writeFrom(root: String, path: String, source: SigilReadable): Boolean
 }
 
+/**
+ * A [SigilFileAccess] that can move a file over another. A restore given one is all or nothing:
+ * it writes each file to a temporary file beside it (`.sigil-stage-<n>.tmp`) and reads it back,
+ * and only once every file is written does it [rename] each over its file and make its
+ * removals, in the order it wrote them; a restore that fails before then removes its temporary
+ * files and leaves every file as it was. Without it a restore writes each file in place, one
+ * after another. docs/sync.md, "Writing and removing", says what each leaves.
+ */
+interface SigilRenameFileAccess : SigilFileAccess {
+    /**
+     * Moves the file at [from] over the file at [to], both in one folder, replacing [to] in one
+     * step, as java.nio.file.Files.move with ATOMIC_MOVE does. A move that fails leaves both as
+     * they were.
+     */
+    fun rename(root: String, from: String, to: String): Boolean
+}
+
 /** One entry of a folder, as [SigilFileAccess.list] returns it. */
 data class SigilFileEntry(val name: String, val isDirectory: Boolean)
 
@@ -484,7 +505,7 @@ data class SigilFileEntry(val name: String, val isDirectory: Boolean)
  * lists, reads and writes the files itself and refuses a link that leads outside the root; these
  * methods serve a [SigilFileAccess] that delegates to them.
  */
-object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess {
+object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess, SigilRenameFileAccess {
     private const val COPY_CHUNK = 1 shl 20
 
     private class FileReadable(private val channel: java.nio.channels.FileChannel) : SigilReadable {
@@ -575,6 +596,24 @@ object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess {
     }
 
     override fun remove(root: String, path: String): Boolean = file(root, path.trimEnd('/')).delete()
+
+    /** The file keeps the target's POSIX permissions. */
+    override fun rename(root: String, from: String, to: String): Boolean = runCatching {
+        val source = file(root, from).toPath()
+        val target = file(root, to).toPath()
+        if (!java.nio.file.Files.isRegularFile(source)) return false
+        if (java.nio.file.Files.exists(target)) {
+            runCatching { java.nio.file.Files.getPosixFilePermissions(target) }.getOrNull()?.let {
+                java.nio.file.Files.setPosixFilePermissions(source, it)
+            }
+        }
+        java.nio.file.Files.move(
+            source,
+            target,
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE
+        )
+    }.isSuccess
 
     override fun writeAt(root: String, path: String, offset: Long, data: ByteArray): Boolean = runCatching {
         java.nio.channels.FileChannel.open(file(root, path).toPath(), java.nio.file.StandardOpenOption.WRITE)
@@ -1039,7 +1078,12 @@ object Sigil {
      * has no default for that [options] lacks.
      *
      * Files are written whole through [SigilFileAccess.write]; the overload below that takes
-     * writesParts can write a drive image in parts instead.
+     * writesParts can write a drive image in parts instead. With a [SigilRenameFileAccess], such
+     * as [PosixFileAccess], each goes to a temporary file first and they are renamed over their
+     * files only once every one is written, so a restore that fails changes none of them. A write,
+     * rename or removal that fails is [SigilException.IO] naming the file in
+     * [SigilException.problem], with [SigilException.state] to store: when it left some files
+     * written, the next collect sets [SigilSyncResult.restoreAgain].
      */
     fun restore(
         unit: ByteArray,
@@ -1282,12 +1326,19 @@ object Sigil {
         return out
     }
 
-    /** The folder's entries, or null when there is none; a failed listing is [SigilException.IO]. */
+    /**
+     * The folder's entries but the temporary files sigil and [PosixFileAccess] write
+     * (`.sigil-<...>.tmp`), as the C save folder leaves them out; null when there is no folder. A
+     * failed listing is [SigilException.IO].
+     */
     private fun entries(fileAccess: SigilFileAccess, root: String, path: String): List<SigilFileEntry>? = try {
-        fileAccess.list(root, path)
+        fileAccess.list(root, path)?.filterNot { !it.isDirectory && isTempName(it.name) }
     } catch (e: Exception) {
         throw SigilException(SigilException.IO, e.message ?: "can't list $path")
     }
+
+    private fun isTempName(name: String): Boolean =
+        name.length > TEMP_PREFIX.length + TEMP_SUFFIX.length && name.startsWith(TEMP_PREFIX) && name.endsWith(TEMP_SUFFIX)
 
     /** Root-relative folders under [root] that hold the layout's [top] folder. */
     private fun basesBelow(fileAccess: SigilFileAccess, root: String, top: String): List<String> {
@@ -1317,4 +1368,6 @@ object Sigil {
 
     private const val SUBDIR_LIST_DEPTH = 12
     private const val BASE_SEARCH_DEPTH = 5
+    private const val TEMP_PREFIX = ".sigil-"
+    private const val TEMP_SUFFIX = ".tmp"
 }

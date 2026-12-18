@@ -87,11 +87,14 @@ FEATURE_GB_SCRATCH_CRYSTAL: int = lib.SIGIL_FEATURE_GB_SCRATCH_CRYSTAL
 class SigilError(Exception):
     """Base error for sigil failures. `code` holds the C error code. After collect or restore,
     `problem` names the save, unit member or files at fault when the error has one (no space,
-    region, damaged, no target, ambiguous, exists, uncollected), or the option the call lacks
-    (invalid argument), decoded as SigilCardEntry.name is."""
+    region, damaged, no target, ambiguous, exists, uncollected), the file a restore's write
+    failed on (I/O), or the option the call lacks (invalid argument), decoded as
+    SigilCardEntry.name is. `state` is set when a restore's write failed on a file: store it as
+    after a restore that succeeded."""
 
     problem: str = ""
     profiles: tuple[SigilProfile, ...] = ()
+    state: bytes | None = None
 
     def __init__(self, code: int, message: str):
         super().__init__(message)
@@ -1018,6 +1021,8 @@ def _sync(
         if out[0] != ffi.NULL:
             error.problem = _save_name(out[0].problem)
             error.profiles = _profiles(out[0])
+            if out[0].state != ffi.NULL:
+                error.state = bytes(ffi.buffer(out[0].state, out[0].state_len))
             if isinstance(error, SigilNoSpaceError):
                 error.blocks_short = int(out[0].blocks_short)
             lib.sigil_sync_result_free(out[0])
@@ -1174,7 +1179,10 @@ def restore(
     carrying another game's id is carried: written only where no save of that id is there, and
     left out of the conflict check, whatever `companions` lists.
 
-    Files are written whole, each through a temporary file renamed over it. With `writes_parts`,
+    Files are written whole, each to a temporary file beside it and read back; only once every
+    file is written are they renamed over their files, so a restore that fails changes none of
+    them. A rename that fails is SigilIOError naming the file in `problem`, with `state` to store:
+    the next collect then sets `restore_again`. With `writes_parts`,
     a file every game's saves sit in (an Xbox drive image) gets only the parts that change,
     written in place; see docs/sync.md, "Writing and removing", for what a restore stopped part
     way leaves.

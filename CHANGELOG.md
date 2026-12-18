@@ -106,9 +106,34 @@ for each client, from the calls it makes today.
 - Python, Go and Dart: restore on a layout with profiles streams each unit
   member into its file instead of holding it whole, as Kotlin's
   `SigilStreamFileAccess` does.
+- A restore that writes more than one file (two PPSSPP save folders, a
+  Saturn's internal volume and cart, an N64 game's paks) changes all of
+  them or none when the request gives the new `rename` callback, as the
+  save folder, Python, Go, Dart and Kotlin's `PosixFileAccess` do: it
+  writes each to `.sigil-stage-<n>.tmp` beside it, reads it back, and
+  renames them only once every one is written
+  ([sync.md](docs/sync.md#writing-and-removing)). A restore whose write
+  fails is `SIGIL_ERR_IO` naming the file in `problem`, where 1.x left
+  `problem` empty, and the result carries `state`: store it as after a
+  restore that succeeded. When the restore had changed files (a rename
+  failed after another went through, or a request without `rename`
+  stopped part way), that state has the next collect set `restore_again`
+  instead of `changed`, and the next restore raises no
+  `SIGIL_ERR_CONFLICT` over sigil's own writes. Python's `SigilError`,
+  Go's `ProblemError`, Kotlin's `SigilException` and Dart's
+  `SigilIoException` carry it as `state` (`State` in Go); the CLI writes
+  it to `--state-out`.
+- The save folder leaves the temporary files sigil writes,
+  `.sigil-<...>.tmp`, out of its listing, so a write the process never
+  finished is neither collected nor restored over, and
+  `sigil_sync_folder_open` deletes them. Kotlin's walker for another
+  `SigilFileAccess` leaves them out too.
 
 ### Added
 
+- `sigil_sync_request.rename` (`sigil_save_rename_fn`), and in Kotlin
+  `SigilRenameFileAccess`, which `PosixFileAccess` implements: give it,
+  and a restore commits its files all or none.
 - A card platform's collect result lists in `other_ids` (`OtherIDs` in
   Go, `otherIds` in Kotlin and Dart) the ids on the game's own card that
   are neither the game's, a disc id in `game_ids`, nor a companion's, each

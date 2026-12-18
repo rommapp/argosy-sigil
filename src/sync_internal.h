@@ -217,6 +217,45 @@ size_t sigil_sync_unmarked_len(const uint8_t *unit, size_t len, bool *marked);
  *  last bytes into `*out`; SIGIL_ERR_IO when they won't read. */
 int sigil_sync_unmarked_len_io(const sigil_io *unit, uint64_t len, uint64_t *out, bool *marked);
 
+/* ---- staging a restore's writes (sync_stage.c) ---------------------------------- */
+
+/** `path`'s last segment is a temporary file sigil writes: `.sigil-<...>.tmp`. */
+bool sigil_sync_temp_name(const char *path);
+
+typedef struct {
+    bool remove;                          /* a removal, else a write to `staged` */
+    char path[SIGIL_SAVE_PATH_MAX];
+    char staged[SIGIL_SAVE_PATH_MAX];
+} sigil_sync_stage_op;
+
+/*
+ * A restore's writes and removals. With the caller's rename callback they are
+ * staged: each write goes to a temporary file beside its target and reads
+ * back from there, each removal waits, and commit renames and removes in the
+ * order the restore made them. Without it they go through as they come.
+ */
+typedef struct {
+    const sigil_sync_request *caller;
+    sigil_sync_request        req;       /* the request the restore runs with */
+    bool                      staging;
+    sigil_sync_stage_op      *ops;
+    size_t                    count;
+    size_t                    cap;
+    unsigned                  next_name;
+    size_t                    changed;   /* files changed on disk */
+    char                      failed[SIGIL_SAVE_PATH_MAX];  /* the file a callback failed on */
+    char                      last[SIGIL_SAVE_PATH_MAX];    /* the file written last */
+} sigil_sync_stage;
+
+/** Fills s->req from `caller`, its callbacks routed through `s`. */
+void sigil_sync_stage_begin(sigil_sync_stage *s, const sigil_sync_request *caller);
+/** Renames and removes what was staged; SIGIL_ERR_IO, s->failed naming the
+ *  file, when one fails, having removed the temporary files left. */
+int  sigil_sync_stage_commit(sigil_sync_stage *s);
+/** Removes the temporary files of a restore that won't commit. */
+void sigil_sync_stage_abort(sigil_sync_stage *s);
+void sigil_sync_stage_free(sigil_sync_stage *s);
+
 /* ---- a cartridge's save file (sync_cart.c) ------------------------------------ */
 
 /* The game's save file the layout row names, there or expected. */

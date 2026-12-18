@@ -1284,17 +1284,20 @@ type OtherID struct {
 // go in (ErrNoTarget), the files that could each be the emulator's card or the
 // profiles that could each take the saves, one per line (ErrAmbiguous), the
 // save Dolphin's GCI folder has no free name for or the saves on a shared volume
-// in the way of a unit save of the same name, one per line (ErrExists), or the key of an
-// option the emulator has no default for that SyncOptions.Options lacks or
-// gives empty (ErrInvalidArg; any other bad call is a bare ErrInvalidArg).
+// in the way of a unit save of the same name, one per line (ErrExists), the file a
+// Restore's write, read-back, rename or removal failed on (ErrIO), or the key
+// of an option the emulator has no default for that SyncOptions.Options lacks
+// or gives empty (ErrInvalidArg; any other bad call is a bare ErrInvalidArg).
 // Profiles lists every profile the emulator lists: when you don't know which
 // one the user plays as, ask them from it (or ListProfiles) and pass
-// SyncOptions.Profile. It matches its error with errors.Is.
+// SyncOptions.Profile. With ErrIO, State is the state to store, as after a
+// Restore that succeeded. It matches its error with errors.Is.
 type ProblemError struct {
 	Err         error
 	Problem     string
 	BlocksShort uint32
 	Profiles    []Profile
+	State       []byte
 }
 
 func (e *ProblemError) Error() string {
@@ -1318,7 +1321,7 @@ type SyncResult struct {
 	Changed      bool
 	State        []byte
 	Unowned      []string        // Saturn, Sega CD, Dreamcast: the saves on a shared volume no owner rule gives a game.
-	RestoreAgain bool            // The saves the last Restore wrote were overwritten.
+	RestoreAgain bool            // The saves the last Restore wrote were overwritten, or it stopped with some files written.
 	OtherIDs     []OtherID       // Collect, card platforms: ids on the game's own card no companion carries.
 	Profiles     []Profile       // Layouts with profiles: every profile the emulator lists.
 	Profile      string          // The profile whose saves were taken or written.
@@ -1414,8 +1417,12 @@ func runSync(call syncCall, game *Result, core, contentPath, saveRoot string, op
 	}
 	if err := errFromCode(rc); err != nil {
 		if cres != nil && cres.problem[0] != 0 {
-			return nil, &ProblemError{Err: err, Problem: C.GoString(&cres.problem[0]),
+			pe := &ProblemError{Err: err, Problem: C.GoString(&cres.problem[0]),
 				BlocksShort: uint32(cres.blocks_short), Profiles: goProfiles(cres)}
+			if cres.state != nil {
+				pe.State = C.GoBytes(unsafe.Pointer(cres.state), C.int(cres.state_len))
+			}
+			return nil, pe
 		}
 		return nil, err
 	}
@@ -1523,7 +1530,11 @@ func CollectTo(into string, game *Result, core, contentPath, saveRoot string, op
 // ErrNoTarget, ErrAmbiguous, ErrDamaged unless
 // opts.Repair rebuilt it (a card sigil can't read stays ErrDamaged), and
 // ErrInvalidArg naming an option the emulator needs that opts lacks, which
-// Collect returns the same way.
+// Collect returns the same way. Files are written to temporary files beside
+// them and read back, then renamed over them once every one is written, so a
+// failed write changes none of them; a rename that fails is a *ProblemError
+// with ErrIO naming the file, whose State to store has the next Collect set
+// RestoreAgain.
 func Restore(unit []byte, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
 	if unit == nil {
 		return nil, ErrInvalidArg
