@@ -112,4 +112,4 @@ Karlsson, used under the MIT license; the notice is in
 
 ## Open items
 
-- The save-name table covers some games only: a scan of Saturn discs found the names a game writes for about 44% of them, and Sega CD is unmeasured. A save no name matches comes back in `holding` for the user to claim.
+- The save-name table covers some games only: a scan of Saturn discs found the names a game writes for about 44% of them, and Sega CD is unmeasured. A save no name matches comes back in `unowned` for the user to claim.
