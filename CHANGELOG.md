@@ -123,6 +123,9 @@ for each client, from the calls it makes today.
   - a Kotlin AAR built for arm64-v8a, armeabi-v7a, x86_64 and x86;
   - `sigil-<tag>-source.tar.gz`, the source with the submodules that
     GitHub's generated archives leave out.
+
+  Python and Kotlin ship prebuilt. Go and Dart build from a checkout of
+  the release tag, as each quickstart's install section shows.
 - Every release package carries `THIRD_PARTY_LICENSES`, the licenses of
   the libraries linked into sigil, beside `LICENSE`.
 - Python: `pip install .` in `bindings/python` builds the extension into

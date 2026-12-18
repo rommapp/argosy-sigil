@@ -84,6 +84,11 @@ containers sigil reads: [identification](docs/identification.md),
 - Dart (Flutter FFI plugin): [`bindings/dart/`](bindings/dart/). Guide:
   [Dart](docs/quickstart-guides/dart.md).
 
+Each GitHub release carries the C library prebuilt for Linux, macOS and
+Windows, a Python wheel for each of those, and an Android AAR for Kotlin.
+Go and Dart build sigil from a checkout of the release tag. Each guide
+opens with how to install its binding.
+
 Every binding exposes the same operations, options and fields. Each guide
 walks the three steps (identify the game, locate its saves, hash or sync
 them) with what each call requires, takes optionally, and returns.

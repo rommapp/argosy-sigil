@@ -87,8 +87,8 @@ FEATURE_GB_SCRATCH_CRYSTAL: int = lib.SIGIL_FEATURE_GB_SCRATCH_CRYSTAL
 class SigilError(Exception):
     """Base error for sigil failures. `code` holds the C error code. After collect or restore,
     `problem` names the save, unit member or files at fault when the error has one (no space,
-    region, damaged, no target, ambiguous, exists), or the option the call lacks (invalid
-    argument), decoded as SigilCardEntry.name is."""
+    region, damaged, no target, ambiguous, exists, uncollected), or the option the call lacks
+    (invalid argument), decoded as SigilCardEntry.name is."""
 
     problem: str = ""
     profiles: tuple[SigilProfile, ...] = ()

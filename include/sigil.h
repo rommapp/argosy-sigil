@@ -929,7 +929,9 @@ typedef struct sigil_save_folder sigil_save_folder;
  * with a ".." segment, an absolute one, or one whose symbolic links lead
  * outside `root` fails, and the listing leaves out a link that leads outside.
  * `*out` stays valid, and so do the pointers it filled `req` with, until
- * sigil_save_folder_free. SIGIL_ERR_IO when `root` is a file or can't be
+ * sigil_save_folder_free. The listing is the folder's contents at open and
+ * doesn't follow later writes, so open a folder for each call that reads a
+ * listing. SIGIL_ERR_IO when `root` is a file or can't be
  * listed; SIGIL_ERR_INVALID_ARG for a NULL argument. */
 SIGIL_API int  sigil_save_folder_open(const char *root, sigil_save_request *req, sigil_save_folder **out);
 /* sigil_save_folder_open for `req->save`, also filling write, write_at,

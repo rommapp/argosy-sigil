@@ -268,7 +268,7 @@ wrote since ([sync.md](sync.md#unclaimed-saves)).
 ## Client checklists
 
 The line numbers below are from Argosy at `b381ade`, RomM at `f9b9f53`,
-and Batocera ES pull request #2363 at `83a6bdf`.
+and Batocera ES `master` at `78699e4`.
 
 ### Argosy
 
@@ -302,11 +302,12 @@ Argosy builds the Kotlin binding from its `sigil` submodule.
 ### RomM
 
 RomM collects and restores server-side through the Python binding, built
-from `docker/Dockerfile:142` (`SIGIL_VERSION`, a commit).
+from `SIGIL_VERSION`, a commit, in two places: `docker/Dockerfile:142` for
+the release image and the root `Dockerfile:77` for the dev image.
 
-- Pin `SIGIL_VERSION` to the `v2.0.0` tag, or install the release's
-  musllinux abi3 wheel, and run the backend tests against `v2.0.0-rc.1`
-  first.
+- Pin `SIGIL_VERSION` to the `v2.0.0` tag in both Dockerfiles, which must
+  name the same version, or install the release's musllinux abi3 wheel,
+  and run the backend tests against `v2.0.0-rc.1` first.
 - Drop `mode`. `sigil_restore.py:20` (`_UNMANAGED`), the `mode` parameter
   and argument at `:212` and `:225`, and the `mode=_UNMANAGED` collect and
   restore in `_merge` at `:339` and `:351`; also `mode="unmanaged"` in
@@ -344,37 +345,52 @@ from `docker/Dockerfile:142` (`SIGIL_VERSION`, a commit).
 
 ### Batocera ES
 
-Pull request #2363 vendors sigil at `8acf4ac` (`external/sigil/VERSION`),
-a `main` commit from before 2.0, and writes its own save callbacks in
+Batocera ES merged sigil in pull request #2363. Its `master` vendors
+sigil at `8acf4ac` (`external/sigil/VERSION`), a `main` commit from
+before 2.0, and writes its own save callbacks in
 `es-app/src/romm/RommSigil.cpp`.
 
-- Vendor the `v2.0.0` tag from its source tarball, add the new sources
-  (`src/save_folder.c` among them) to `external/sigil/CMakeLists.txt`, and
-  set `SIGIL_VERSION_STRING` to `2.0.0`.
-- Set `SIGIL_SYNC_REQUEST_V5` and drop `r.req.mode`
-  (`RommSigil.cpp:609`, `:625`).
+- Vendor the `v2.0.0` tag from its source tarball and set
+  `SIGIL_VERSION_STRING` to `2.0.0` (`external/sigil/CMakeLists.txt:107`).
+- Add the seven sources 2.0 has beyond `8acf4ac` to `SIGIL_SOURCES`
+  (`external/sigil/CMakeLists.txt:10` to `:91`): `src/inflate_seek.c`,
+  `src/io_gz.c`, `src/saturn.c`, `src/save_folder.c`, `src/segacd.c`,
+  `src/sync_cdi.c` and `src/zip_stream.c`. A missing one fails the link
+  with an undefined symbol.
+- Building sigil through `add_subdirectory`
+  ([building.md](building.md#embedding)) takes the source list from
+  sigil's own `CMakeLists.txt`, so no later release can leave a file out.
+  That build links its own libchdr and tiny-AES under their upstream
+  names, though, and the list at `:10` exists to share libcheevos's
+  libchdr and to rename tiny-AES away from libcheevos's copy (`:110` to
+  `:112`). Until sigil's build can take an outside libchdr and prefix
+  tiny-AES, keep the hand list and compare it with
+  `git diff --name-status <old tag> <new tag> -- src` at each update.
+- Set `SIGIL_SYNC_REQUEST_V5` (`RommSigil.cpp:641`) and drop
+  `r.req.mode` (`:657`).
 - Replace `listRoot`, `openMember`, `writeMember` and `removeMember`
-  (`:469` to `:550`, filled in at `:590`, `:618` to `:621` and `:771` to
-  `:773`) with `sigil_sync_folder_open(target.root, &r.req, &folder)` and
+  (`:466` to `:547`, filled in at `:618`, `:652` to `:653` and `:807` to
+  `:809`) with `sigil_sync_folder_open(target.root, &r.req, &folder)` and
   `sigil_save_folder_free` after the call. The save folder writes through
   a temporary file renamed over the target, which `writeBinaryFile` at
-  `:533` doesn't, and handles a trailing `/` on remove.
+  `:530` doesn't, and handles a trailing `/` on remove. Open a folder for
+  each collect or restore: it lists the root when it opens.
 - Keep callbacks for the targets that move a layout folder:
   `pcsx2_standalone` (`memcards` in `ps2/pcsx2`, `:218`), `cemu` (`mlc01`
-  as the root, `:235`) and the Xenia layouts (`content` as the root,
-  `:246`). The save folder takes the root as given and doesn't remap a
+  as the root, `:232`) and the Xenia layouts (`content` as the root,
+  `:243`). The save folder takes the root as given and doesn't remap a
   layout's folders.
 - Read playlists with `sigil_extract_discs` instead of splitting the
-  `.m3u` (`:385`); sigil reads gzipped images itself, so `gunzipHead`
-  (`:406`) can go.
+  `.m3u` (`:383`); sigil reads gzipped images itself, so `gunzipHead`
+  (`:315`, called at `:404`) can go.
 - Use `sigil_result_from_id(platform, titleId, &out)` in `fromTitleId`
-  (`:435`) instead of writing an empty `[titleId]` file.
+  (`:432`) instead of writing an empty `[titleId]` file.
 - For `mupen64plus_standalone`, set `r.req.save.n64_goodname` to the
   GoodName from `mupen64plus.ini`, or the header name followed by
   ` (unknown rom)`, and drop the placeholder `.eep` restore
-  (`:804` to `:820`); sigil names a new save as mupen64plus does.
+  (`:840` to `:856`); sigil names a new save as mupen64plus does.
 - Pass the server's `file_name` as `unit_name`. `placeSave`
-  (`RommSaveLayout.cpp:662`) has it as `serverFileName` and doesn't hand
-  it to `RommSigil::restore`.
-- `failure` (`:566`) already prints `problem`, which now names the volume
+  (`RommSaveLayout.cpp:664`) has it as `serverFileName` and doesn't hand
+  it to `RommSigil::restore` (`:672`).
+- `failure` (`:592`) already prints `problem`, which now names the volume
   for `SIGIL_ERR_UNCOLLECTED`.
