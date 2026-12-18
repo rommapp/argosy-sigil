@@ -201,7 +201,22 @@ up this way.
 A shared volume takes the inject only when it is as the last collect or
 restore saw it. Otherwise restore refuses with `SIGIL_ERR_UNCOLLECTED`,
 naming the volume in `problem`: call collect for the game that ran last,
-upload, then restore again.
+upload, then restore again. A volume the state holds no record of, as on
+a client's first sync, is taken as it stands, as a collect would record
+it. The game's saves on it still go through the conflict check: one that
+differs from the unit refuses with `SIGIL_ERR_CONFLICT` until the user
+agrees to `overwrite_local`, so a first restore never overwrites progress
+the server lacks.
+
+A volume holds one save under a name. When a save on the volume that the
+owner rules don't give the game has the name of a save in the unit (the
+game's save from before this device claimed it, or another game's save
+of the same name), restore refuses with `SIGIL_ERR_EXISTS` before
+writing, naming each such save in `problem`, one per line, spelled as
+`unowned` spells it. Ask the user whether it is this game's save. If it
+is, restore again with it in `claimed`: the save is then the game's, the
+conflict check weighs it against the unit, and the unit's save replaces
+it. If it isn't, the two games' saves can't share the volume.
 
 Every restore records what it wrote and what it replaced. A collect that
 then finds the replaced saves back, as a core that unloads after the
@@ -453,7 +468,7 @@ Restore refuses, writing nothing, with:
 | Code | When | `problem` |
 |---|---|---|
 | `SIGIL_ERR_CONFLICT` | the saves on disk changed since the last sync and `overwrite_local` is 0 | |
-| `SIGIL_ERR_UNCOLLECTED` | a shared volume changed since the last collect or restore saw it | the volume |
+| `SIGIL_ERR_UNCOLLECTED` | a shared volume changed since the last collect or restore saw it; one the state has no record of never refuses this way | the volume |
 | `SIGIL_ERR_NO_SPACE` | the saves don't fit; `blocks_short` says by how much | the save |
 | `SIGIL_ERR_REGION` | a GameCube carried save is from another Dolphin region than the game | the save |
 | `SIGIL_ERR_DAMAGED` | a file the saves go in is damaged and `repair` is 0, it isn't a card sigil can read, or it holds a corrupt save of the game or a companion (above) | the file |
@@ -461,7 +476,7 @@ Restore refuses, writing nothing, with:
 | `SIGIL_ERR_NO_TARGET` | the unit holds a volume the emulator's settings keep no file for: a `cart.ram` for a core with no cart, a VMU port flycast doesn't keep per game. On layouts with profiles, a member no folder of the game takes, an account save with no profile there, or a folder outside the root. On Xbox, the save root holds no drive image, or a file's name can't be a FATX name | the unit member; the drive image's name when there is none |
 | `SIGIL_ERR_UNSUPPORTED_FORMAT` | layouts with profiles: two unit members go to one file. N64: a lone file's stored name names another save type than its bytes hold ([The unit's stored name](#the-units-stored-name)) | N64: the unit's stored name, as `unit_name` gave it |
 | `SIGIL_ERR_IO` | a unit member's path would leave the save root, or a file the listing holds won't open through `open`. Collect refuses the same way, so a file it can't read never counts as no saves | |
-| `SIGIL_ERR_EXISTS` | Dolphin's GCI folder holds other games' files under the name Dolphin gives a new save and each of its ten `0`-inserted forms, so Dolphin would write over one | the save |
+| `SIGIL_ERR_EXISTS` | Dolphin's GCI folder holds other games' files under the name Dolphin gives a new save and each of its ten `0`-inserted forms, so Dolphin would write over one. Saturn, Sega CD, Dreamcast: a save the owner rules don't give the game has the name of a unit save ([Restoring into a volume](#restoring-into-a-volume)); pass it in `claimed` once the user says it is the game's | the save; on a volume each save in the way, one per line |
 | `SIGIL_ERR_INVALID_ARG` | a file the layout row names comes from an option the request doesn't send, or sends empty, and the emulator has no default for: `xemu`'s `hdd_path`. Ask the user for the setting and pass it in the options. Any other bad request returns this code with no `problem` | the option's key |
 
 Collect refuses with `SIGIL_ERR_DAMAGED`, `SIGIL_ERR_AMBIGUOUS`,

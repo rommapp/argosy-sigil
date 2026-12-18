@@ -493,9 +493,9 @@ def test_segacd_shared_volume_names_unclaimed_saves(tmp_path):
     unit.write_bytes(claimed.data)
     assert [e.name for e in sigil.list_card(unit).entries] == ["SFCD_DAT_09"]
 
-    with pytest.raises(sigil.SigilUncollectedError) as refused:
+    with pytest.raises(sigil.SigilExistsError) as refused:
         sigil.restore(claimed.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", tmp_path)
-    assert refused.value.problem == "scd_U.brm"
+    assert refused.value.problem == "SFCD_DAT_09"
     assert held.unowned_changed == 0  # a volume no collect had seen
 
 
@@ -534,9 +534,10 @@ def test_a_server_merges_a_unit_into_a_card_it_was_sent(tmp_path):
 
 @pytest.mark.skipif(not _MULTI_BRM.exists(), reason="Sega CD save samples missing")
 def test_a_server_merges_a_unit_into_a_shared_volume_it_was_sent(tmp_path):
-    """RomM's download for a client without sigil: the client sends its shared volume, the server
-    collects it once for a state, claiming the names the unit's saves carry, restores the unit into
-    it, and returns the volume. The game's save is replaced and every other save stays."""
+    """RomM's download for a client without sigil: the client sends its shared volume, and the
+    server's restore with no state refuses, naming the save the unit's save would collide with. The
+    server restores again claiming it, and returns the volume. The game's save is replaced and every
+    other save stays."""
     source = tmp_path / "source"
     server = tmp_path / "server"
     source.mkdir()
@@ -547,11 +548,11 @@ def test_a_server_merges_a_unit_into_a_shared_volume_it_was_sent(tmp_path):
 
     sent = _MULTI_BRM.read_bytes()
     (server / "scd_U.brm").write_bytes(sent)
-    with pytest.raises((sigil.SigilUncollectedError, sigil.SigilExistsError)):
+    with pytest.raises(sigil.SigilExistsError) as refused:
         sigil.restore(unit.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server, overwrite_local=True)
-    seen = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server, claimed=["SFCD_DAT_09"])
+    assert refused.value.problem == "SFCD_DAT_09"
     sigil.restore(unit.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server,
-                  state=seen.state, overwrite_local=True)
+                  claimed=refused.value.problem.split("\n"), overwrite_local=True)
     merged = tmp_path / "merged.brm"
     merged.write_bytes((server / "scd_U.brm").read_bytes())
     original = tmp_path / "original.brm"

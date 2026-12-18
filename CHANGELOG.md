@@ -55,10 +55,17 @@ for each client, from the calls it makes today.
 
 - A shared volume too full for the game's saves beside the others refuses
   with `SIGIL_ERR_NO_SPACE`, naming the save. Saturn's 32 KiB internal
-  volume and a full VMU fill up this way. A shared volume that holds saves
-  and that no collect or restore has seen refuses with
-  `SIGIL_ERR_UNCOLLECTED`; collect first.
-- `restore_again` can follow any restore, not only an unmanaged one.
+  volume and a full VMU fill up this way. A shared volume the state has no
+  record of is taken as it stands, where 1.x refused it with
+  `SIGIL_ERR_UNCOLLECTED`: the game's saves on it go through the conflict
+  check and other games' saves stay. `SIGIL_ERR_UNCOLLECTED` is left for
+  a volume that changed since sigil last saw it.
+- A save on a shared Saturn, Sega CD or Dreamcast volume that isn't the
+  game's under the owner rules but has the name of a unit save refuses
+  the restore with `SIGIL_ERR_EXISTS` before writing, naming each such
+  save in `problem`, one per line; 1.x returned the code with `problem`
+  empty after reading the volume. Ask the user and restore again with the
+  game's in `claimed` ([sync.md](docs/sync.md#restoring-into-a-volume)).- `restore_again` can follow any restore, not only an unmanaged one.
 - A save of another game inside a card platform's unit is carried and
   seeds the card, where 1.x ignored it. Restore labels each save from the
   unit, whatever `companions` the request lists.
@@ -69,8 +76,8 @@ for each client, from the calls it makes today.
   refused without one. The name places a lone pak (pak 1 without one) and
   picks SRAM's and flash's byte order (`.sra`, `.fla`, `.srm` word-swapped,
   anything else bus order). A name of another save type than the bytes
-  hold refuses with `SIGIL_ERR_UNSUPPORTED_FORMAT`, the name in `problem`,
-  and a lone N64 file changes only its own save type's file. A
+  hold refuses with `SIGIL_ERR_UNSUPPORTED_FORMAT`, setting `*out` with
+  the name in `problem`, and a lone N64 file changes only its own save type's file. A
   raw Saturn, Sega CD or Dreamcast volume goes to the device its name
   gives, or the main one; its size never places it
   ([sync.md](docs/sync.md#the-units-stored-name)).

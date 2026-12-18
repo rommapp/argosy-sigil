@@ -413,13 +413,13 @@ there is one. [sync.md](../sync.md#refusals) has when each one happens.
 | Exception | Meaning |
 |---|---|
 | `SigilConflictException` | the saves under `saveRoot` changed since the last sync; pass `overwriteLocal: true` once the user agrees |
-| `SigilUncollectedException` | the shared volume `problem` names changed since the last collect or restore; collect for the game that ran last first |
+| `SigilUncollectedException` | the shared volume `problem` names changed since the last collect or restore; collect for the game that ran last first. A volume with no record in `state` never refuses this way |
 | `SigilNoSpaceException` | the saves don't fit; `blocksShort` says by how much |
 | `SigilRegionException` | a carried save is from another region |
 | `SigilNoTargetException` | the unit holds a volume or member with no file to go in |
 | `SigilAmbiguousException` | more than one card file or profile could take the saves; `profiles` lists the profiles, so ask the user and pass the choice |
 | `SigilDamagedException` | a file the saves are in is damaged; pass `repair: true` once the user agrees |
-| `SigilExistsException` | Dolphin's GCI folder has no free name for a new save |
+| `SigilExistsException` | Dolphin's GCI folder has no free name for a new save, or saves on a shared volume that aren't the game's have a unit save's name; `problem` lists them, one per line. Ask the user and pass the game's in `claimed` |
 | `SigilIoException` | a file the listing holds won't open, or a member's path would leave the root |
 | `SigilInvalidArgException` | with `problem` set, the emulator needs a setting the call didn't pass and has no default for (`xemu`'s `hdd_path`); ask the user and pass it in `options` |
 

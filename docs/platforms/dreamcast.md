@@ -123,7 +123,11 @@ game.
 Restore injects the game's saves into each VMU as it is, keeping every
 other save and the VMU's layout, and only when a shared VMU is as the last
 collect or restore saw it: otherwise it refuses with
-`SIGIL_ERR_UNCOLLECTED`, naming the VMU. A full VMU refuses the game's
+`SIGIL_ERR_UNCOLLECTED`, naming the VMU. A VMU sigil has no record of is
+taken as it stands. A file on the VMU that isn't the game's under the
+owner rules but has the name of a unit file refuses with
+`SIGIL_ERR_EXISTS`, naming it, until the client passes it in `claimed`
+([sync.md](../sync.md#restoring-into-a-volume)). A full VMU refuses the game's
 saves with `SIGIL_ERR_NO_SPACE`, naming the save. A collect that then
 finds the old saves back sets `restore_again`. Another game's corrupt
 save on a shared VMU stays in place.

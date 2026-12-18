@@ -137,7 +137,10 @@ class SigilConflictError(SigilError):
 
 
 class SigilExistsError(SigilError):
-    pass
+    """A save is in the way of a new one; `problem` names it. Dolphin's GCI folder has no free
+    name for a new save, or a save on a shared Saturn, Sega CD or Dreamcast volume that isn't the
+    game's has the name of a unit save (one per line). Ask the user whether each is the game's and
+    restore again with them in `claimed`."""
 
 
 class SigilNoSpaceError(SigilError):
@@ -150,7 +153,8 @@ class SigilNoSpaceError(SigilError):
 
 class SigilUncollectedError(SigilError):
     """A shared volume, named in `problem`, changed since the last collect or restore saw it;
-    restore wrote nothing. Collect for the game that ran last, then restore again."""
+    restore wrote nothing. Collect for the game that ran last, then restore again. A volume the
+    state has no record of is taken as it stands and never refuses this way."""
 
 
 class SigilDamagedError(SigilError):
@@ -1190,7 +1194,8 @@ def restore(
     make one file two of the game's volumes; SigilDamagedError when a file the saves go in is damaged and `repair` is False, isn't a card
     sigil can read at all, or holds a corrupt save of the game or a companion (`repair` changes
     neither of the last two); SigilExistsError when Dolphin's GCI folder has no free name for a
-    new save. The last seven name the volume, save, member or files in `problem`. SigilInvalidArgError
+    new save, or a save on a shared volume that isn't the game's has a unit save's name (pass it in
+    `claimed` once the user says it is the game's). The last seven name the volume, save, member or files in `problem`. SigilInvalidArgError
     with `problem` set names an option the emulator has no default for that `options` lacks.
     """
     unit_buf = ffi.new("uint8_t[]", unit)

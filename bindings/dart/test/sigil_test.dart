@@ -364,7 +364,7 @@ void main() {
     expect(claimed.unowned, hasLength(held.unowned.length - 1));
     expect(
       () => restore(claimed.data!, lunar, 'genesis_plus_gx', 'Lunar (USA).cue', root),
-      throwsSigil<SigilUncollectedException>((e) => e.problem == 'scd_U.brm'),
+      throwsSigil<SigilExistsException>((e) => e.problem == 'SFCD_DAT_09'),
     );
   }, skip: missing(segacdVolume));
 

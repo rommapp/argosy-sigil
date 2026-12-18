@@ -112,7 +112,8 @@ data class SigilResult(
  * or restore ([UNCOLLECTED]), the damaged file ([DAMAGED]), the unit member
  * with no file to go in ([NO_TARGET]), the files that could each be the emulator's card or the
  * profiles that could each take the saves, one per line ([AMBIGUOUS]), the save Dolphin's GCI
- * folder has no free name for ([EXISTS]), or the key of an option the emulator has no default for
+ * folder has no free name for or the saves on a shared volume in the way of a unit save of the
+ * same name, one per line ([EXISTS]), or the key of an option the emulator has no default for
  * that `options` lacks or gives empty ([INVALID_ARG]; empty for any other bad call). Each line is
  * escaped as [SigilCardEntry.name] is.
  * [profiles] lists every profile the emulator lists, on a layout with profiles: when you don't
@@ -1021,7 +1022,8 @@ object Sigil {
      * Each of these raises [SigilException] and writes nothing: [SigilException.CONFLICT] when the
      * saves there changed since the last sync and [overwriteLocal] is false;
      * [SigilException.UNCOLLECTED] when a shared Saturn, Sega CD or Dreamcast volume changed since
-     * the last collect or restore saw it; [SigilException.NO_SPACE] when the saves don't fit;
+     * the last collect or restore saw it (one with no record in [state] is taken as it stands);
+     * [SigilException.NO_SPACE] when the saves don't fit;
      * [SigilException.REGION] for a carried save from another region;
      * [SigilException.NO_TARGET] when the unit holds a volume or member with no file to go in;
      * [SigilException.AMBIGUOUS] when more than one file could be the emulator's card, more
@@ -1030,7 +1032,8 @@ object Sigil {
      * and [SigilException.DAMAGED] when a file the saves go in is damaged and [repair]
      * is false, isn't a card sigil can read at all, or holds a corrupt save of the game or a
      * companion (repair changes neither of the last two); [SigilException.EXISTS] when Dolphin's
-     * GCI folder has no free name for a new save.
+     * GCI folder has no free name for a new save, or a save on a shared volume that isn't the
+     * game's has a unit save's name (pass it in [claimed] once the user says it is the game's).
      * The last seven name the volume, save, member or files in [SigilException.problem].
      * [SigilException.INVALID_ARG] with a [SigilException.problem] names an option the emulator
      * has no default for that [options] lacks.

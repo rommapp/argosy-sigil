@@ -516,8 +516,8 @@ func TestSegaCDSharedVolumeHoldsUnclaimedSavesBack(t *testing.T) {
 	}
 	_, err = Restore(claimed.Data, lunar, "genesis_plus_gx", "Lunar (USA).cue", root, nil)
 	var refused *ProblemError
-	if !errors.Is(err, ErrUncollected) || !errors.As(err, &refused) || refused.Problem != "scd_U.brm" {
-		t.Fatalf("err = %v, want ErrUncollected naming scd_U.brm", err)
+	if !errors.Is(err, ErrExists) || !errors.As(err, &refused) || refused.Problem != "SFCD_DAT_09" {
+		t.Fatalf("err = %v, want ErrExists naming SFCD_DAT_09", err)
 	}
 	if held.UnownedChanged != 0 {
 		t.Fatalf("UnownedChanged = %d on a volume no collect had seen", held.UnownedChanged)
