@@ -58,6 +58,7 @@ sigil_add_test(unit_cso)
 sigil_add_test(unit_gz)
 set_tests_properties(unit_gz PROPERTIES TIMEOUT 30)
 sigil_add_test(unit_disc_sheet)
+sigil_add_test(unit_playlist)
 target_link_libraries(unit_cso PRIVATE sigil_zlib)
 target_link_libraries(unit_gz PRIVATE sigil_zlib)
 sigil_add_test(unit_switch_nca)
@@ -129,7 +130,7 @@ foreach(t integration_card_ps1 integration_card_ps2 integration_card_gamecube
           integration_sync_companions integration_sync_profiles integration_sync_n64 integration_sync_gb
           integration_sync_nds integration_sync_genesis integration_sync_gba integration_sync_xbox
           integration_sync_cdi
-          integration_ps3 integration_saturn integration_segacd)
+          integration_ps3 integration_saturn integration_segacd integration_playlists)
     sigil_add_test(${t})
     target_include_directories(${t} PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_compile_definitions(${t} PRIVATE

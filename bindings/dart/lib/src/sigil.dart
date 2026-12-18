@@ -63,6 +63,7 @@ Uint8List loadHeaderKeyFromProdKeys(String path) => using((arena) {
 /// .zip needs one. When the binary gives nothing, the file name is scanned
 /// unless [filenameFallback] is false; [SigilResult.source] reports which.
 /// [headerKey] wins over [prodKeysText], which wins over [prodKeysPath].
+/// An .m3u playlist of a disc platform gives its first disc's result.
 /// docs/quickstart-guides/dart.md defines every input.
 SigilResult extract(
   String path, {
@@ -74,36 +75,74 @@ SigilResult extract(
   bool allow3dsHomebrew = false,
 }) =>
     using((arena) {
-      final options = arena<sigil_options>();
-      options.ref.struct_version = SIGIL_OPTIONS_V1;
-      options.ref.flags = (filenameFallback ? SIGIL_FLAG_FILENAME_FALLBACK : 0) |
-          (allow3dsHomebrew ? SIGIL_FLAG_3DS_ALLOW_HOMEBREW : 0);
-      if (headerKey != null || prodKeysPath != null || prodKeysText != null) {
-        final support = arena<sigil_support>();
-        support.ref.struct_version = SIGIL_SUPPORT_V1;
-        if (headerKey != null) {
-          if (headerKey.length != 32) {
-            throw ArgumentError.value(headerKey.length, 'headerKey', 'must be 32 bytes');
-          }
-          support.ref.switch_header_key = arena.bytes(headerKey);
-        }
-        if (prodKeysPath != null) support.ref.switch_prod_keys_path = arena.string(prodKeysPath);
-        if (prodKeysText != null) {
-          final text = prodKeysText.toNativeUtf8(allocator: arena);
-          support.ref.switch_prod_keys_text = text.cast();
-          support.ref.switch_prod_keys_text_len = text.length;
-        }
-        options.ref.support = support;
-      }
+      final options =
+          _extractOptions(arena, prodKeysPath, prodKeysText, headerKey, filenameFallback, allow3dsHomebrew);
       final result = arena<sigil_result>();
       result.ref.struct_version = SIGIL_RESULT_V4;
       _check(sigil.sigil_extract_from_path(arena.string(path), platformFromSlug(platform), options, result));
       return _resultOf(result.ref);
     });
 
+/// One result per disc an .m3u playlist lists, in its order, and one result
+/// for any other path. The first is what [extract] gives, and its exception
+/// is thrown. A later disc that can't be read gives a result with platform
+/// "auto" and every id empty. Pass every non-empty [SigilResult.titleId] in
+/// `gameIds`.
+List<SigilResult> extractDiscs(
+  String path, {
+  String platform = 'auto',
+  String? prodKeysPath,
+  String? prodKeysText,
+  Uint8List? headerKey,
+  bool filenameFallback = true,
+  bool allow3dsHomebrew = false,
+}) =>
+    using((arena) {
+      final options =
+          _extractOptions(arena, prodKeysPath, prodKeysText, headerKey, filenameFallback, allow3dsHomebrew);
+      final out = arena<Pointer<sigil_result>>();
+      final count = arena<Size>();
+      _check(sigil.sigil_extract_discs(arena.string(path), platformFromSlug(platform), options, out, count));
+      try {
+        return [
+          for (var i = 0; i < count.value; i++) _resultOf(out.value[i]),
+        ];
+      } finally {
+        sigil.sigil_discs_free(out.value);
+      }
+    });
+
+Pointer<sigil_options> _extractOptions(Arena arena, String? prodKeysPath, String? prodKeysText,
+    Uint8List? headerKey, bool filenameFallback, bool allow3dsHomebrew) {
+  final options = arena<sigil_options>();
+  options.ref.struct_version = SIGIL_OPTIONS_V1;
+  options.ref.flags = (filenameFallback ? SIGIL_FLAG_FILENAME_FALLBACK : 0) |
+      (allow3dsHomebrew ? SIGIL_FLAG_3DS_ALLOW_HOMEBREW : 0);
+  if (headerKey != null || prodKeysPath != null || prodKeysText != null) {
+    final support = arena<sigil_support>();
+    support.ref.struct_version = SIGIL_SUPPORT_V1;
+    if (headerKey != null) {
+      if (headerKey.length != 32) {
+        throw ArgumentError.value(headerKey.length, 'headerKey', 'must be 32 bytes');
+      }
+      support.ref.switch_header_key = arena.bytes(headerKey);
+    }
+    if (prodKeysPath != null) support.ref.switch_prod_keys_path = arena.string(prodKeysPath);
+    if (prodKeysText != null) {
+      final text = prodKeysText.toNativeUtf8(allocator: arena);
+      support.ref.switch_prod_keys_text = text.cast();
+      support.ref.switch_prod_keys_text_len = text.length;
+    }
+    options.ref.support = support;
+  }
+  return options;
+}
+
 /// The result for a game whose id is already known, such as a library's
 /// stored serial. [gameId] is the whole id in the form a file name carries it
-/// ("SLUS-20152", "ULUS10064", a 16-hex title id); [SigilResult.source] is
+/// ("SLUS-20152", "ULUS10064", a 16-hex title id), or for Saturn and Sega CD
+/// the [SigilResult.titleId] their disc gives, as written ("T-17701G",
+/// "G-6005-00"); [SigilResult.source] is
 /// [SigilSource.id]. Throws [SigilNotFoundException] for an id the platform's
 /// pattern doesn't read in full, [SigilUnknownPlatformException] for "auto".
 SigilResult resultFromId(String platform, String gameId) => using((arena) {

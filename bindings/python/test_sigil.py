@@ -76,6 +76,27 @@ def test_a_known_id_finds_the_games_saves():
     assert [m.path for m in unit.members] == ["PSP/SAVEDATA/ULUS10335DATA00/PARAM.SFO"]
 
 
+def test_a_known_saturn_or_sega_cd_id_is_taken_as_written():
+    assert sigil.result_from_id("saturn", "T-17701G").save_id == "T-17701G"
+    assert sigil.result_from_id("segacd", "G-6005-00").title_id == "G-6005-00"
+    with pytest.raises(sigil.SigilNotFoundError):
+        sigil.result_from_id("segacd", "GM G-6005-00")
+
+
+def test_a_playlist_gives_its_first_disc_and_every_disc(tmp_path):
+    (tmp_path / "Game (Disc 1) [SLUS-20152].iso").write_bytes(bytes(4096))
+    (tmp_path / "Game (Disc 2) [SLUS-20153].iso").write_bytes(bytes(4096))
+    playlist = tmp_path / "Game.m3u"
+    playlist.write_text("Game (Disc 1) [SLUS-20152].iso\nGame (Disc 2) [SLUS-20153].iso\nGame (Disc 3).iso\n")
+    assert sigil.extract(playlist, platform="ps2").title_id == "SLUS-20152"
+    discs = sigil.extract_discs(playlist, platform="ps2")
+    assert [(d.title_id, d.platform) for d in discs] == [
+        ("SLUS-20152", "ps2"), ("SLUS-20153", "ps2"), ("", "auto")]
+    playlist.write_text("Game (Disc 3).iso\n")
+    with pytest.raises(sigil.SigilIOError):
+        sigil.extract_discs(playlist, platform="ps2")
+
+
 def test_an_id_the_platform_cannot_read_is_refused():
     with pytest.raises(sigil.SigilNotFoundError):
         sigil.result_from_id("ps3", "SLUS-20152")

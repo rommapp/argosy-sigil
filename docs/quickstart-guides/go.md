@@ -53,6 +53,19 @@ type Result struct {
 For an N64 ROM, `Extract` reads the whole file to fill the two MD5s; the
 standalone N64 emulators name saves from them.
 
+An `.m3u` of a disc platform gives its first disc's result. Every disc's
+id goes in `GameIDs` at sync time
+([playlists](../identification.md#playlists)):
+
+```go
+sigil.ExtractDiscs(
+    path string,          // required. An .m3u, or any rom Extract takes.
+    platform Platform,    // as for Extract.
+    opts *Options,        // as for Extract.
+) ([]*Result, error)      // One per disc, in the playlist's order. Extract's error for the first disc;
+                          //   a later disc that can't be read gives PlatformAuto and every id "".
+```
+
 A Switch XCI or NSP needs keys unless it carries a ticket: without them
 `Extract` gives the game its tickets name, or `sigil.ErrNeedsKey` when they
 name none, and with keys that don't open the content (a key
@@ -85,7 +98,8 @@ When the file can't be read but the game's serial is known (RomM's
 ```go
 sigil.ResultFromID(
     platform Platform,  // required. Not PlatformAuto.
-    gameID string,      // required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id.
+    gameID string,      // required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id;
+                        //   for Saturn and Sega CD the stored TitleID, as written.
 ) (*Result, error)      // ErrNotFound when the platform's pattern doesn't read all of it
 ```
 

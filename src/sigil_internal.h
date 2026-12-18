@@ -99,6 +99,11 @@ int sigil_sheet_data_track(const char *sheet_path, bool prefer_high_density,
 #define SIGIL_SATURN_PRODUCT_LEN 16
 #define SIGIL_SEGACD_PRODUCT_LEN 12
 
+/** The path of the disc at `index` in an .m3u playlist, joined to the
+ *  playlist's folder, and in `count` how many discs it lists. `out` may be
+ *  NULL to count only. SIGIL_ERR_NOT_FOUND when `index` is past the last. */
+int sigil_playlist_disc(const char *playlist_path, size_t index, char *out, size_t cap, size_t *count);
+
 /**
  * Reads up to `len` bytes at `off`, stopping early at the end of the stream,
  * and sets `*got` to the count read. SIGIL_ERR_IO only when a read fails.

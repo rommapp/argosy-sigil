@@ -566,6 +566,25 @@ void main() {
     expect(() => resultFromId('auto', 'SLUS-20152'), throwsA(isA<SigilUnknownPlatformException>()));
   });
 
+  test('a known Saturn or Sega CD id is taken as written', () {
+    expect(resultFromId('saturn', 'T-17701G').saveId, 'T-17701G');
+    expect(() => resultFromId('segacd', 'GM G-6005-00'), throwsA(isA<SigilNotFoundException>()));
+  });
+
+  test('a playlist gives its first disc and every disc', () {
+    final dir = tempDir().path;
+    File('$dir/Game (Disc 1) [SLUS-20152].iso').writeAsBytesSync(Uint8List(4096));
+    File('$dir/Game (Disc 2) [SLUS-20153].iso').writeAsBytesSync(Uint8List(4096));
+    final playlist = File('$dir/Game.m3u')
+      ..writeAsStringSync('Game (Disc 1) [SLUS-20152].iso\nGame (Disc 2) [SLUS-20153].iso\nGame (Disc 3).iso\n');
+    expect(extract(playlist.path, platform: 'ps2').titleId, 'SLUS-20152');
+    final discs = extractDiscs(playlist.path, platform: 'ps2');
+    expect([for (final d in discs) d.titleId], ['SLUS-20152', 'SLUS-20153', '']);
+    expect([for (final d in discs) d.platformSlug], ['ps2', 'ps2', 'auto']);
+    playlist.writeAsStringSync('Game (Disc 3).iso\n');
+    expect(() => extractDiscs(playlist.path, platform: 'ps2'), throwsA(isA<SigilIoException>()));
+  });
+
   test('a stored N64 result finds the standalone saves', () {
     final game = SigilResult.persisted(
       platformSlug: 'n64',

@@ -18,6 +18,10 @@ slug and as a layout row platform.
 `raw_serial` keeps the ID exactly as it appears in the binary, before any
 normalization (`SLUS_123.45`).
 
+An `.m3u` gives its first disc's id, the one a multi-disc game saves
+under, and `sigil_extract_discs` gives every disc's
+([playlists](../identification.md#playlists)).
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |

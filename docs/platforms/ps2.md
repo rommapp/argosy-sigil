@@ -48,6 +48,11 @@ $ sigil "/path/to/Ace Combat 04 (USA).chd" --platform=ps2
 platform=ps2 title_id=SLUS-20152 raw_serial=SLUS_201.52 save_id=BASLUS-20152 usage=folder-prefix source=binary
 ```
 
+An `.m3u` gives its first disc's id, and `sigil_extract_discs` gives every
+disc's ([playlists](../identification.md#playlists)). PCSX2 doesn't load
+one (`VMManager::IsDiscFileName` in pcsx2/VMManager.cpp, PCSX2/pcsx2 at
+08745a6, lists no `.m3u`); LRPS2 does.
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |

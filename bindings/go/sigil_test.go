@@ -930,6 +930,46 @@ func TestAKnownIDGivesTheResultItsFileNameWould(t *testing.T) {
 	}
 }
 
+func TestAKnownSaturnOrSegaCDIDIsTakenAsWritten(t *testing.T) {
+	if r, err := ResultFromID(PlatformSaturn, "T-17701G"); err != nil || r.SaveID != "T-17701G" {
+		t.Errorf("saturn = %+v, %v", r, err)
+	}
+	if _, err := ResultFromID(PlatformSegaCD, "GM G-6005-00"); err != ErrNotFound {
+		t.Errorf("a sega cd id with its type: err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestAPlaylistGivesItsFirstDiscAndEveryDisc(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"Game (Disc 1) [SLUS-20152].iso", "Game (Disc 2) [SLUS-20153].iso"} {
+		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, 4096), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	playlist := filepath.Join(dir, "Game.m3u")
+	text := "Game (Disc 1) [SLUS-20152].iso\nGame (Disc 2) [SLUS-20153].iso\nGame (Disc 3).iso\n"
+	if err := os.WriteFile(playlist, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Extract(playlist, PlatformPS2, nil); err != nil || r.TitleID != "SLUS-20152" {
+		t.Errorf("extract = %+v, %v", r, err)
+	}
+	discs, err := ExtractDiscs(playlist, PlatformPS2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(discs) != 3 || discs[0].TitleID != "SLUS-20152" || discs[1].TitleID != "SLUS-20153" ||
+		discs[2].TitleID != "" || discs[2].Platform != PlatformAuto {
+		t.Errorf("discs = %+v", discs)
+	}
+	if err := os.WriteFile(playlist, []byte("Game (Disc 3).iso\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ExtractDiscs(playlist, PlatformPS2, nil); err != ErrIO {
+		t.Errorf("a missing first disc: err = %v, want ErrIO", err)
+	}
+}
+
 func TestAStoredN64ResultFindsTheStandaloneSaves(t *testing.T) {
 	game := PersistedResult("n64", "NTEA", "NTEA", 0)
 	game.N64Header = "1080 SNOWBOARDING"

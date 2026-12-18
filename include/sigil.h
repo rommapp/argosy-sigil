@@ -267,11 +267,36 @@ typedef struct {
  *
  * Extract from a path. `hint=SIGIL_PLATFORM_AUTO` sniffs from the file
  * extension. `opts=NULL` uses defaults (filename fallback ON, no support
- * context, retail-only 3DS). */
+ * context, retail-only 3DS).
+ *
+ * An .m3u playlist, when `hint` is AUTO or a disc platform (PSX, PS2,
+ * Dreamcast, Saturn, Sega CD), gives the result of the first disc it lists,
+ * which emulators boot: every line but a blank one or one starting with '#'
+ * names a disc, relative to the playlist's folder. The disc is read with the
+ * same `hint` and `opts`, so it fails as that disc would on its own
+ * (SIGIL_ERR_IO when it is missing). SIGIL_ERR_NOT_FOUND for a playlist that
+ * lists no disc, SIGIL_ERR_UNSUPPORTED_FORMAT for a first entry that is
+ * itself an .m3u. sigil_extract_discs reads every disc. */
 SIGIL_API int sigil_extract_from_path(const char *path,
                                       sigil_platform hint,
                                       const sigil_options *opts,
                                       sigil_result *out);
+
+/* Every disc of a set: for an .m3u that sigil_extract_from_path reads as a
+ * playlist, one result per disc it lists, in its order; for any other path,
+ * the one result sigil_extract_from_path gives. Pass each title_id that isn't
+ * empty in the sync request's `game_ids`.
+ *
+ * The first result is what sigil_extract_from_path gives for `path`, and
+ * when that fails, this returns its error with `*out` NULL and `*count` 0.
+ * A later disc that can't be read, or is a playlist itself, gets a result
+ * with platform SIGIL_PLATFORM_AUTO and every id empty. Each disc is read
+ * on its own with `hint`, so under AUTO a disc's platform comes from its own
+ * extension and may differ from the first's; sigil reports it as read. Free
+ * `*out` with sigil_discs_free. */
+SIGIL_API int  sigil_extract_discs(const char *path, sigil_platform hint, const sigil_options *opts,
+                                   sigil_result **out, size_t *count);
+SIGIL_API void sigil_discs_free(sigil_result *discs);
 
 /* Extract through a caller-supplied I/O abstraction. `filename_hint` is
  * used for extension sniffing and the filename fallback path; may be NULL. */
