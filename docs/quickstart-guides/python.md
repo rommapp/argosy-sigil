@@ -319,6 +319,17 @@ sigil.restore(unit: bytes, ..., overwrite_local: bool = False,
               unit_name: str | None = None) -> SigilSyncResult # unit_name: the file name RomM stored the unit
                                                                #   under (sync.md, "The unit's stored name").
 
+sigil.collect_to(into: str | PathLike | None, ...) -> SigilSyncResult   # collect's inputs after `into`.
+                                # The unit goes to `into`, created or emptied, and is synced to storage
+                                #   before this returns; `into` is deleted when it raises. None: hash
+                                #   alone, writing nothing. data is None either way; unit_size is the
+                                #   unit's length, or hash-only its length with every file stored.
+                                #   SigilIOError when `into` won't open; SigilUnsupportedFormatError
+                                #   for a unit that would reach 4 GiB.
+
+sigil.restore_from(unit_file: str | PathLike, ...) -> SigilSyncResult  # restore's inputs after `unit_file`.
+                                # restore, reading the unit from a file. SigilIOError when it won't open.
+
 SigilCompanion(
     game_ids: tuple[str, ...],  # The companion's ids, as for game_ids.
 )
@@ -351,6 +362,7 @@ SigilSyncResult(
     hardcore_marker: bool,      # Restore: the unit ended in Argosy's legacy hardcore marker.
     maker_profile: str,         # The profile the account saves' own records name as their maker
                                 #   (a Xenia Canary save's header); "" when they name none or differ.
+    unit_size: int,             # collect: the unit's length, written or not; 0 when the game has no saves.
 )
 
 SigilProfile(
@@ -362,6 +374,13 @@ SigilProfile(
 A companion's saves on a card travel in the game's unit beside the game's
 own, outside its identity, and go back only where no save of their id is
 there; [sync.md](../sync.md#companions) has the rules.
+
+A save too large to hold in memory (a folder of a gigabyte) syncs through
+files: `collect_to(None, ...)` to compare hashes, `collect_to(path, ...)`
+to write the unit for upload, and `restore_from(path, ...)` for a unit
+downloaded to a file. On a layout with profiles sigil then reads and
+writes each save file in pieces and never holds a file or the unit whole.
+[sync.md](../sync.md#large-saves) has the rules.
 
 ### Refusals
 

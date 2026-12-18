@@ -464,6 +464,7 @@ class SigilSyncResult {
     required this.alternates,
     required this.hardcoreMarker,
     required this.makerProfile,
+    required this.unitSize,
   });
 
   /// The file name the unit travels under.
@@ -519,6 +520,11 @@ class SigilSyncResult {
   /// as the one they were made under, as Xenia keeps it in a save's header;
   /// "" when they name none, or name different ones.
   final String makerProfile;
+
+  /// Collect: the unit's length in bytes, [data]'s or the file `collectTo`
+  /// wrote; for a `collectTo` that hashes only, its length with every file
+  /// stored uncompressed. 0 when the game has no saves.
+  final int unitSize;
 }
 
 /// A failure of the C library. [code] is its `SIGIL_ERR_*` value. After

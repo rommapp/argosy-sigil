@@ -349,6 +349,14 @@ system's page under [platforms/](../platforms/README.md). For Saturn and Sega CD
 sigil.Collect(game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error)
 sigil.Restore(unit []byte, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error)
 
+// The unit goes to into, created or emptied, and is synced to storage before CollectTo returns;
+// into is removed on an error. "": hash alone, writing nothing. Data is nil either way; UnitSize
+// is the unit's length, or hash-only its length with every file stored. ErrIO when into won't
+// open; ErrUnsupportedFormat for a unit that would reach 4 GiB.
+sigil.CollectTo(into string, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error)
+// Restore, reading the unit from a file. ErrIO when it won't open.
+sigil.RestoreFrom(unitFile string, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error)
+
 type ProblemError struct {
     Err         error   // sigil.ErrUncollected, ErrNoSpace, ErrRegion, ErrNoTarget, ErrAmbiguous, ErrDamaged,
                         // ErrExists or ErrInvalidArg.
@@ -409,12 +417,20 @@ type SyncResult struct {
                                    //   (a Xenia Canary save's header); "" when they name none or differ.
     Alternates   []SaveAlternate   // Listed files other option values would take, as on SaveUnit.
     HardcoreMarker bool            // Restore: the unit ended in Argosy's legacy hardcore marker.
+    UnitSize     uint64            // Collect: the unit's length, written or not; 0 when the game has no saves.
 }
 ```
 
 A companion's saves on a card travel in the game's unit beside the game's
 own, outside its identity, and go back only where no save of their id is
 there; [sync.md](../sync.md#companions) has the rules.
+
+A save too large to hold in memory (a folder of a gigabyte) syncs through
+files: `CollectTo("", ...)` to compare hashes, `CollectTo(path, ...)` to
+write the unit for upload, and `RestoreFrom(path, ...)` for a unit
+downloaded to a file. On a layout with profiles sigil then reads and
+writes each save file in pieces and never holds a file or the unit whole.
+[sync.md](../sync.md#large-saves) has the rules.
 
 ### Refusals
 

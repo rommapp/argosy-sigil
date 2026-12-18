@@ -369,6 +369,10 @@ and the same hashes:
   Without `write_from` each member is read whole, one at a time, and
   handed to `write`.
 
+The bindings write the unit to a file and read it from one:
+`collect_to` and `restore_from` in Python, `CollectTo` and `RestoreFrom`
+in Go, `collectTo` and `restoreFrom` in Kotlin and Dart.
+
 The streaming calls stream only where saves can be large, the layouts
 with profiles (Switch, Wii U, PS Vita, PS3, PSP, Wii, 3DS, Xbox 360).
 Every other unit (a card, a volume, a cartridge's save, an Xbox drive's

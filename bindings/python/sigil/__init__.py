@@ -4,8 +4,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Iterator, Mapping
-from contextlib import contextmanager, nullcontext
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -31,7 +31,9 @@ __all__ = [
     "SigilSyncResult",
     "SigilUncollectedError",
     "collect",
+    "collect_to",
     "restore",
+    "restore_from",
     "SigilError",
     "SigilIOError",
     "SigilInvalidArgError",
@@ -504,6 +506,9 @@ class SigilSyncResult:
     hardcore_marker: bool = False  # restore: the unit ended in Argosy's legacy hardcore marker, left out of the saves
     unowned_changed: int = 0  # collect: the first this many of `unowned` are new or rewritten since the last collect
     maker_profile: str = ""  # the profile the account saves' own records name as their maker (Xenia), or ""
+    # collect: the unit's length in bytes, `data`'s or the file collect_to wrote; for a collect_to that
+    # hashes only, its length with every file stored uncompressed; 0 when the game has no saves
+    unit_size: int = 0
 
 
 def _raise_error(code: int) -> None:
@@ -937,7 +942,7 @@ def unit_identity(platform: str, features: int, unit: bytes) -> str:
 
 
 def _sync(
-    unit: bytes | None,
+    run: Callable[[object, object], int],
     game: SigilResult,
     core: str,
     content_path: str,
@@ -1002,11 +1007,7 @@ def _sync(
     with _save_folder(root, req, sync=True):
         if not writes_parts:
             req.write_at = ffi.NULL
-        if unit is None:
-            rc = lib.sigil_collect(req, out)
-        else:
-            unit_buf = ffi.new("uint8_t[]", unit)
-            rc = lib.sigil_restore(req, unit_buf, len(unit), out)
+        rc = run(req, out)
     if rc != lib.SIGIL_OK:
         message = ffi.string(lib.sigil_strerror(rc)).decode("utf-8", "replace")
         error = _ERROR_CLASSES.get(rc, SigilError)(rc, message)
@@ -1039,6 +1040,7 @@ def _sync(
             hardcore_marker=bool(r.hardcore_marker),
             unowned_changed=int(r.unowned_changed),
             maker_profile=_text(r.maker_profile),
+            unit_size=int(r.unit_size),
         )
     finally:
         lib.sigil_sync_result_free(r)
@@ -1083,8 +1085,66 @@ def collect(
     SigilAmbiguousError and SigilInvalidArgError naming an option as `restore` does.
     docs/quickstart-guides/python.md defines every input.
     """
-    return _sync(None, game, core, content_path, save_root, listing, options, game_ids, state, False, claimed,
-                 companions, repair, profile)
+    return _sync(lib.sigil_collect, game, core, content_path, save_root, listing, options, game_ids, state, False,
+                 claimed, companions, repair, profile)
+
+
+@ffi.def_extern(error=-1)
+def _sigil_unit_file_write_at(ctx, offset, data, length):
+    file = ffi.from_handle(ctx)
+    file.seek(offset)
+    file.write(ffi.buffer(data, length))
+    return 0
+
+
+def collect_to(
+    into: str | os.PathLike[str] | None,
+    game: SigilResult,
+    core: str,
+    content_path: str,
+    save_root: str | os.PathLike[str],
+    *,
+    listing: Iterable[str] | None = None,
+    options: Mapping[str, str] | None = None,
+    game_ids: Iterable[str] = (),
+    state: bytes | None = None,
+    claimed: Iterable[str] = (),
+    companions: Iterable[SigilCompanion] = (),
+    repair: bool = False,
+    profile: str | None = None,
+) -> SigilSyncResult:
+    """`collect`, with the unit written to the file `into` instead of returned.
+
+    The file is created or emptied, and holds the unit, synced to storage, once this returns;
+    when this raises, `into` is deleted. A None `into` reads and hashes the saves and writes
+    nothing. The result's `data` is None either way, and `unit_size` is the unit's length. On a
+    layout with profiles no save file and no unit is held whole in memory. Raises what `collect`
+    raises, SigilIOError when `into` won't open or a write to it fails, and
+    SigilUnsupportedFormatError for a unit that would reach 4 GiB or hold more than 65535 files.
+    """
+    args = (game, core, content_path, save_root, listing, options, game_ids, state, False, claimed, companions,
+            repair, profile)
+    if into is None:
+        return _sync(lambda req, out: lib.sigil_collect_to(req, ffi.NULL, out), *args)
+    try:
+        file = open(into, "wb")
+    except OSError:
+        _raise_error(lib.SIGIL_ERR_IO)
+    try:
+        with file:
+            handle = ffi.new_handle(file)
+            sink = ffi.new("sigil_unit_sink *")
+            sink.struct_version = lib.SIGIL_UNIT_SINK_V1
+            sink.write_at = lib._sigil_unit_file_write_at
+            sink.ctx = handle
+            result = _sync(lambda req, out: lib.sigil_collect_to(req, sink, out), *args)
+            file.flush()
+            os.fsync(file.fileno())
+    except BaseException:
+        with suppress(FileNotFoundError):
+            os.unlink(into)
+        raise
+    return result
 
 
 def restore(
@@ -1133,8 +1193,46 @@ def restore(
     new save. The last seven name the volume, save, member or files in `problem`. SigilInvalidArgError
     with `problem` set names an option the emulator has no default for that `options` lacks.
     """
-    return _sync(unit, game, core, content_path, save_root, listing, options, game_ids, state, overwrite_local,
-                 claimed, companions, repair, profile, writes_parts, unit_name)
+    unit_buf = ffi.new("uint8_t[]", unit)
+    return _sync(lambda req, out: lib.sigil_restore(req, unit_buf, len(unit), out), game, core, content_path,
+                 save_root, listing, options, game_ids, state, overwrite_local, claimed, companions, repair, profile,
+                 writes_parts, unit_name)
+
+
+def restore_from(
+    unit_file: str | os.PathLike[str],
+    game: SigilResult,
+    core: str,
+    content_path: str,
+    save_root: str | os.PathLike[str],
+    *,
+    listing: Iterable[str] | None = None,
+    options: Mapping[str, str] | None = None,
+    game_ids: Iterable[str] = (),
+    state: bytes | None = None,
+    overwrite_local: bool = False,
+    claimed: Iterable[str] = (),
+    companions: Iterable[SigilCompanion] = (),
+    repair: bool = False,
+    profile: str | None = None,
+    writes_parts: bool = False,
+    unit_name: str | None = None,
+) -> SigilSyncResult:
+    """`restore`, with the unit read from the file `unit_file` instead of memory.
+
+    On a layout with profiles each member is read from the file in pieces, so no member and no
+    unit is held whole; other units are read whole, as `restore` reads them. Raises what `restore` raises, and SigilIOError when `unit_file` won't
+    open or read.
+    """
+    io = lib.sigil_io_open_file(os.fsencode(unit_file))
+    if io == ffi.NULL:
+        _raise_error(lib.SIGIL_ERR_IO)
+    try:
+        return _sync(lambda req, out: lib.sigil_restore_from(req, io, out), game, core, content_path, save_root,
+                     listing, options, game_ids, state, overwrite_local, claimed, companions, repair, profile,
+                     writes_parts, unit_name)
+    finally:
+        lib.sigil_io_close(io)
 
 
 def _card_entries(entries, count: int) -> tuple[SigilCardEntry, ...]:

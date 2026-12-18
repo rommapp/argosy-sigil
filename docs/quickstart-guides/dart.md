@@ -332,6 +332,19 @@ SigilSyncResult restore(Uint8List unit, ..., {..., bool overwriteLocal = false,
                         String? unitName})           // unitName: the file name RomM stored the unit
                                                      //   under (sync.md).
 
+SigilSyncResult collectTo(String? into, ...)  // collect's inputs after into. The unit goes to into,
+                                              //   created or emptied, and is synced to storage before
+                                              //   this returns; into is deleted when it throws. null:
+                                              //   hash alone, writing nothing. data is null either way;
+                                              //   unitSize is the unit's length, or hash-only its length
+                                              //   with every file stored. SigilIoException when into
+                                              //   won't open; SigilUnsupportedFormatException for a
+                                              //   unit that would reach 4 GiB.
+
+SigilSyncResult restoreFrom(String unitFile, ...)  // restore's inputs after unitFile: restore, reading
+                                                   //   the unit from a file. SigilIoException when it
+                                                   //   won't open.
+
 class SigilCompanion {
   final List<String> gameIds;             // The companion's ids, as for gameIds.
 }
@@ -368,6 +381,8 @@ class SigilSyncResult {
   final String makerProfile;              // The profile the account saves' own records name as their
                                           //   maker (a Xenia Canary save's header); "" when they name
                                           //   none or differ.
+  final int unitSize;                     // collect: the unit's length, written or not; 0 when the
+                                          //   game has no saves.
 }
 
 class SigilProfile {
@@ -379,6 +394,13 @@ class SigilProfile {
 A companion's saves on a card travel in the game's unit beside the game's
 own, outside its identity, and go back only where no save of their id is
 there; [sync.md](../sync.md#companions) has the rules.
+
+A save too large to hold in memory (a folder of a gigabyte) syncs through
+files: `collectTo(null, ...)` to compare hashes, `collectTo(path, ...)` to
+write the unit for upload, and `restoreFrom(path, ...)` for a unit
+downloaded to a file. On a layout with profiles sigil then reads and
+writes each save file in pieces and never holds a file or the unit whole.
+[sync.md](../sync.md#large-saves) has the rules.
 
 ### Refusals
 

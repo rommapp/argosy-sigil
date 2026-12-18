@@ -275,6 +275,45 @@ void main() {
     expect(forced.hardcoreMarker, isFalse);
   });
 
+  test('a unit streams through a file from collectTo to restoreFrom', () {
+    final source = tempDir().path, target = tempDir().path, work = tempDir().path;
+    writeFiles(source, {
+      'Chrono Cross.srm': ps1Card([('BASLUSP01041CROSS', 2)])
+    });
+    final inMemory = collect(chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', source);
+    final unitFile = '$work/unit.srm';
+    File(unitFile).writeAsStringSync('left over from before');
+
+    final streamed = collectTo(unitFile, chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', source);
+    final hashed = collectTo(null, chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', source);
+
+    expect(streamed.data, isNull);
+    expect(hashed.data, isNull);
+    expect(File(unitFile).readAsBytesSync(), inMemory.data);
+    expect([streamed.unitSize, inMemory.unitSize, hashed.unitSize], everyElement(inMemory.data!.length));
+    expect([streamed.contentHash, hashed.contentHash], everyElement(inMemory.contentHash));
+    final restored = restoreFrom(unitFile, chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', target);
+    expect(restored.identityHash, inMemory.identityHash);
+    expect(listCard('$target/Chrono Cross.srm').entries.map((e) => e.name), ['BASLUSP01041CROSS']);
+
+    expect(() => collectTo('$work/missing/unit.srm', chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', source),
+        throwsSigil<SigilIoException>());
+    expect(() => restoreFrom('$work/missing.srm', chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', target),
+        throwsSigil<SigilIoException>());
+  });
+
+  test('a collectTo that fails deletes its file', () {
+    final source = tempDir().path, work = tempDir().path;
+    final card = '$source/Chrono Cross.srm';
+    File(card).writeAsBytesSync(ps1Card([('BASLUSP01041CROSS', 2)]));
+    expect(Process.runSync('chmod', ['000', card]).exitCode, 0);
+    addTearDown(() => Process.runSync('chmod', ['644', card]));
+    final unitFile = '$work/unit.srm';
+    expect(() => collectTo(unitFile, chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', source),
+        throwsSigil<SigilIoException>());
+    expect(File(unitFile).existsSync(), isFalse);
+  }, skip: Platform.isWindows ? 'POSIX permissions' : false);
+
   test('restore replaces a file whole and keeps its permissions', () {
     final source = tempDir().path, target = tempDir().path;
     writeFiles(source, {

@@ -10,12 +10,16 @@ package sigil
 
 #include <stdlib.h>
 #include "sigil.h"
+
+extern int sigilGoUnitFileWriteAt(void *ctx, uint64_t offset, void *data, size_t len);
 */
 import "C"
 
 import (
 	"errors"
 	"fmt"
+	"os"
+	"runtime/cgo"
 	"sort"
 	"unsafe"
 )
@@ -1329,7 +1333,14 @@ type SyncResult struct {
 	// header. Collect reads the saves, Restore the unit. "" when the records
 	// name none, or name different ones.
 	MakerProfile string
+	// Collect: the unit's length in bytes, Data's or the file CollectTo
+	// wrote; for a CollectTo that hashes only, its length with every file
+	// stored uncompressed. 0 when the game has no saves.
+	UnitSize uint64
 }
+
+// syncCall runs one collect or restore on a filled request.
+type syncCall func(a *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int
 
 func goProfiles(cres *C.sigil_sync_result) []Profile {
 	var out []Profile
@@ -1339,7 +1350,7 @@ func goProfiles(cres *C.sigil_sync_result) []Profile {
 	return out
 }
 
-func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
+func runSync(call syncCall, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
 	if game == nil || saveRoot == "" {
 		return nil, ErrInvalidArg
 	}
@@ -1396,14 +1407,7 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 	}
 
 	var cres *C.sigil_sync_result
-	var rc C.int
-	if unit == nil {
-		rc = C.sigil_collect(creq, &cres)
-	} else {
-		cunit := a.alloc(C.size_t(len(unit) + 1))
-		copy(unsafe.Slice((*byte)(cunit), len(unit)), unit)
-		rc = C.sigil_restore(creq, (*C.uint8_t)(cunit), C.size_t(len(unit)), &cres)
-	}
+	rc := call(&a, creq, &cres)
 	if cres != nil {
 		defer C.sigil_sync_result_free(cres)
 	}
@@ -1427,6 +1431,7 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 		HardcoreMarker: cres.hardcore_marker != 0,
 		UnownedChanged: int(cres.unowned_changed),
 		MakerProfile:   C.GoString(&cres.maker_profile[0]),
+		UnitSize:       uint64(cres.unit_size),
 	}
 	if cres.data != nil {
 		out.Data = C.GoBytes(unsafe.Pointer(cres.data), C.int(cres.len))
@@ -1448,7 +1453,60 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 // returned State once the unit reached RomM. docs/quickstart-guides/go.md
 // defines every input.
 func Collect(game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
-	return runSync(nil, game, core, contentPath, saveRoot, opts)
+	return runSync(func(_ *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int {
+		return C.sigil_collect(creq, cres)
+	}, game, core, contentPath, saveRoot, opts)
+}
+
+//export sigilGoUnitFileWriteAt
+func sigilGoUnitFileWriteAt(ctx unsafe.Pointer, offset C.uint64_t, data unsafe.Pointer, n C.size_t) C.int {
+	file := cgo.Handle(*(*C.uintptr_t)(ctx)).Value().(*os.File)
+	if _, err := file.WriteAt(unsafe.Slice((*byte)(data), int(n)), int64(offset)); err != nil {
+		return -1
+	}
+	return 0
+}
+
+// CollectTo is Collect with the unit written to the file into instead of
+// returned: the file is created or emptied, and holds the unit, synced to
+// storage, once CollectTo returns; on an error into is removed. An empty into
+// reads and hashes the saves and writes nothing. The result's Data is nil
+// either way, and UnitSize is the unit's length. On a layout with profiles no
+// save file and no unit is held whole in memory. Errors are Collect's, ErrIO
+// when into won't open or a write to it fails, and ErrUnsupportedFormat for a
+// unit that would reach 4 GiB or hold more than 65535 files.
+func CollectTo(into string, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
+	if into == "" {
+		return runSync(func(_ *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int {
+			return C.sigil_collect_to(creq, nil, cres)
+		}, game, core, contentPath, saveRoot, opts)
+	}
+	file, err := os.OpenFile(into, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
+	if err != nil {
+		return nil, ErrIO
+	}
+	handle := cgo.NewHandle(file)
+	defer handle.Delete()
+	out, err := runSync(func(a *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int {
+		ctx := (*C.uintptr_t)(a.alloc(C.sizeof_uintptr_t))
+		*ctx = C.uintptr_t(handle)
+		sink := (*C.sigil_unit_sink)(a.alloc(C.sizeof_sigil_unit_sink))
+		sink.struct_version = C.SIGIL_UNIT_SINK_V1
+		sink.write_at = (*[0]byte)(C.sigilGoUnitFileWriteAt)
+		sink.ctx = unsafe.Pointer(ctx)
+		return C.sigil_collect_to(creq, sink, cres)
+	}, game, core, contentPath, saveRoot, opts)
+	if err == nil && file.Sync() != nil {
+		err = ErrIO
+	}
+	if closeErr := file.Close(); err == nil && closeErr != nil {
+		err = ErrIO
+	}
+	if err != nil {
+		os.Remove(into)
+		return nil, err
+	}
+	return out, nil
 }
 
 // Restore puts unit back under saveRoot and reads it back. On a card platform
@@ -1466,7 +1524,29 @@ func Restore(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 	if unit == nil {
 		return nil, ErrInvalidArg
 	}
-	return runSync(unit, game, core, contentPath, saveRoot, opts)
+	return runSync(func(a *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int {
+		cunit := a.alloc(C.size_t(len(unit) + 1))
+		copy(unsafe.Slice((*byte)(cunit), len(unit)), unit)
+		return C.sigil_restore(creq, (*C.uint8_t)(cunit), C.size_t(len(unit)), cres)
+	}, game, core, contentPath, saveRoot, opts)
+}
+
+// RestoreFrom is Restore with the unit read from the file unitFile instead of
+// memory. On a layout with profiles each member is read from the file in
+// pieces, so no member and no unit is held whole; other units are read whole,
+// as Restore reads them. Errors are Restore's, and ErrIO when unitFile won't
+// open or read.
+func RestoreFrom(unitFile string, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
+	cpath := C.CString(unitFile)
+	defer C.free(unsafe.Pointer(cpath))
+	io := C.sigil_io_open_file(cpath)
+	if io == nil {
+		return nil, ErrIO
+	}
+	defer C.sigil_io_close(io)
+	return runSync(func(_ *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int {
+		return C.sigil_restore_from(creq, io, cres)
+	}, game, core, contentPath, saveRoot, opts)
 }
 
 // Version returns the sigil C library version.

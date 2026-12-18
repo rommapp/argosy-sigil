@@ -360,6 +360,76 @@ func TestRestoreWritesTheUnitAndRefusesOverUnsyncedChanges(t *testing.T) {
 	}
 }
 
+func TestAUnitStreamsThroughAFileFromCollectToToRestoreFrom(t *testing.T) {
+	source, target, work := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(source, "Chrono Cross.srm"), ps1Card([]cardSave{{"BASLUSP01041CROSS", 2}}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inMemory, err := Collect(chronoCross, "pcsx_rearmed", "Chrono Cross.cue", source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unitFile := filepath.Join(work, "unit.srm")
+	if err := os.WriteFile(unitFile, []byte("left over from before"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	streamed, err := CollectTo(unitFile, chronoCross, "pcsx_rearmed", "Chrono Cross.cue", source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashed, err := CollectTo("", chronoCross, "pcsx_rearmed", "Chrono Cross.cue", source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.ReadFile(unitFile)
+	if err != nil || !bytes.Equal(written, inMemory.Data) || streamed.Data != nil || hashed.Data != nil {
+		t.Fatalf("unit file = %d bytes, %v; want the %d bytes Collect returns", len(written), err, len(inMemory.Data))
+	}
+	size := uint64(len(inMemory.Data))
+	if streamed.UnitSize != size || inMemory.UnitSize != size || hashed.UnitSize != size {
+		t.Fatalf("unit sizes %d, %d, %d; want %d", streamed.UnitSize, inMemory.UnitSize, hashed.UnitSize, size)
+	}
+	if streamed.ContentHash != inMemory.ContentHash || hashed.ContentHash != inMemory.ContentHash {
+		t.Fatalf("content hashes %s, %s; want %s", streamed.ContentHash, hashed.ContentHash, inMemory.ContentHash)
+	}
+	restored, err := RestoreFrom(unitFile, chronoCross, "pcsx_rearmed", "Chrono Cross.cue", target, nil)
+	if err != nil || restored.IdentityHash != inMemory.IdentityHash {
+		t.Fatalf("restore from = %+v, %v", restored, err)
+	}
+	listing, err := ListCard(filepath.Join(target, "Chrono Cross.srm"))
+	if err != nil || len(listing.Entries) != 1 || listing.Entries[0].Name != "BASLUSP01041CROSS" {
+		t.Fatalf("card = %+v, %v", listing, err)
+	}
+	if _, err := CollectTo(filepath.Join(work, "missing", "unit.srm"), chronoCross, "pcsx_rearmed", "Chrono Cross.cue", source, nil); !errors.Is(err, ErrIO) {
+		t.Fatalf("collect to a missing folder: err = %v, want ErrIO", err)
+	}
+	if _, err := RestoreFrom(filepath.Join(work, "missing.srm"), chronoCross, "pcsx_rearmed", "Chrono Cross.cue", target, nil); !errors.Is(err, ErrIO) {
+		t.Fatalf("restore from a missing file: err = %v, want ErrIO", err)
+	}
+}
+
+func TestACollectToThatFailsRemovesItsFile(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("POSIX permissions")
+	}
+	source, work := t.TempDir(), t.TempDir()
+	card := filepath.Join(source, "Chrono Cross.srm")
+	if err := os.WriteFile(card, ps1Card([]cardSave{{"BASLUSP01041CROSS", 2}}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(card, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(card, 0o644)
+	unitFile := filepath.Join(work, "unit.srm")
+	if _, err := CollectTo(unitFile, chronoCross, "pcsx_rearmed", "Chrono Cross.cue", source, nil); !errors.Is(err, ErrIO) {
+		t.Fatalf("err = %v, want ErrIO", err)
+	}
+	if _, err := os.Stat(unitFile); !os.IsNotExist(err) {
+		t.Fatalf("the unit file is still there: %v", err)
+	}
+}
+
 func TestRestoreReplacesAFileWholeAndKeepsItsPermissions(t *testing.T) {
 	source, target := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(source, "Chrono Cross.srm"), ps1Card([]cardSave{{"BASLUSP01041CROSS", 2}}), 0o644); err != nil {

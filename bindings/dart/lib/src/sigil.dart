@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -482,8 +483,12 @@ String unitIdentity(String platform, int features, Uint8List unit) => using((are
       return readString(out, 33);
     });
 
+/// Runs one collect or restore on a filled request.
+typedef _SyncCall = int Function(
+    Arena arena, Pointer<sigil_sync_request> request, Pointer<Pointer<sigil_sync_result>> out);
+
 SigilSyncResult _sync(
-  Uint8List? unit,
+  _SyncCall call,
   SigilResult game,
   String core,
   String contentPath,
@@ -535,9 +540,7 @@ SigilSyncResult _sync(
       if (!writesParts) r.write_at = nullptr;
 
       final out = arena<Pointer<sigil_sync_result>>();
-      final rc = unit == null
-          ? sigil.sigil_collect(request, out)
-          : sigil.sigil_restore(request, arena.bytes(unit), unit.length, out);
+      final rc = call(arena, request, out);
       final result = out.value;
       try {
         if (rc != SIGIL_OK) {
@@ -570,6 +573,7 @@ SigilSyncResult _sync(
           alternates: _alternates(s.alternates, s.alternate_count),
           hardcoreMarker: s.hardcore_marker != 0,
           makerProfile: readChars(s.maker_profile, SIGIL_PROFILE_ID_MAX),
+          unitSize: s.unit_size,
         );
       } finally {
         if (result != nullptr) sigil.sigil_sync_result_free(result);
@@ -603,7 +607,7 @@ SigilSyncResult collect(
   bool repair = false,
   String? profile,
 }) =>
-    _sync(null, game, core, contentPath, saveRoot,
+    _sync((arena, request, out) => sigil.sigil_collect(request, out), game, core, contentPath, saveRoot,
         listing: listing,
         options: options,
         gameIds: gameIds,
@@ -614,6 +618,107 @@ SigilSyncResult collect(
         repair: repair,
         profile: profile,
         writesParts: false);
+
+/// The file a running [collectTo] writes the unit to. sigil calls the sink
+/// on the calling thread, inside the collect, so one isolate has at most one.
+RandomAccessFile? _unitFile;
+
+int _unitFileWriteAt(Pointer<Void> ctx, int offset, Pointer<Void> data, int len) {
+  try {
+    _unitFile!
+      ..setPositionSync(offset)
+      ..writeFromSync(data.cast<Uint8>().asTypedList(len));
+    return 0;
+  } on FileSystemException {
+    return -1;
+  }
+}
+
+final _unitFileSink =
+    Pointer.fromFunction<Int Function(Pointer<Void>, Uint64, Pointer<Void>, Size)>(_unitFileWriteAt, -1);
+
+/// [collect], with the unit written to the file [into] instead of returned:
+/// the file is created or emptied, and holds the unit, synced to storage,
+/// once this returns; when this throws, [into] is deleted. A null [into]
+/// reads and hashes the saves and writes nothing. The result's data is null
+/// either way, and its unitSize is the unit's length. On a layout with
+/// profiles no save file and no unit is held whole in memory. Throws what
+/// [collect] throws, [SigilIoException] when [into] won't open or a write to
+/// it fails, and [SigilUnsupportedFormatException] for a unit that would
+/// reach 4 GiB or hold more than 65535 files.
+///
+/// The call blocks the isolate it runs on; run it in a background isolate
+/// (`Isolate.run`) from a Flutter UI.
+SigilSyncResult collectTo(
+  String? into,
+  SigilResult game,
+  String core,
+  String contentPath,
+  String saveRoot, {
+  List<String>? listing,
+  Map<String, String>? options,
+  List<String> gameIds = const [],
+  Uint8List? state,
+  List<String> claimed = const [],
+  List<SigilCompanion> companions = const [],
+  bool repair = false,
+  String? profile,
+}) {
+  SigilSyncResult run(_SyncCall call) => _sync(call, game, core, contentPath, saveRoot,
+      listing: listing,
+      options: options,
+      gameIds: gameIds,
+      state: state,
+      overwriteLocal: false,
+      claimed: claimed,
+      companions: companions,
+      repair: repair,
+      profile: profile,
+      writesParts: false);
+
+  if (into == null) return run((arena, request, out) => sigil.sigil_collect_to(request, nullptr, out));
+  final RandomAccessFile file;
+  try {
+    file = File(into).openSync(mode: FileMode.writeOnly);
+  } on FileSystemException {
+    throw _error(SIGIL_ERR_IO);
+  }
+  void discard() {
+    try {
+      file.closeSync();
+    } on FileSystemException {
+      // The file was closed before the failure.
+    }
+    final written = File(into);
+    if (written.existsSync()) written.deleteSync();
+  }
+
+  try {
+    final result = run((arena, request, out) {
+      final sink = arena<sigil_unit_sink>();
+      sink.ref
+        ..struct_version = SIGIL_UNIT_SINK_V1
+        ..write_at = _unitFileSink
+        ..ctx = nullptr;
+      _unitFile = file;
+      try {
+        return sigil.sigil_collect_to(request, sink, out);
+      } finally {
+        _unitFile = null;
+      }
+    });
+    file
+      ..flushSync()
+      ..closeSync();
+    return result;
+  } on FileSystemException {
+    discard();
+    throw _error(SIGIL_ERR_IO);
+  } catch (_) {
+    discard();
+    rethrow;
+  }
+}
 
 /// Puts [unit] back under [saveRoot] and reads it back. On a card platform a
 /// save in the unit carrying another game's id is carried: written only where
@@ -670,7 +775,8 @@ SigilSyncResult restore(
   bool writesParts = false,
   String? unitName,
 }) =>
-    _sync(unit, game, core, contentPath, saveRoot,
+    _sync((arena, request, out) => sigil.sigil_restore(request, arena.bytes(unit), unit.length, out), game, core,
+        contentPath, saveRoot,
         listing: listing,
         options: options,
         gameIds: gameIds,
@@ -682,6 +788,53 @@ SigilSyncResult restore(
         profile: profile,
         writesParts: writesParts,
         unitName: unitName);
+
+/// [restore], with the unit read from the file [unitFile] instead of memory.
+/// On a layout with profiles each member is read from the file in pieces, so
+/// no member and no unit is held whole; other units are read whole, as
+/// [restore] reads them. Throws what [restore] throws, and
+/// [SigilIoException] when [unitFile] won't open or read.
+///
+/// The call blocks the isolate it runs on; run it in a background isolate
+/// (`Isolate.run`) from a Flutter UI.
+SigilSyncResult restoreFrom(
+  String unitFile,
+  SigilResult game,
+  String core,
+  String contentPath,
+  String saveRoot, {
+  List<String>? listing,
+  Map<String, String>? options,
+  List<String> gameIds = const [],
+  Uint8List? state,
+  bool overwriteLocal = false,
+  List<String> claimed = const [],
+  List<SigilCompanion> companions = const [],
+  bool repair = false,
+  String? profile,
+  bool writesParts = false,
+  String? unitName,
+}) {
+  final io = using((arena) => sigil.sigil_io_open_file(arena.string(unitFile)));
+  if (io == nullptr) throw _error(SIGIL_ERR_IO);
+  try {
+    return _sync((arena, request, out) => sigil.sigil_restore_from(request, io, out), game, core, contentPath,
+        saveRoot,
+        listing: listing,
+        options: options,
+        gameIds: gameIds,
+        state: state,
+        overwriteLocal: overwriteLocal,
+        claimed: claimed,
+        companions: companions,
+        repair: repair,
+        profile: profile,
+        writesParts: writesParts,
+        unitName: unitName);
+  } finally {
+    sigil.sigil_io_close(io);
+  }
+}
 
 /// Runs [call] on the card file at [path], opened as a stream.
 void _onCard(Arena arena, String path, int Function(Pointer<sigil_io> io) call) {

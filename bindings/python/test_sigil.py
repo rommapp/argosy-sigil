@@ -341,6 +341,48 @@ def test_restore_writes_the_unit_and_refuses_over_unsynced_changes(tmp_path):
     assert not forced.hardcore_marker
 
 
+def test_a_unit_streams_through_a_file_from_collect_to_to_restore_from(tmp_path):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "Chrono Cross.srm").write_bytes(_ps1_card([("BASLUSP01041CROSS", 2)]))
+    in_memory = sigil.collect(_CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
+    unit_file = tmp_path / "unit.srm"
+    unit_file.write_bytes(b"left over from before")
+
+    streamed = sigil.collect_to(unit_file, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
+    hashed = sigil.collect_to(None, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
+
+    assert streamed.data is None and hashed.data is None
+    assert unit_file.read_bytes() == in_memory.data
+    assert streamed.unit_size == in_memory.unit_size == hashed.unit_size == len(in_memory.data)
+    assert streamed.content_hash == hashed.content_hash == in_memory.content_hash
+    restored = sigil.restore_from(unit_file, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", target)
+    assert restored.identity_hash == in_memory.identity_hash
+    assert [e.name for e in sigil.list_card(target / "Chrono Cross.srm").entries] == ["BASLUSP01041CROSS"]
+
+    with pytest.raises(sigil.SigilIOError):
+        sigil.collect_to(tmp_path / "missing" / "unit.srm", _CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
+    with pytest.raises(sigil.SigilIOError):
+        sigil.restore_from(tmp_path / "missing.srm", _CROSS, "pcsx_rearmed", "Chrono Cross.cue", target)
+
+
+@pytest.mark.skipif(not _CAN_DENY_WRITES, reason="POSIX permissions")
+def test_a_collect_to_that_fails_deletes_its_file(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    card = source / "Chrono Cross.srm"
+    card.write_bytes(_ps1_card([("BASLUSP01041CROSS", 2)]))
+    card.chmod(0)
+    unit_file = tmp_path / "unit.srm"
+    try:
+        with pytest.raises(sigil.SigilIOError):
+            sigil.collect_to(unit_file, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
+    finally:
+        card.chmod(0o644)
+    assert not unit_file.exists()
+
+
 @pytest.mark.skipif(not _CAN_DENY_WRITES, reason="POSIX permissions")
 def test_a_write_that_fails_leaves_the_file_as_it_was(tmp_path):
     source, target = tmp_path / "source", tmp_path / "target"

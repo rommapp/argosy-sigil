@@ -157,8 +157,11 @@ in 2.0.0.
 - `sigil_result_from_id` builds a result from an id the client already
   holds, and `n64_goodname` names a first mupen64plus save.
 - `sigil_collect_to` and `sigil_restore_from` stream a unit through a
-  sink and an io, so a save too large for memory syncs; Kotlin adds
-  `collectTo`, `restoreFrom` and `SigilStreamFileAccess`.
+  sink and an io, so a save too large for memory syncs, and the result's
+  `unit_size` gives the unit's length. The bindings stream through a file:
+  `collect_to` and `restore_from` in Python, `CollectTo` and `RestoreFrom`
+  in Go, `collectTo` and `restoreFrom` in Kotlin (with
+  `SigilStreamFileAccess`) and Dart.
 - `sigil_card_repair` fixes what a card's own records prove (VMU
   unwritten chains, GameCube damaged copies).
 - A Dart binding, a Flutter FFI plugin over the C API.

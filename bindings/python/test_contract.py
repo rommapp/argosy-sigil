@@ -92,6 +92,8 @@ _API_SURFACE = {
     "repair card": ("fun repairCard(", "def repair_card(", "func RepairCard(", "SigilCardRepair repairCard("),
     "collect": ("fun collect(", "def collect(", "func Collect(", "SigilSyncResult collect("),
     "restore": ("fun restore(", "def restore(", "func Restore(", "SigilSyncResult restore("),
+    "collect to a file": ("fun collectTo(", "def collect_to(", "func CollectTo(", "SigilSyncResult collectTo("),
+    "restore from a file": ("fun restoreFrom(", "def restore_from(", "func RestoreFrom(", "SigilSyncResult restoreFrom("),
 }
 
 _EXTRACT_OPTIONS = {
@@ -150,7 +152,8 @@ _SYNC_FIELDS = {
     "hardcore marker": ("hardcoreMarker", "hardcore_marker", "HardcoreMarker", "final bool hardcoreMarker;"),
     "unowned changed": ("unownedChanged", "unowned_changed", "UnownedChanged", "final int unownedChanged;"),
     "maker profile": ("makerProfile", "maker_profile", "MakerProfile", "final String makerProfile;"),
-    "state": ("state", "state", "State", "final Uint8List state;"),
+    "unit size": ("unitSize", "unit_size", "UnitSize", "final int unitSize;"),
+    "state":("state", "state", "State", "final Uint8List state;"),
     "conflict": ("CONFLICT = -9", "SigilConflictError", "ErrConflict ", "class SigilConflictException"),
     "companions": ("companions", "companions", "Companions", "List<SigilCompanion> companions ="),
     "companion game ids": ("gameIds", "game_ids", "GameIDs", "final List<String> gameIds;"),
@@ -589,14 +592,24 @@ def test_bindings_reach_a_real_folder_through_the_c_save_folder():
     """Python, Go and Dart list, read and write a save root through sigil_save_folder_open and
     sigil_sync_folder_open, so the rules for temporary files, links and paths leaving the root live
     in src/save_folder.c alone. Kotlin keeps its walker for a SigilFileAccess, since Android's
-    DocumentsContract isn't a path API, and hands PosixFileAccess to the C save folder."""
+    DocumentsContract isn't a path API, and hands PosixFileAccess to the C save folder. The
+    collect-to call writes the unit to a file the caller names, outside the save root, so its
+    body is left out of the check."""
     opens = ("sigil_sync_folder_open", "sigil_save_folder_open")
     walkers = {
         "python": ("os.scandir(", "os.replace(", "os.rmdir(", "os.fsync("),
         "go": ("os.ReadDir(", "os.Rename(", "rename(", "fsync("),
         "dart": ("listSync(", "renameSync(", "deleteSync(", "createSync("),
     }
+    unit_file_writers = {
+        "python": r"\ndef collect_to\(.*?(?=\n(?:def |@|class ))",
+        "go": r"\nfunc CollectTo\(.*?(?=\n(?:func |//|type ))",
+        "dart": r"\nSigilSyncResult collectTo\(.*?(?=\n(?:///|[A-Za-z]))",
+    }
     sources = _binding_sources()
+    for language, pattern in unit_file_writers.items():
+        sources[language], found = re.subn(pattern, "\n", sources[language], count=1, flags=re.DOTALL)
+        assert found == 1, f"{language} binding's collect-to call not found"
     for language, markers in walkers.items():
         for call in opens:
             assert call in sources[language], f"{language} binding doesn't call {call}"

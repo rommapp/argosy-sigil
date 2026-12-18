@@ -440,6 +440,7 @@ typedef struct {
 
 int  sigil_collect(const sigil_sync_request *req, sigil_sync_result **out);
 int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_sink *sink, sigil_sync_result **out);
+extern "Python" int _sigil_unit_file_write_at(void *ctx, uint64_t offset, const void *data, size_t len);
 int  sigil_restore(const sigil_sync_request *req, const uint8_t *unit, size_t unit_len, sigil_sync_result **out);
 int  sigil_restore_from(const sigil_sync_request *req, const sigil_io *unit, sigil_sync_result **out);
 void sigil_sync_result_free(sigil_sync_result *result);
