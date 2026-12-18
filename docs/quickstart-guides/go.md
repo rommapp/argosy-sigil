@@ -1,11 +1,37 @@
 # Go
 
-`import sigil "github.com/rommforge/argosy-sigil/bindings/go"` (cgo;
-`make build` compiles the static libs it links). On Windows cgo links
-with MinGW gcc, so build sigil with MinGW too; it can't link the `.lib`
-archives MSVC makes ([building.md](../building.md#windows)). Failures return a sentinel per C code
+`import sigil "github.com/rommapp/argosy-sigil/bindings/go/v2"` (cgo).
+On Windows cgo links with MinGW gcc, so build sigil with MinGW too; it
+can't link the `.lib` archives MSVC makes
+([building.md](../building.md#windows)). Failures return a sentinel per C code
 (`sigil.ErrNotFound`, `sigil.ErrNeedsKey`, `sigil.ErrIO`, ...) for
 `errors.Is`.
+
+## 0. Add the module
+
+The binding links sigil's static libraries from the checkout it sits in,
+so `go get` alone can't build it. Check out a release tag beside your
+module and build the libraries there:
+
+```sh
+git clone --branch v2.0.0 --recurse-submodules https://github.com/rommapp/argosy-sigil.git
+cmake -B argosy-sigil/build -S argosy-sigil -DSIGIL_BUILD_CLI=OFF -DSIGIL_BUILD_TESTS=OFF
+cmake --build argosy-sigil/build --target sigil
+```
+
+`sigil.go` looks for the libraries in `build/` at the checkout's root
+(`make build` in `bindings/go` runs the same two cmake commands). Then
+point your `go.mod` at the checkout:
+
+```
+require github.com/rommapp/argosy-sigil/bindings/go/v2 v2.0.0
+
+replace github.com/rommapp/argosy-sigil/bindings/go/v2 => ../argosy-sigil/bindings/go
+```
+
+The `replace` path is relative to your `go.mod`. To move to a new
+release, check out its tag, rebuild the libraries and update the
+`require` line.
 
 ## 1. Identify the game
 
