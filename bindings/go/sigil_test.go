@@ -19,24 +19,28 @@ import (
 	"testing"
 )
 
-func TestListSaveRootFollowsLinks(t *testing.T) {
-	elsewhere := t.TempDir()
-	if err := os.WriteFile(filepath.Join(elsewhere, "mslug.fs"), []byte("fs"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(elsewhere, "game.srm"), []byte("srm"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	deeper := t.TempDir()
-	if err := os.WriteFile(filepath.Join(deeper, "kof98.fs"), []byte("fs"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+func TestListSaveRootFollowsLinksInsideTheRootOnly(t *testing.T) {
 	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "mslug.fs"), []byte("fs"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "game.srm"), []byte("srm"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "kof98.fs"), []byte("fs"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	links := map[string]string{
-		filepath.Join(root, "fbneo"):      elsewhere,
-		filepath.Join(root, "linked.srm"): filepath.Join(elsewhere, "game.srm"),
-		filepath.Join(root, "gone.srm"):   filepath.Join(elsewhere, "missing.srm"),
-		filepath.Join(elsewhere, "more"):  deeper,
+		filepath.Join(root, "fbneo"):       real,
+		filepath.Join(root, "linked.srm"):  filepath.Join(real, "game.srm"),
+		filepath.Join(root, "gone.srm"):    filepath.Join(real, "missing.srm"),
+		filepath.Join(root, "outside.srm"): filepath.Join(outside, "kof98.fs"),
+		filepath.Join(real, "more"):        outside,
 	}
 	for link, target := range links {
 		if err := os.Symlink(target, link); err != nil {
@@ -48,7 +52,7 @@ func TestListSaveRootFollowsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Strings(listed)
-	want := []string{"fbneo/game.srm", "fbneo/more/kof98.fs", "fbneo/mslug.fs", "linked.srm"}
+	want := []string{"fbneo/game.srm", "fbneo/mslug.fs", "linked.srm"}
 	if !reflect.DeepEqual(listed, want) {
 		t.Errorf("listed = %v, want %v", listed, want)
 	}

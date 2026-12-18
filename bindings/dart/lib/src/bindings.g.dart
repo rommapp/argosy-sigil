@@ -736,6 +736,67 @@ class SigilBindings {
       int Function(ffi.Pointer<ffi.Char>, int, ffi.Pointer<ffi.Uint8>, int,
           ffi.Pointer<ffi.Char>)>();
 
+  int sigil_save_folder_open(
+    ffi.Pointer<ffi.Char> root,
+    ffi.Pointer<sigil_save_request> req,
+    ffi.Pointer<ffi.Pointer<sigil_save_folder>> out,
+  ) {
+    return _sigil_save_folder_open(
+      root,
+      req,
+      out,
+    );
+  }
+
+  late final _sigil_save_folder_openPtr = _lookup<
+          ffi.NativeFunction<
+              ffi.Int Function(
+                  ffi.Pointer<ffi.Char>,
+                  ffi.Pointer<sigil_save_request>,
+                  ffi.Pointer<ffi.Pointer<sigil_save_folder>>)>>(
+      'sigil_save_folder_open');
+  late final _sigil_save_folder_open = _sigil_save_folder_openPtr.asFunction<
+      int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<sigil_save_request>,
+          ffi.Pointer<ffi.Pointer<sigil_save_folder>>)>();
+
+  int sigil_sync_folder_open(
+    ffi.Pointer<ffi.Char> root,
+    ffi.Pointer<sigil_sync_request> req,
+    ffi.Pointer<ffi.Pointer<sigil_save_folder>> out,
+  ) {
+    return _sigil_sync_folder_open(
+      root,
+      req,
+      out,
+    );
+  }
+
+  late final _sigil_sync_folder_openPtr = _lookup<
+          ffi.NativeFunction<
+              ffi.Int Function(
+                  ffi.Pointer<ffi.Char>,
+                  ffi.Pointer<sigil_sync_request>,
+                  ffi.Pointer<ffi.Pointer<sigil_save_folder>>)>>(
+      'sigil_sync_folder_open');
+  late final _sigil_sync_folder_open = _sigil_sync_folder_openPtr.asFunction<
+      int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<sigil_sync_request>,
+          ffi.Pointer<ffi.Pointer<sigil_save_folder>>)>();
+
+  void sigil_save_folder_free(
+    ffi.Pointer<sigil_save_folder> folder,
+  ) {
+    return _sigil_save_folder_free(
+      folder,
+    );
+  }
+
+  late final _sigil_save_folder_freePtr = _lookup<
+          ffi
+          .NativeFunction<ffi.Void Function(ffi.Pointer<sigil_save_folder>)>>(
+      'sigil_save_folder_free');
+  late final _sigil_save_folder_free = _sigil_save_folder_freePtr
+      .asFunction<void Function(ffi.Pointer<sigil_save_folder>)>();
+
   ffi.Pointer<ffi.Char> sigil_strerror(
     int code,
   ) {
@@ -1366,6 +1427,8 @@ final class sigil_sync_result extends ffi.Struct {
   @ffi.Size()
   external int other_id_count;
 }
+
+final class sigil_save_folder extends ffi.Opaque {}
 
 const int SIGIL_RESULT_V1 = 1;
 

@@ -476,7 +476,12 @@ interface SigilStreamFileAccess : SigilFileAccess {
 /** One entry of a folder, as [SigilFileAccess.list] returns it. */
 data class SigilFileEntry(val name: String, val isDirectory: Boolean)
 
-/** [SigilFileAccess] through java.io.File, what every call uses unless given another. */
+/**
+ * [SigilFileAccess] through java.io.File, what every call uses unless given another. A call given
+ * it reaches the folder through the C library's save folder (sigil.h, "Save folders"), which
+ * lists, reads and writes the files itself and refuses a link that leads outside the root; these
+ * methods serve a [SigilFileAccess] that delegates to them.
+ */
 object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess {
     private const val COPY_CHUNK = 1 shl 20
 
@@ -775,6 +780,7 @@ object Sigil {
     @JvmStatic private external fun nativeLayouts(platform: String?): List<SigilLayout>
     @JvmStatic private external fun nativeSaveBase(layout: String, path: String): Array<String>
     @JvmStatic private external fun nativeLayoutTop(layout: String): String?
+    @JvmStatic private external fun nativeListSaveRoot(root: String, layout: String): Array<String>
     @JvmStatic private external fun nativeListProfiles(
         layout: String,
         rootPath: String,
@@ -1247,9 +1253,13 @@ object Sigil {
      * Root-relative paths of the files directly in [root] plus those under the layout's
      * subfolders, the listing [locateSaves] expects. On a layout with profiles whose base sits
      * below [root], the subfolders under each such base. Raises [SigilException] with
-     * [SigilException.IO] when [fileAccess] fails to list a folder.
+     * [SigilException.IO] when [fileAccess] fails to list a folder. With [PosixFileAccess] the
+     * C library lists the folder itself (sigil.h, "Save folders") and leaves out a link that
+     * leads outside [root]; another [SigilFileAccess], such as one over Android's
+     * DocumentsContract, is walked here through [SigilFileAccess.list].
      */
     fun listSaveRoot(root: String, layout: String, fileAccess: SigilFileAccess = PosixFileAccess): List<String> {
+        if (fileAccess === PosixFileAccess) return nativeListSaveRoot(root, layout).toList()
         val out = ArrayList<String>()
         entries(fileAccess, root, "")?.forEach { if (!it.isDirectory) out.add(it.name) }
         val top = nativeLayoutTop(layout)

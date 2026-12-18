@@ -26,6 +26,17 @@ for each client, from the calls it makes today.
 
 - Kotlin: the JNI library links with 16 KiB page alignment, so it loads
   on Android 15 devices that use 16 KiB pages.
+- Python, Go and Dart, and Kotlin given `PosixFileAccess`: a save root is
+  listed, read and written by the C library's save folder
+  ([sync.md, Save folders](docs/sync.md#save-folders)). A symbolic link
+  that leads outside the save root is no longer listed, and collect and
+  restore refuse a path through one with the IO error; move the saves into
+  the root, or pass the folder the link leads to as the root. A link inside
+  the root is followed as before, and a write through it now replaces the
+  file it leads to instead of the link.
+- Python, Go and Dart: restore on a layout with profiles streams each unit
+  member into its file instead of holding it whole, as Kotlin's
+  `SigilStreamFileAccess` does.
 
 ### Added
 
@@ -41,6 +52,14 @@ for each client, from the calls it makes today.
   the libraries linked into sigil, beside `LICENSE`.
 - Python: `pip install .` in `bindings/python` builds the extension into
   the package once sigil's static libraries are built.
+- C: `sigil_sync_folder_open` and `sigil_save_folder_open` open a folder
+  on a local file system as a save root, listing it and filling the
+  request's callbacks; `sigil_save_folder_free` ends them. A C client with
+  its saves on disk needs no file code of its own.
+- CLI: `sigil identify`, `resolve`, `collect` and `restore` print JSON
+  with a `schema` version, and read and write units and the state blob as
+  files ([cli.md](docs/cli.md)). `sigil <rom>` prints the same line as
+  before.
 
 ### Migration
 

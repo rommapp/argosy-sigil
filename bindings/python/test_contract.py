@@ -158,7 +158,6 @@ _SYNC_FIELDS = {
     "problem": ("problem", "problem", "Problem:", "final String problem;"),
     "blocks short": ("blocksShort", "blocks_short", "BlocksShort", "final int blocksShort;"),
     "repair": ("repair", "repair", "Repair", "bool repair ="),
-    "write part of a file": ("fun writeAt(", "def write_member_at(", "sigil_go_write_member_at(", "int _writeAt("),
     "ask for part writes": (
         "writesParts: Boolean\n",
         "writes_parts: bool = False",
@@ -174,6 +173,7 @@ _SYNC_FIELDS = {
 }
 
 GO = ROOT / "bindings" / "go" / "sigil.go"
+SAVE_FOLDER = ROOT / "src" / "save_folder.c"
 KEEP_RULES = ROOT / "bindings" / "android" / "consumer-rules.pro"
 
 
@@ -499,7 +499,9 @@ def test_every_error_code_has_an_error_in_each_binding():
     kotlin = KOTLIN.read_text()
     py_map = dict(re.findall(r"lib\.SIGIL_ERR_(\w+):\s*Sigil(\w+)Error", py))
     go_map = dict(re.findall(r"case C\.SIGIL_ERR_(\w+):\s*return Err(\w+)", go))
+    cli_map = dict(re.findall(r'case SIGIL_ERR_(\w+):\s*return "(\w+)";', CLI.read_text()))
     for code, value in codes:
+        assert cli_map.get(code) == code.lower(), f"the CLI names SIGIL_ERR_{code} {cli_map.get(code)!r}"
         assert f"lib.SIGIL_ERR_{code}:" in py, f"_ERROR_CLASSES lacks SIGIL_ERR_{code}"
         assert f"case C.SIGIL_ERR_{code}:" in go, f"errFromCode lacks SIGIL_ERR_{code}"
         # Each code maps to the error named for it, so a caller matching one
@@ -551,19 +553,42 @@ def test_every_binding_carries_every_sync_field():
     _assert_each_binding_has(_SYNC_FIELDS, "sync field")
 
 
-def test_every_binding_lists_the_save_root_to_the_same_depth():
+def test_every_listing_lists_the_save_root_to_the_same_depth():
     """A Switch save sits under nand/user/save/0000000000000000/<profile>/<title>/ and keeps its
-    own folders below that, Hades three deep; a binding that lists less deep loses them."""
+    own folders below that, Hades three deep; a listing that goes less deep loses them. The C save
+    folder lists for Python, Go, Dart and Kotlin's PosixFileAccess; Kotlin walks any other
+    SigilFileAccess itself."""
     sources = {
         "kotlin": (r"SUBDIR_LIST_DEPTH\s*=\s*(\d+)", KOTLIN.read_text()),
-        "python": (r"_SUBDIR_LIST_DEPTH\s*=\s*(\d+)", PY_INIT.read_text()),
-        "go": (r"subdirListDepth\s*=\s*(\d+)", GO.read_text()),
-        "dart": (r"subdirListDepth\s*=\s*(\d+)", _dart_source()),
+        "c": (r"#define LIST_DEPTH\s+(\d+)", SAVE_FOLDER.read_text()),
     }
     for language, (pattern, text) in sources.items():
         match = re.search(pattern, text)
         assert match, f"{language} listing depth not found"
         assert int(match.group(1)) == 12, f"{language} lists {match.group(1)} levels deep"
+
+
+def test_bindings_reach_a_real_folder_through_the_c_save_folder():
+    """Python, Go and Dart list, read and write a save root through sigil_save_folder_open and
+    sigil_sync_folder_open, so the rules for temporary files, links and paths leaving the root live
+    in src/save_folder.c alone. Kotlin keeps its walker for a SigilFileAccess, since Android's
+    DocumentsContract isn't a path API, and hands PosixFileAccess to the C save folder."""
+    opens = ("sigil_sync_folder_open", "sigil_save_folder_open")
+    walkers = {
+        "python": ("os.scandir(", "os.replace(", "os.rmdir(", "os.fsync("),
+        "go": ("os.ReadDir(", "os.Rename(", "rename(", "fsync("),
+        "dart": ("listSync(", "renameSync(", "deleteSync(", "createSync("),
+    }
+    sources = _binding_sources()
+    for language, markers in walkers.items():
+        for call in opens:
+            assert call in sources[language], f"{language} binding doesn't call {call}"
+        for marker in markers:
+            assert marker not in sources[language], f"{language} binding walks or writes files itself ({marker})"
+    jni = JNI.read_text()
+    for call in opens:
+        assert call in jni, f"sigil_jni.c doesn't call {call} for PosixFileAccess"
+    assert "if (fileAccess === PosixFileAccess) return nativeListSaveRoot(" in sources["kotlin"]
 
 
 def _keep_rule_patterns() -> list[re.Pattern[str]]:

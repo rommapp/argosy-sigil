@@ -518,6 +518,14 @@ data class SigilFileEntry(name: String, isDirectory: Boolean)
 temporary file beside the target and renames it over, so a source that
 fails part way leaves the file as it was.
 
+A call given `PosixFileAccess`, the default, doesn't call its methods: the
+C library opens the save root as a save folder, which lists it, reads it,
+writes each file through a temporary file renamed over it, and refuses a
+path or link that leads outside the root
+([sync.md, Save folders](../sync.md#save-folders)). Any other
+`SigilFileAccess` is walked and called from Kotlin as described here,
+since Android's storage access framework names files by URI, not path.
+
 A restore writes whole files. `restore(..., writesParts = true)` with an
 access that implements `SigilPartFileAccess`, as `PosixFileAccess` does,
 gets an Xbox drive image's changed parts alone, which is the only way an

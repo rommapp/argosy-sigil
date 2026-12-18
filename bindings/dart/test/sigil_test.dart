@@ -126,18 +126,20 @@ void main() {
     expect(encodeName(name), bytes);
   });
 
-  test('the save root listing follows links', () {
+  test('the save root listing follows links inside the root only', () {
     if (Platform.isWindows) return;
-    final elsewhere = tempDir().path, deeper = tempDir().path, root = tempDir().path;
-    writeFiles(elsewhere, {'mslug.fs': utf8.encode('fs'), 'game.srm': utf8.encode('srm')});
-    writeFiles(deeper, {'kof98.fs': utf8.encode('fs')});
-    Link('$root/fbneo').createSync(elsewhere);
-    Link('$root/linked.srm').createSync('$elsewhere/game.srm');
-    Link('$root/gone.srm').createSync('$elsewhere/missing.srm');
-    Link('$elsewhere/more').createSync(deeper);
+    final root = tempDir().path, outside = tempDir().path;
+    final real = '$root/real';
+    writeFiles(real, {'mslug.fs': utf8.encode('fs'), 'game.srm': utf8.encode('srm')});
+    writeFiles(outside, {'kof98.fs': utf8.encode('fs')});
+    Link('$root/fbneo').createSync(real);
+    Link('$root/linked.srm').createSync('$real/game.srm');
+    Link('$root/gone.srm').createSync('$real/missing.srm');
+    Link('$root/outside.srm').createSync('$outside/kof98.fs');
+    Link('$real/more').createSync(outside);
     expect(
       listSaveRoot(root, 'fbneo')..sort(),
-      ['fbneo/game.srm', 'fbneo/more/kof98.fs', 'fbneo/mslug.fs', 'linked.srm'],
+      ['fbneo/game.srm', 'fbneo/mslug.fs', 'linked.srm'],
     );
   });
 

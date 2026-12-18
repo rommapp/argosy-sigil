@@ -8,172 +8,14 @@ package sigil
 #cgo CFLAGS: -I${SRCDIR}/../../include -D_FILE_OFFSET_BITS=64
 #cgo LDFLAGS: -L${SRCDIR}/../../build -lsigil -lsigil_chdr -lsigil_zstd -lsigil_zlib -lsigil_lzma -lsigil_aes
 
-#include <errno.h>
-#include <fcntl.h>
-#include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <time.h>
-#ifdef _WIN32
-#include <direct.h>
-#include <io.h>
-#include <process.h>
-#include <windows.h>
-#else
-#include <unistd.h>
-#endif
 #include "sigil.h"
-
-static sigil_io *sigil_go_open_member(void *ctx, const char *relative_path) {
-    char path[SIGIL_SAVE_PATH_MAX * 2];
-    int n = snprintf(path, sizeof(path), "%s/%s", (const char *)ctx, relative_path);
-    if (n <= 0 || (size_t)n >= sizeof(path)) return NULL;
-    return sigil_io_open_file(path);
-}
-
-static void sigil_go_set_open(sigil_save_request *req, char *root) {
-    req->open = root ? sigil_go_open_member : NULL;
-    req->open_ctx = root;
-}
-
-static int sigil_go_hash(sigil_save_unit *unit, char *root) {
-    return sigil_save_hash(unit, sigil_go_open_member, root);
-}
-
-// Creates the folders above path that aren't there. A folder that already
-// exists is left alone before mkdir runs, so a drive ("C:") or a parent the
-// caller can't write to doesn't fail the write.
-static int sigil_go_make_parents(char *path) {
-    for (char *p = path + 1; *p; p++) {
-        if (*p != '/') continue;
-        *p = '\0';
-        struct stat st;
-        int rc = 0;
-        if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) {
-#ifdef _WIN32
-            rc = _mkdir(path);
-#else
-            rc = mkdir(path, 0755);
-#endif
-        }
-        *p = '/';
-        if (rc != 0 && errno != EEXIST) return -1;
-    }
-    return 0;
-}
-
-// Creates a new file beside path for the bytes that replace it, named in temp.
-static int sigil_go_open_temp(const char *path, char *temp, size_t cap) {
-    const char *slash = strrchr(path, '/');
-    int dir = slash ? (int)(slash - path) + 1 : 0;
-#ifdef _WIN32
-    unsigned long seed = (unsigned long)_getpid() ^ (unsigned long)time(NULL) ^ (unsigned long)(uintptr_t)temp;
-#else
-    unsigned long seed = (unsigned long)getpid() ^ (unsigned long)time(NULL) ^ (unsigned long)(uintptr_t)temp;
-#endif
-    for (unsigned long i = 0; i < 64; i++) {
-        int n = snprintf(temp, cap, "%.*s.sigil-%08lx.tmp", dir, path, (seed + i * 2654435761ul) & 0xFFFFFFFFul);
-        if (n <= 0 || (size_t)n >= cap) return -1;
-#ifdef _WIN32
-        int fd = _open(temp, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-        int fd = open(temp, O_WRONLY | O_CREAT | O_EXCL, 0666);
-#endif
-        if (fd >= 0 || errno != EEXIST) return fd;
-    }
-    return -1;
-}
-
-// Writes data as the file at path, whole: the bytes go to a temporary file
-// beside it, which is renamed over the file, so a write that fails leaves the
-// file as it was. The file keeps its permissions.
-static int sigil_go_replace_file(const char *path, const uint8_t *data, size_t len) {
-    char temp[SIGIL_SAVE_PATH_MAX * 2 + 32];
-    int fd = sigil_go_open_temp(path, temp, sizeof(temp));
-    if (fd < 0) return -1;
-    FILE *f = fdopen(fd, "wb");
-    if (!f) {
-        close(fd);
-        remove(temp);
-        return -1;
-    }
-    int ok = fwrite(data, 1, len, f) == len && fflush(f) == 0;
-#ifdef _WIN32
-    ok = ok && _commit(_fileno(f)) == 0;
-#else
-    ok = ok && fsync(fileno(f)) == 0;
-#endif
-    ok = fclose(f) == 0 && ok;
-#ifdef _WIN32
-    ok = ok && MoveFileExA(temp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-#else
-    struct stat st;
-    if (ok && stat(path, &st) == 0) ok = chmod(temp, st.st_mode & 07777) == 0;
-    ok = ok && rename(temp, path) == 0;
-#endif
-    if (!ok) remove(temp);
-    return ok ? 0 : -1;
-}
-
-static int sigil_go_write_member(void *ctx, const char *relative_path, const uint8_t *data, size_t len) {
-    char path[SIGIL_SAVE_PATH_MAX * 2];
-    int n = snprintf(path, sizeof(path), "%s/%s", (const char *)ctx, relative_path);
-    if (n <= 0 || (size_t)n >= sizeof(path) || sigil_go_make_parents(path) != 0) return -1;
-    return sigil_go_replace_file(path, data, len);
-}
-
-// Writes part of a file that is there, stored before it returns: an Xbox drive
-// image gets only what changed.
-static int sigil_go_write_member_at(void *ctx, const char *relative_path, uint64_t offset, const uint8_t *data,
-                                    size_t len) {
-    char path[SIGIL_SAVE_PATH_MAX * 2];
-    int n = snprintf(path, sizeof(path), "%s/%s", (const char *)ctx, relative_path);
-    if (n <= 0 || (size_t)n >= sizeof(path)) return -1;
-    FILE *f = fopen(path, "r+b");
-    if (!f) return -1;
-#ifdef _WIN32
-    int ok = _fseeki64(f, (long long)offset, SEEK_SET) == 0;
-#else
-    int ok = fseeko(f, (off_t)offset, SEEK_SET) == 0;
-#endif
-    ok = ok && fwrite(data, 1, len, f) == len && fflush(f) == 0;
-#ifdef _WIN32
-    ok = ok && _commit(_fileno(f)) == 0;
-#else
-    ok = ok && fsync(fileno(f)) == 0;
-#endif
-    ok = fclose(f) == 0 && ok;
-    return ok ? 0 : -1;
-}
-
-static int sigil_go_remove_member(void *ctx, const char *relative_path) {
-    char path[SIGIL_SAVE_PATH_MAX * 2];
-    int n = snprintf(path, sizeof(path), "%s/%s", (const char *)ctx, relative_path);
-    if (n <= 0 || (size_t)n >= sizeof(path)) return -1;
-#ifdef _WIN32
-    if (path[n - 1] == '/') return _rmdir(path) == 0 ? 0 : -1;
-#endif
-    return remove(path) == 0 ? 0 : -1;
-}
-
-static void sigil_go_set_sync_io(sigil_sync_request *req, char *root, int writes_parts) {
-    req->save.open = sigil_go_open_member;
-    req->save.open_ctx = root;
-    req->write = sigil_go_write_member;
-    req->write_at = writes_parts ? sigil_go_write_member_at : NULL;
-    req->remove = sigil_go_remove_member;
-    req->write_ctx = root;
-}
 */
 import "C"
 
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"unsafe"
 )
@@ -847,11 +689,7 @@ func Layouts(platform string) ([]Layout, error) {
 	return out, nil
 }
 
-const (
-	subdirListDepth = 12
-	baseSearchDepth = 5
-	pathCap         = 4096
-)
+const pathCap = 4096
 
 // SaveBase returns, on a layout with profiles, the emulator's base folder for
 // path and the profile folder path lies in ("" for none); Collect, Restore
@@ -882,72 +720,51 @@ func layoutTop(layout string) string {
 	return ""
 }
 
-// basesBelow returns the root-relative folders under root that hold the
-// layout's top folder.
-func basesBelow(root, top string) []string {
-	var found []string
-	var walk func(dir, relative string, depth int)
-	walk = func(dir, relative string, depth int) {
-		if depth == 0 {
-			return
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return
-		}
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			if e.Name() == top {
-				if relative != "" {
-					found = append(found, relative)
-				}
-				continue
-			}
-			next := e.Name()
-			if relative != "" {
-				next = relative + "/" + e.Name()
-			}
-			walk(filepath.Join(dir, e.Name()), next, depth-1)
-		}
-	}
-	walk(root, "", baseSearchDepth)
-	return found
+// saveFolder is a folder opened as a save root by sigil_save_folder_open or
+// sigil_sync_folder_open: they list it into a request that holds no listing
+// and fill the callbacks that read and write it. The listing and callbacks
+// stay valid until close.
+type saveFolder struct {
+	folder *C.sigil_save_folder
+}
+
+func openSaveFolder(root string, creq *C.sigil_save_request) (saveFolder, error) {
+	croot := C.CString(root)
+	defer C.free(unsafe.Pointer(croot))
+	var f saveFolder
+	return f, errFromCode(C.sigil_save_folder_open(croot, creq, &f.folder))
+}
+
+func openSyncFolder(root string, creq *C.sigil_sync_request) (saveFolder, error) {
+	croot := C.CString(root)
+	defer C.free(unsafe.Pointer(croot))
+	var f saveFolder
+	return f, errFromCode(C.sigil_sync_folder_open(croot, creq, &f.folder))
+}
+
+func (f saveFolder) close() {
+	C.sigil_save_folder_free(f.folder)
 }
 
 // ListSaveRoot returns the root-relative paths of the files directly in root
 // plus those under the layout's subfolders. On a layout with profiles whose
-// base sits below root, it lists the subfolders under each such base.
+// base sits below root, it lists the subfolders under each such base. A
+// symbolic link leading outside root is left out; sigil.h, "Save folders",
+// has the rules.
 func ListSaveRoot(root, layout string) ([]string, error) {
-	var out []string
-	entries, err := os.ReadDir(root)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	var a cAllocs
+	defer a.free()
+	creq := (*C.sigil_save_request)(a.alloc(C.sizeof_sigil_save_request))
+	creq.struct_version = C.SIGIL_SAVE_REQUEST_V1
+	creq.layout = a.str(layout)
+	folder, err := openSaveFolder(root, creq)
+	if err != nil {
 		return nil, err
 	}
-	for _, e := range entries {
-		if _, isFile := entryKind(root, e); isFile {
-			out = append(out, e.Name())
-		}
-	}
-	bases := []string{""}
-	if top := layoutTop(layout); top != "" {
-		if info, err := os.Stat(filepath.Join(root, top)); err != nil || !info.IsDir() {
-			if found := basesBelow(root, top); len(found) > 0 {
-				bases = found
-			}
-		}
-	}
-	for _, base := range bases {
-		for _, subdir := range LayoutSubdirs(layout) {
-			relative := subdir
-			if base != "" {
-				relative = base + "/" + subdir
-			}
-			if err := listRecursive(filepath.Join(root, relative), relative, subdirListDepth, &out); err != nil {
-				return nil, err
-			}
-		}
+	defer folder.close()
+	var out []string
+	for _, p := range unsafe.Slice(creq.listing, int(creq.listing_count)) {
+		out = append(out, C.GoString(p))
 	}
 	return out, nil
 }
@@ -961,19 +778,16 @@ func ListProfiles(core, saveRoot string) ([]Profile, error) {
 	if err != nil {
 		return nil, err
 	}
-	listing, err := ListSaveRoot(root, core)
-	if err != nil {
-		return nil, err
-	}
 	var a cAllocs
 	defer a.free()
 	creq := (*C.sigil_save_request)(a.alloc(C.sizeof_sigil_save_request))
 	creq.struct_version = C.SIGIL_SAVE_REQUEST_V1
 	creq.layout = a.str(core)
-	creq.listing = a.strings(listing)
-	creq.listing_count = C.size_t(len(listing))
-	creq.root_path = a.str(root)
-	C.sigil_go_set_open(creq, a.str(root))
+	folder, err := openSaveFolder(root, creq)
+	if err != nil {
+		return nil, err
+	}
+	defer folder.close()
 	var cprofiles *C.sigil_save_profile
 	var count C.size_t
 	if err := errFromCode(C.sigil_save_profiles(creq, &cprofiles, &count)); err != nil {
@@ -998,45 +812,6 @@ func rooted(core, saveRoot, profile string) (string, string, error) {
 		profile = implied
 	}
 	return base, profile, nil
-}
-
-func listRecursive(dir, relative string, depth int, out *[]string) error {
-	if depth == 0 {
-		return nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	for _, e := range entries {
-		rel := relative + "/" + e.Name()
-		isDir, isFile := entryKind(dir, e)
-		if isDir {
-			if err := listRecursive(filepath.Join(dir, e.Name()), rel, depth-1, out); err != nil {
-				return err
-			}
-		} else if isFile {
-			*out = append(*out, rel)
-		}
-	}
-	return nil
-}
-
-// entryKind says whether e is a folder or a regular file, following a
-// symbolic link to what it points at, as the Python and Kotlin listings do.
-// A link that points nowhere is neither.
-func entryKind(dir string, e os.DirEntry) (isDir, isFile bool) {
-	if e.Type()&os.ModeSymlink == 0 {
-		return e.IsDir(), e.Type().IsRegular()
-	}
-	info, err := os.Stat(filepath.Join(dir, e.Name()))
-	if err != nil {
-		return false, false
-	}
-	return info.IsDir(), info.Mode().IsRegular()
 }
 
 // cAllocs tracks C memory a call hands to sigil, freed together afterwards.
@@ -1072,7 +847,8 @@ func (a *cAllocs) free() {
 }
 
 // fillSaveRequest fills creq for game running under core; every buffer it
-// points at is owned by a.
+// points at is owned by a. A nil listing leaves the listing to the save
+// folder that opens root.
 func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core, contentPath string,
 	listing []string, options map[string]string, root, profile string) {
 	if root != "" {
@@ -1117,8 +893,10 @@ func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core,
 	}
 	creq.options = coptions
 	creq.option_count = C.size_t(len(keys))
-	creq.listing = a.strings(listing)
-	creq.listing_count = C.size_t(len(listing))
+	if listing != nil {
+		creq.listing = a.strings(listing)
+		creq.listing_count = C.size_t(len(listing))
+	}
 }
 
 // LocateSaves returns the files under a save root that belong to game when
@@ -1140,21 +918,23 @@ func LocateSaves(game *Result, core, contentPath string, opts *LocateOptions) (*
 		}
 	}
 	listing := opts.Listing
-	if listing == nil && root != "" {
-		var err error
-		if listing, err = ListSaveRoot(root, core); err != nil {
-			return nil, err
-		}
+	if listing == nil && root == "" {
+		listing = []string{}
 	}
 
 	var a cAllocs
 	defer a.free()
 	creq := (*C.sigil_save_request)(a.alloc(C.sizeof_sigil_save_request))
 	fillSaveRequest(&a, creq, game, core, contentPath, listing, opts.Options, root, profile)
-	if root != "" && layoutTop(core) != "" {
-		C.sigil_go_set_open(creq, a.str(root))
-	} else {
-		C.sigil_go_set_open(creq, nil)
+	if root != "" {
+		folder, err := openSaveFolder(root, creq)
+		if err != nil {
+			return nil, err
+		}
+		defer folder.close()
+		if layoutTop(core) == "" {
+			creq.open = nil
+		}
 	}
 
 	var cunit *C.sigil_save_unit
@@ -1209,9 +989,17 @@ func HashSaves(unit *SaveUnit, saveRoot string) error {
 	cunit.members = cmembers
 	cunit.member_count = C.size_t(len(unit.Members))
 
-	croot := C.CString(saveRoot)
-	defer C.free(unsafe.Pointer(croot))
-	if err := errFromCode(C.sigil_go_hash(cunit, croot)); err != nil {
+	var a cAllocs
+	defer a.free()
+	creq := (*C.sigil_save_request)(a.alloc(C.sizeof_sigil_save_request))
+	creq.struct_version = C.SIGIL_SAVE_REQUEST_V1
+	creq.listing = a.strings(nil)
+	folder, err := openSaveFolder(saveRoot, creq)
+	if err != nil {
+		return err
+	}
+	defer folder.close()
+	if err := errFromCode(C.sigil_save_hash(cunit, creq.open, creq.open_ctx)); err != nil {
 		return err
 	}
 	unit.ContentHash = C.GoString(&cunit.content_hash[0])
@@ -1561,18 +1349,12 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 	if err != nil {
 		return nil, err
 	}
-	listing := opts.Listing
-	if listing == nil {
-		if listing, err = ListSaveRoot(root, core); err != nil {
-			return nil, err
-		}
-	}
 
 	var a cAllocs
 	defer a.free()
 	creq := (*C.sigil_sync_request)(a.alloc(C.sizeof_sigil_sync_request))
 	creq.struct_version = C.SIGIL_SYNC_REQUEST_V5
-	fillSaveRequest(&a, &creq.save, game, core, contentPath, listing, opts.Options, root, profile)
+	fillSaveRequest(&a, &creq.save, game, core, contentPath, opts.Listing, opts.Options, root, profile)
 	if opts.UnitName != "" {
 		creq.unit_name = a.str(opts.UnitName)
 	}
@@ -1603,11 +1385,14 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 		creq.state = (*C.uint8_t)(state)
 		creq.state_len = C.size_t(len(opts.State))
 	}
-	writesParts := C.int(0)
-	if opts.WritesParts {
-		writesParts = 1
+	folder, err := openSyncFolder(root, creq)
+	if err != nil {
+		return nil, err
 	}
-	C.sigil_go_set_sync_io(creq, a.str(root), writesParts)
+	defer folder.close()
+	if !opts.WritesParts {
+		creq.write_at = nil
+	}
 
 	var cres *C.sigil_sync_result
 	var rc C.int

@@ -176,6 +176,28 @@ class FileAccessTest {
         expectIo { Sigil.restore(unit, cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/target", fileAccess = refusing) }
     }
 
+    @Test
+    fun posixAccessRestoresThroughTheCSaveFolder() {
+        // The C save folder refuses a card that is a link out of the root; PosixFileAccess's own write replaces the link.
+        val unit = Sigil.collect(cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/source", fileAccess = source()).data!!
+        val root = java.nio.file.Files.createTempDirectory("sigil-root").toFile()
+        val outside = java.nio.file.Files.createTempDirectory("sigil-outside").toFile()
+        val elsewhere = java.io.File(outside, "card.srm").apply { writeBytes(ps1Card()) }
+        java.nio.file.Files.createSymbolicLink(java.io.File(root, "Chrono Cross.srm").toPath(), elsewhere.toPath())
+        expectIo { Sigil.restore(unit, cross, "pcsx_rearmed", "Chrono Cross.cue", root.path) }
+        assertArrayEquals(ps1Card(), elsewhere.readBytes())
+
+        val delegating = object : SigilFileAccess by PosixFileAccess {}
+        Sigil.restore(unit, cross, "pcsx_rearmed", "Chrono Cross.cue", root.path, fileAccess = delegating)
+        assertFalse(java.nio.file.Files.isSymbolicLink(java.io.File(root, "Chrono Cross.srm").toPath()))
+
+        java.io.File(root, "Chrono Cross.srm").delete()
+        Sigil.restore(unit, cross, "pcsx_rearmed", "Chrono Cross.cue", root.path)
+        val back = Sigil.collect(cross, "pcsx_rearmed", "Chrono Cross.cue", root.path)
+        assertEquals(Sigil.collect(cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/source", fileAccess = source()).identityHash,
+            back.identityHash)
+    }
+
     private fun expectIo(call: () -> Unit) {
         try {
             call()

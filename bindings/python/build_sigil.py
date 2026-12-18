@@ -445,6 +445,11 @@ int  sigil_restore_from(const sigil_sync_request *req, const sigil_io *unit, sig
 void sigil_sync_result_free(sigil_sync_result *result);
 int  sigil_unit_identity(const char *platform, uint32_t features, const uint8_t *unit, size_t unit_len, char out[33]);
 
+typedef struct sigil_save_folder sigil_save_folder;
+int  sigil_save_folder_open(const char *root, sigil_save_request *req, sigil_save_folder **out);
+int  sigil_sync_folder_open(const char *root, sigil_sync_request *req, sigil_save_folder **out);
+void sigil_save_folder_free(sigil_save_folder *folder);
+
 const char *sigil_strerror(int code);
 const char *sigil_version(void);
 """
