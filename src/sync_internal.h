@@ -273,6 +273,12 @@ int sigil_sync_cart_file_of(const sigil_sync_request *req, sigil_sync_cart_file 
  */
 int sigil_sync_cart_read(const sigil_sync_request *req, const sigil_sync_cart_file *f, size_t cap, uint8_t **data,
                          size_t *len);
+/**
+ * Whether the `len` bytes of a save chip are all 0xFF, as emulators fill RAM
+ * no game has written: such a chip holds no save, so collect gives no unit
+ * for it and it never blocks a restore. False for no bytes at all.
+ */
+bool sigil_sync_cart_erased(const uint8_t *chip, size_t len);
 /** Writes the unit's name `{stem}{ext}` to `out`, the stem the content path's. */
 void sigil_sync_cart_name(const sigil_sync_request *req, const char *ext, char *out, size_t cap);
 /** Takes one member of a zipped unit into the converter's save; SIGIL_OK, or the refusal. */

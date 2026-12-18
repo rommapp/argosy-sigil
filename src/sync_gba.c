@@ -188,7 +188,7 @@ static int read_local(const sigil_sync_request *req, const sigil_sync_cart_file 
 }
 
 static bool holds_save(const gba_save *s) {
-    return s->chip && !all_ff(s->chip, s->chip_len);
+    return s->chip && !sigil_sync_cart_erased(s->chip, s->chip_len);
 }
 
 /* The save's identity: the chip's md5, which is RomM's identity of a clock

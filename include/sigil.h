@@ -932,7 +932,7 @@ SIGIL_API void sigil_sync_result_free(sigil_sync_result *result);
 /* Writes to `out` the identity_hash that collect and restore give `unit`, a unit as RomM stores it,
  * for a game on `platform` (a slug) whose ROM has the SIGIL_FEATURE_* bits `features`. Only gb and
  * gbc: another platform returns SIGIL_ERR_UNSUPPORTED_FORMAT. A unit sigil can't read returns its
- * error, as restore would. */
+ * error, as restore would. "" for a RAM with every byte 0xFF, which holds no save. */
 SIGIL_API int  sigil_unit_identity(const char *platform, uint32_t features, const uint8_t *unit, size_t unit_len,
                                    char out[33]);
 

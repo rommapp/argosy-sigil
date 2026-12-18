@@ -135,6 +135,19 @@ VBA-M stops saving a cart whose file runs past its RAM.
 Restore also reads a `.sav` with the clock appended and a zip of an
 emulator's `.srm` and `.rtc`, as clients uploaded before sigil.
 
+A RAM with every byte 0xFF holds no save, with or without a clock: collect
+gives no unit, and restore writes over it without a conflict. The
+emulators fill RAM that no game has written with 0xFF: mGBA at `e31759b2`
+(`src/gb/gb.c` `GBResizeSram`), gambatte at `c0d68b55`
+(`libgambatte/src/initstate.cpp` `setInitState`), SameBoy at `ea667ad7`
+(`Core/mbc.c` `GB_configure_cart`), TGB Dual at `0392c9c4`
+(`gb_core/rom.cpp` `load_rom`), Gearboy at `c4097072`
+(`src/MBC1MemoryRule.cpp` and `src/MBC3MemoryRule.cpp` `Reset`) and VBA-M
+v2.2.3 (`src/core/gb/gb.cpp` `gbInitializeRom`, which fills a TAMA5 cart's
+with 0x00). MBC2's is read by its cells, whatever sits above them. A RAM of
+0x00 is a save. A blank unit already on a server still restores, with an
+empty `identity_hash`, which `sigil_unit_identity` gives it too.
+
 ### Scratch RAM
 
 Pokemon Red, Blue, Yellow, Gold, Silver and Crystal keep buffers in cart
@@ -169,6 +182,7 @@ in-game save between the last two. `gold-mgba-unsaved` and
 
 ## Open items
 
+- A game that fills its whole RAM with 0xFF to delete its save leaves the same bytes as a RAM never written, so the deletion doesn't sync, and the next restore brings the old save back.
 - A clock format can't hold all of the neutral clock: gambatte drops halt and carry, Mesen2 the latched registers, TGB Dual the wall time. Restore writes what the format holds and doesn't report what it dropped.
 - A header saying 2 KiB of RAM (`0x149` = `0x01`, unused by licensed carts) gives 8 KiB in mGBA and Gearboy and 2 KiB in SameBoy and VBA-M; sigil doesn't convert between them.
 - A game that writes MBC2's RAM through its mirrors (`0xA200` to `0xBFFF`) lands elsewhere in gambatte's and TGB Dual's 8 KiB file than in the 512-byte emulators; sigil takes the first 512 bytes.

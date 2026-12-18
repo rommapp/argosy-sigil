@@ -2,7 +2,7 @@
 /* MBC2 RAM through collect and restore: mGBA's 256 packed bytes, the 512
  * one-cell-per-byte form (with whatever each emulator puts above the cell),
  * and gambatte's 8 KiB span all give one unit, and restore writes each
- * core's own form. */
+ * core's own form. An erased RAM, MBC2's or any cart's, is no save. */
 #include "legacy_units.h"
 #include <stdio.h>
 
@@ -164,10 +164,91 @@ static void check_restore(void) {
     root_free(&unknown);
 }
 
+/* An erased RAM is no save, in MBC2's forms, whatever sits above the cells,
+ * and on any other cart, with a clock or without: collect gives no unit, and
+ * restore writes over it unasked. A blank unit already on a server restores,
+ * and the collect after it asks for nothing. A RAM of 0x00 is a save, and so
+ * is the clock of a cart with no RAM. */
+static void check_erased(void) {
+    static const struct { const char *layout, *file; uint32_t features; size_t ram, footer; uint8_t fill; } CASES[] = {
+        { "mgba", "FFL.srm", SIGIL_FEATURE_MBC2, 256, 0, 0xFF },
+        { "gearboy_standalone", "FFL.sav", SIGIL_FEATURE_MBC2, 512, 0, 0x0F },
+        { "gambatte", "FFL.srm", SIGIL_FEATURE_MBC2, 8192, 0, 0xFF },
+        { "gambatte", "FFL.srm", 0, 32768, 0, 0xFF },
+        { "mgba_standalone", "FFL.sav", SIGIL_FEATURE_RTC, 32768, 48, 0xFF },
+    };
+    static uint8_t file[32768 + 48], save[32768];
+    char identity[33];
+    for (size_t i = 0; i < sizeof(save); i++) save[i] = (uint8_t)(i * 31 + 7);
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        const bool cells = (CASES[i].features & SIGIL_FEATURE_MBC2) != 0;
+        const uint8_t *unit = cells ? g_cells : save;
+        const size_t unit_len = cells ? sizeof(g_cells) : CASES[i].ram;
+        memset(file, 0x00, sizeof(file));
+        memset(file, CASES[i].fill, CASES[i].ram);
+        mem_root root = {0};
+        root_put(&root, CASES[i].file, file, CASES[i].ram + CASES[i].footer);
+        sigil_sync_result *r = collect(&root, CASES[i].layout, CASES[i].features);
+        if (!r || r->data || r->identity_hash[0] || r->artifact[0] || r->changed) {
+            fail(CASES[i].layout, "an erased RAM is collected as a save");
+        }
+        sigil_sync_result_free(r);
+
+        game g;
+        make_game(&g, &root, CASES[i].layout, CASES[i].features);
+        g.req.overwrite_local = 0;
+        sigil_sync_result *w = NULL;
+        if (sigil_restore(&g.req, unit, unit_len, &w) != SIGIL_OK) fail(CASES[i].layout, "an erased RAM blocks a restore");
+        sigil_sync_result_free(w);
+        r = collect(&root, CASES[i].layout, CASES[i].features);
+        if (!r || !r->identity_hash[0]) fail(CASES[i].layout, "the restored save isn't there");
+        sigil_sync_result_free(r);
+        root_free(&root);
+
+        memset(file, 0xFF, unit_len);
+        make_game(&g, &root, CASES[i].layout, CASES[i].features);
+        g.req.overwrite_local = 0;
+        w = NULL;
+        r = NULL;
+        if (sigil_restore(&g.req, file, unit_len, &w) != SIGIL_OK || !root_find(&root, CASES[i].file)) {
+            fail(CASES[i].layout, "a blank unit doesn't restore");
+        } else {
+            make_game(&g, &root, CASES[i].layout, CASES[i].features);
+            g.req.state = w->state;
+            g.req.state_len = w->state_len;
+            if (sigil_collect(&g.req, &r) != SIGIL_OK || !r || r->data || r->restore_again || r->changed) {
+                fail(CASES[i].layout, "the collect after a blank unit's restore asks for something");
+            }
+        }
+        sigil_sync_result_free(r);
+        sigil_sync_result_free(w);
+        root_free(&root);
+        if (sigil_unit_identity("gb", CASES[i].features, file, unit_len, identity) != SIGIL_OK || identity[0]) {
+            fail(CASES[i].layout, "a blank unit has an identity");
+        }
+    }
+
+    memset(file, 0x00, sizeof(file));
+    mem_root zeros = {0};
+    root_put(&zeros, "FFL.srm", file, 8192);
+    sigil_sync_result *r = collect(&zeros, "gambatte", 0);
+    if (!r || r->len != 8192 || !r->identity_hash[0]) fail("0x00", "a RAM of 0x00 isn't collected");
+    sigil_sync_result_free(r);
+    root_free(&zeros);
+
+    mem_root clock = {0};
+    root_put(&clock, "FFL.sav", file, 48);
+    r = collect(&clock, "mgba_standalone", SIGIL_FEATURE_RTC);
+    if (!r || !r->data || r->shape != SIGIL_SAVE_SHAPE_MULTI) fail("clock without RAM", "isn't collected");
+    sigil_sync_result_free(r);
+    root_free(&clock);
+}
+
 int main(void) {
     make_forms();
     check_collect();
     check_restore();
+    check_erased();
     printf("gb mbc2 sync: %d failures\n", g_fails);
     return g_fails ? 1 : 0;
 }

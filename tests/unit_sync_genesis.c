@@ -382,6 +382,40 @@ static void check_edges(void) {
     root_free(&none);
 }
 
+/* A RAM of 0xFF alone is no save: collect gives no unit, and restore writes
+ * over it unasked. A RAM of 0x00, as PicoDrive fills one, is a save. */
+static void check_erased(void) {
+    static const struct { const char *platform; const char *layout; } CASES[] = {
+        { "genesis", "genesis_plus_gx" }, { "32x", "picodrive" }, { "sms", "picodrive" }, { "gamegear", "libretro" },
+    };
+    uint8_t *window = window_of(0x2000, 0x100, false, 0xFF);
+    uint8_t *blank = window_of(0x2000, 0, false, 0xFF), *zeros = window_of(0x2000, 0, false, 0x00);
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        mem_root root = {0};
+        root_put(&root, "Game.srm", blank, 0x2000);
+        sigil_sync_result *r = collect(&root, CASES[i].platform, CASES[i].layout);
+        if (!r || r->data || r->identity_hash[0] || r->artifact[0] || r->changed) {
+            fail(CASES[i].platform, "an erased RAM is collected as a save");
+        }
+        sigil_sync_result_free(r);
+        mem_file *f = NULL;
+        if (restore(&root, CASES[i].platform, CASES[i].layout, window, 0x2000, false) != SIGIL_OK ||
+            !(f = root_find(&root, "Game.srm")) || f->len < 0x100 || memcmp(f->data, window, 0x100) != 0) {
+            fail(CASES[i].platform, "an erased RAM blocks a restore");
+        }
+        root_free(&root);
+
+        root_put(&root, "Game.srm", zeros, 0x2000);
+        r = collect(&root, CASES[i].platform, CASES[i].layout);
+        if (!r || r->len != 0x2000 || !r->identity_hash[0]) fail(CASES[i].platform, "a RAM of 0x00 isn't collected");
+        sigil_sync_result_free(r);
+        root_free(&root);
+    }
+    free(window);
+    free(blank);
+    free(zeros);
+}
+
 /* A round trip through the other core comes back the same size and bytes
  * whenever restore knows PicoDrive's size: its file is there, or the cart is a
  * Master System or Game Gear one. Each leg is restore, then collect of the file
@@ -610,6 +644,7 @@ int main(void) {
     check_already_there();
     check_other_cores();
     check_edges();
+    check_erased();
     check_zips();
     check_round_trips();
     check_conflict();

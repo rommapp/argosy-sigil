@@ -63,8 +63,16 @@ from the layout row, never the file's name: DraStic also writes `.dsv`.
 Restore also reads a `.dsv` with its footer, as clients uploaded before
 sigil.
 
+A chip with every byte 0xFF holds no save: collect gives no unit, and
+restore writes over it without a conflict. DeSmuME at `b549f71b` (`mc.cpp`
+`BackupDevice::uninitializedValue`) and the legacy melonDS core at
+`4081e835` (`src/NDSCart.cpp` `CartRetail::LoadSave`) fill a chip that no
+game has written with 0xFF. A chip of 0x00 is a save. A blank unit already
+on a server still restores, with an empty `identity_hash`.
+
 ## Open items
 
+- A game that erases its whole chip to delete its save leaves the same bytes as a chip never written, so the deletion doesn't sync, and the next restore brings the old save back.
 - DeSmuME has no 1 Mbit type. A 128 KiB save (melonDS's 1 Mbit EEPROM, 14 games in its list) goes to DeSmuME padded to 256 KiB with a 2 Mbit footer, as DeSmuME's own import writes it and as DeSmuME grows its own file for such a game. Written without the padding and footer, DeSmuME would take the file as empty (above). The save comes back to melonDS at 256 KiB; melonDS reads its 128 KiB from the start and writes 128 KiB the next time the game saves, so until then the unit's identity differs between the two.
 - DeSmuME addresses a few chips with another address size than their size gives (`mc.cpp` lists Over the Hedge: Hammy Goes Nuts, 1 byte, and Puzzler World, 2 bytes). Restore writes the address size by the size.
 - NAND saves (8 to 64 MiB, melonDS types 8 to 10) get the footer by the same rule; neither emulator has been run with one. For 16 and 64 MiB DeSmuME's import writes an addr_size of 0xFFFFFFFF (`addr_size_for_old_save_size` has no case for them); restore writes 3, from its save types.

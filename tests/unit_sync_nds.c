@@ -249,12 +249,58 @@ static void check_conflict(void) {
     free(dsv);
 }
 
+/* An erased chip, every byte 0xFF, is no save in either emulator's file:
+ * collect gives no unit and restore writes over it unasked. A blank unit
+ * already on a server restores; a chip of 0x00 is a save. */
+static void check_erased(void) {
+    uint8_t *save = save_of(8192);
+    uint8_t blank[8192], zeros[8192];
+    memset(blank, 0xFF, sizeof(blank));
+    memset(zeros, 0x00, sizeof(zeros));
+    size_t dsv_len = 0;
+    uint8_t *dsv = dsv_of(blank, sizeof(blank), 8192, 2, 2, &dsv_len);
+    const struct { const char *layout, *file; const uint8_t *data; size_t len; } CASES[] = {
+        { "melonds", "Game.sav", blank, sizeof(blank) },
+        { "desmume", "Game.dsv", dsv, dsv_len },
+    };
+    for (size_t i = 0; i < 2; i++) {
+        mem_root root = {0};
+        root_put(&root, CASES[i].file, CASES[i].data, CASES[i].len);
+        sigil_sync_result *r = collect(&root, CASES[i].layout);
+        if (!r || r->data || r->identity_hash[0] || r->artifact[0] || r->changed) {
+            fail(CASES[i].layout, "an erased chip is collected as a save");
+        }
+        sigil_sync_result_free(r);
+        mem_file *f = NULL;
+        if (restore(&root, CASES[i].layout, save, 8192, false) != SIGIL_OK || !(f = root_find(&root, CASES[i].file)) ||
+            f->len != CASES[i].len || memcmp(f->data, save, 8192) != 0) {
+            fail(CASES[i].layout, "an erased chip blocks a restore");
+        }
+        root_free(&root);
+        if (restore(&root, CASES[i].layout, blank, sizeof(blank), false) != SIGIL_OK ||
+            !(f = root_find(&root, CASES[i].file)) || f->len != CASES[i].len ||
+            memcmp(f->data, CASES[i].data, f->len) != 0) {
+            fail(CASES[i].layout, "a blank unit doesn't restore");
+        }
+        root_free(&root);
+    }
+    mem_root root = {0};
+    root_put(&root, "Game.sav", zeros, sizeof(zeros));
+    sigil_sync_result *r = collect(&root, "melonds");
+    if (!r || r->len != sizeof(zeros) || !r->identity_hash[0]) fail("melonds", "a chip of 0x00 isn't collected");
+    sigil_sync_result_free(r);
+    root_free(&root);
+    free(save);
+    free(dsv);
+}
+
 int main(void) {
     check_sizes();
     check_default_row();
     check_footerless_dsv();
     check_edges();
     check_conflict();
+    check_erased();
     printf("nds sync: %d failures\n", g_fails);
     return g_fails ? 1 : 0;
 }

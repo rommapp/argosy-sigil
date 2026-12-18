@@ -5,7 +5,13 @@
  * of save.sram and, when the emulator kept a clock, clock.rtc in the 48-byte
  * VBA layout. Its identity covers the RAM only, less the scratch ranges of a
  * game that keeps them there, so a clock that ticked or a menu that opened
- * isn't a new save. */
+ * isn't a new save. A RAM with every byte 0xFF holds no save: it is how the
+ * emulators fill RAM no game has written (mGBA src/gb/gb.c GBResizeSram at
+ * e31759b2; gambatte initstate.cpp setInitState at c0d68b55; SameBoy
+ * Core/mbc.c GB_configure_cart at ea667ad7; TGB Dual gb_core/rom.cpp load_rom
+ * at 0392c9c4; Gearboy MBC1MemoryRule and MBC3MemoryRule Reset at c4097072;
+ * VBA-M v2.2.3 src/core/gb/gb.cpp gbInitializeRom, which fills a TAMA5
+ * cart's with 0x00). */
 #include "sync_internal.h"
 #include "clock_gb.h"
 #include "scratch_gb.h"
@@ -222,11 +228,17 @@ static int read_local(const sigil_sync_request *req, const gb_files *f, gb_save 
     return rc == SIGIL_ERR_NOT_FOUND ? SIGIL_ERR_IO : rc;
 }
 
+/* A cart with a clock and no RAM holds one: its clock. */
+static bool holds_save(const gb_save *s) {
+    return s->ram && !sigil_sync_cart_erased(s->ram, s->ram_len);
+}
+
 /* The save's identity: the RAM's md5 with any scratch ranges as zeros
- * (scratch_gb.c), the same for a raw RAM and a clock cart's zip. */
+ * (scratch_gb.c), the same for a raw RAM and a clock cart's zip. Empty for
+ * an erased RAM, so one never blocks a restore. */
 static void identity_of(const sigil_sync_request *req, const gb_save *s, char out[33]) {
     out[0] = '\0';
-    if (s->ram) sigil_gb_ram_identity(features_of(req), s->ram, s->ram_len, out);
+    if (holds_save(s)) sigil_gb_ram_identity(features_of(req), s->ram, s->ram_len, out);
 }
 
 int sigil_sync_collect_gb(sigil_sync_ctx *x, sigil_sync_result *r) {
@@ -235,7 +247,7 @@ int sigil_sync_collect_gb(sigil_sync_ctx *x, sigil_sync_result *r) {
     memset(&s, 0, sizeof(s));
     int rc = files_of(x->req, &f);
     if (rc == SIGIL_OK) rc = read_local(x->req, &f, &s);
-    if (rc == SIGIL_OK && s.ram) {
+    if (rc == SIGIL_OK && holds_save(&s)) {
         identity_of(x->req, &s, r->identity_hash);
         uint8_t clock[48];
         bool lossy = false;
@@ -353,6 +365,9 @@ int sigil_sync_restore_gb(sigil_sync_ctx *x, const uint8_t *unit, size_t len, si
         r->conflict = 1;
         rc = SIGIL_ERR_CONFLICT;
     }
+    /* An erased unit and no file have the same empty identity; the unit's
+     * file is still written. */
+    already = already && holds_save(&in);
     if (rc == SIGIL_OK && !f.ram[0]) {
         snprintf(r->problem, sizeof(r->problem), "%s", GB_SRAM_NAME);
         rc = SIGIL_ERR_NO_TARGET;
