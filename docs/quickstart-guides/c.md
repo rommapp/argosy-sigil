@@ -371,7 +371,8 @@ damaged files, companions, refusals); each system's page under
 typedef struct {
     uint32_t struct_version;          /* SIGIL_SYNC_REQUEST_V5; sync calls refuse any other. */
     sigil_save_request save;          /* As for sigil_save_resolve. save.open is required. */
-    const char *const *game_ids;      /* Every id the game's saves may carry: all discs of a set. */
+    const char *const *game_ids;      /* Every id the game's saves may carry: all discs of a set,
+                                         which sigil_extract_discs reads from the playlist. */
     size_t game_id_count;
     const uint8_t *state;             /* The blob the last call returned for this platform and emulator. */
     size_t state_len;
