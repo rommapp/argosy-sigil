@@ -121,10 +121,22 @@ GitHub release holding:
   and later, built by `cibuildwheel` from `[tool.cibuildwheel]` in
   `bindings/python/pyproject.toml`;
 - `sigil-<tag>-android.aar`, the Kotlin binding built for arm64-v8a,
-  armeabi-v7a, x86_64 and x86.
+  armeabi-v7a, x86_64 and x86;
+- `sigil-<tag>-source.tar.gz`, the source with its submodules. The
+  "Source code" archives GitHub generates for every release lack the
+  submodules (libchdr and tiny-AES-c), so they don't build; use this
+  tarball or `git clone --recurse-submodules`.
 
 The draft stays unpublished until a maintainer publishes it. A tag with a
 pre-release suffix drafts a pre-release.
+
+Every package carries `LICENSE` and `THIRD_PARTY_LICENSES`: the C
+archives and the AAR at their root, the wheels in their `.dist-info`.
+`THIRD_PARTY_LICENSES` holds the license of each third-party source
+linked into libsigil, read from the license file that source ships with.
+`scripts/third_party_licenses.py` writes it; after updating a submodule
+or adding to `licenses/`, run it and commit the result. The contract
+tests and the release's first job fail when it is out of date.
 
 ### Versions
 
@@ -192,6 +204,28 @@ and runs one collect and restore through it: `flutter create
 --platforms=<platform> .` there adds the app's runner, then `flutter run`
 or `flutter build`. CI builds and runs it on Linux, macOS and Windows,
 and builds it for Android.
+
+### Dart prebuilt libraries
+
+The Flutter plugin compiles sigil from source in the app's own build
+(CMake on Linux, Windows and Android, the podspec's script phase on
+macOS), so an app needs no step beyond depending on the plugin. Moving
+the plugin to prebuilt libraries takes four changes:
+
+1. Release assets the plugin can fetch: a shared `libsigil.so` per
+   Android ABI, linked for 16 KiB pages, and a universal macOS
+   `libsigil.dylib`, beside the Linux and Windows shared libraries the
+   C archives hold. Each is built without a versioned SONAME, since Dart
+   opens `libsigil.so` by that name.
+2. A build hook (`hook/build.dart`, with `package:hooks` and
+   `package:code_assets`) that picks the asset for the target OS and
+   architecture, downloads it, checks it against a SHA-256 table in the
+   plugin, and reports it as a code asset.
+3. ffigen regenerated in `@Native` form against that asset's id, so the
+   Dart code no longer opens the library with `DynamicLibrary.open`.
+4. The `android/`, `linux/`, `macos/` and `windows/` builds removed from
+   the plugin, and the Flutter and Dart SDK minimums in `pubspec.yaml`
+   raised to the first release with stable build hooks.
 
 ## Testing
 

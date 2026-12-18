@@ -34,7 +34,11 @@ for each client, from the calls it makes today.
 - Prebuilt packages on each GitHub release, beside the C archives:
   - Python wheels for CPython 3.10 and later on Linux x86_64 and aarch64
     (glibc and musl), macOS arm64 and Windows x86_64;
-  - a Kotlin AAR built for arm64-v8a, armeabi-v7a, x86_64 and x86.
+  - a Kotlin AAR built for arm64-v8a, armeabi-v7a, x86_64 and x86;
+  - `sigil-<tag>-source.tar.gz`, the source with the submodules that
+    GitHub's generated archives leave out.
+- Every release package carries `THIRD_PARTY_LICENSES`, the licenses of
+  the libraries linked into sigil, beside `LICENSE`.
 - Python: `pip install .` in `bindings/python` builds the extension into
   the package once sigil's static libraries are built.
 
