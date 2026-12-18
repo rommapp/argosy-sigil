@@ -5,9 +5,25 @@ Flutter FFI plugin for Android, Linux, macOS and Windows. Failures throw a
 `SigilException` subclass per C code (`SigilNotFoundException`,
 `SigilNeedsKeyException`, `SigilIoException`, ...) with the code on `.code`.
 
-The plugin builds sigil from the repository it sits in, so add sigil to
-your app as a git submodule and depend on the plugin by path; pub's git
-dependencies don't fetch sigil's own submodules:
+Every call blocks the isolate it runs on, and `collect` and `restore` read
+and write whole saves. Run them off the UI isolate:
+
+```dart
+final result = await Isolate.run(() => collect(game, core, content, root));
+```
+
+## 0. Install
+
+No prebuilt package exists for Dart. The plugin builds sigil from the
+repository it sits in, so add sigil to your app as a git submodule at the
+release tag and depend on the plugin by path; pub's git dependencies
+don't fetch sigil's own submodules:
+
+```sh
+git submodule add https://github.com/rommapp/argosy-sigil.git third_party/argosy-sigil
+git -C third_party/argosy-sigil checkout v2.0.0
+git submodule update --init --recursive third_party/argosy-sigil
+```
 
 ```yaml
 dependencies:
@@ -18,13 +34,6 @@ dependencies:
 Android, Linux and Windows build sigil with CMake through Flutter's own
 build. macOS builds it from a CocoaPods script phase, which needs `cmake` on
 the `PATH` or from Homebrew.
-
-Every call blocks the isolate it runs on, and `collect` and `restore` read
-and write whole saves. Run them off the UI isolate:
-
-```dart
-final result = await Isolate.run(() => collect(game, core, content, root));
-```
 
 ## 1. Identify the game
 

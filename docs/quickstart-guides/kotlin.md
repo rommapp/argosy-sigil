@@ -5,6 +5,29 @@ I/O; run it on `Dispatchers.IO`. Failures raise
 `SigilException(code: Int, message: String)`, the C error code and
 `sigil_strerror` for it. `extract` alone returns null instead.
 
+## 0. Install
+
+Each GitHub release carries `sigil-<tag>-android.aar`, built for
+arm64-v8a, armeabi-v7a, x86_64 and x86. Put it in your app module's
+`libs/` and depend on the file:
+
+```kotlin
+// app/build.gradle.kts
+dependencies {
+    implementation(files("libs/sigil-v2.0.0-android.aar"))
+}
+```
+
+To build sigil with your app instead, add the repository as a submodule
+checked out at the release tag and include `bindings/android` as a module
+([bindings/android/README.md](../../bindings/android/README.md#integrating-into-a-gradle-build)):
+
+```kotlin
+// settings.gradle.kts
+include(":sigil")
+project(":sigil").projectDir = file("sigil/bindings/android")
+```
+
 ## 1. Identify the game
 
 Once, at import. Skip when the result is already stored.

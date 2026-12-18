@@ -9,8 +9,8 @@ can't link the `.lib` archives MSVC makes
 
 ## 0. Add the module
 
-The binding links sigil's static libraries from the checkout it sits in,
-so `go get` alone can't build it. Check out a release tag beside your
+No prebuilt package exists for Go. The binding links sigil's static
+libraries from the checkout it sits in, so `go get` alone can't build it. Check out a release tag beside your
 module and build the libraries there:
 
 ```sh

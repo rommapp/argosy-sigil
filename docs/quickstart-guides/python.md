@@ -1,9 +1,29 @@
 # Python
 
-`import sigil` from `bindings/python` (cffi; `make build` compiles the
-extension). Failures raise a `SigilError` subclass per C code
-(`SigilNotFoundError`, `SigilNeedsKeyError`, `SigilIOError`, ...) with
-the code on `.code`.
+`import sigil` from the `argosy-sigil` package. Failures raise a
+`SigilError` subclass per C code (`SigilNotFoundError`,
+`SigilNeedsKeyError`, `SigilIOError`, ...) with the code on `.code`.
+
+## 0. Install
+
+Each GitHub release carries a prebuilt abi3 wheel for CPython 3.10 and
+later on Linux x86_64 and aarch64 (glibc and musl), macOS arm64 and
+Windows x86_64. The release's asset list names each wheel; this one is
+for musl on x86_64, as in an Alpine image:
+
+```sh
+pip install https://github.com/rommapp/argosy-sigil/releases/download/v2.0.0/argosy_sigil-2.0.0-cp310-abi3-musllinux_1_2_x86_64.whl
+```
+
+Elsewhere, build it from a recursive clone of the release tag, with
+CMake, a C compiler and cffi
+([bindings/python/README.md](../../bindings/python/README.md#build)):
+
+```sh
+git clone --branch v2.0.0 --recurse-submodules https://github.com/rommapp/argosy-sigil.git
+make -C argosy-sigil/bindings/python lib
+pip install ./argosy-sigil/bindings/python
+```
 
 ## 1. Identify the game
 

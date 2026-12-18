@@ -6,7 +6,8 @@ emulator launcher that wants the same RomM-canonical title-ID extraction.
 
 ## Integrating into a Gradle build
 
-There are two integration paths. Pick whichever fits your repo layout.
+There are three integration paths. The first two build sigil from
+source with your app; the third takes the release's prebuilt AAR.
 
 ### Option 1: vendor sigil as a git submodule
 
@@ -78,8 +79,3 @@ library as a subdirectory build (`add_subdirectory`) and links it into
 `libsigil-jni.so`. The Kotlin facade in
 `src/main/kotlin/com/nendo/sigil/Sigil.kt` calls into the JNI shim,
 which in turn calls sigil's public C API.
-
-This means each consuming app builds sigil from source. There's no
-prebuilt AAR to vendor or version-pin. That's deliberate: sigil is a
-small enough C library that building from source is cheap, and it
-keeps consumers on the same revision their submodule pin specifies.
