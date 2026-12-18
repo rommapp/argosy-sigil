@@ -232,18 +232,13 @@ SigilLayout _layout(sigil_layout_info info) => SigilLayout(
 /// core whose saves aren't kept per profile.
 List<SigilProfile> listProfiles(String core, String saveRoot) {
   final (root, _) = _rooted(core, saveRoot, null);
-  final listing = listSaveRoot(root, core);
-  final io = SaveRootIo(root);
-  try {
-    return using((arena) {
-      final request = arena<sigil_save_request>();
-      request.ref
-        ..struct_version = SIGIL_SAVE_REQUEST_V1
-        ..layout = arena.string(core)
-        ..listing = arena.strings(listing)
-        ..listing_count = listing.length
-        ..root_path = arena.string(root)
-        ..open = io.open.nativeFunction;
+  return using((arena) {
+    final request = arena<sigil_save_request>();
+    request.ref
+      ..struct_version = SIGIL_SAVE_REQUEST_V1
+      ..layout = arena.string(core);
+    final folder = _SaveFolder.open(root, request);
+    try {
       final out = arena<Pointer<sigil_save_profile>>();
       final count = arena<Size>();
       _check(sigil.sigil_save_profiles(request, out, count));
@@ -252,11 +247,53 @@ List<SigilProfile> listProfiles(String core, String saveRoot) {
       } finally {
         sigil.sigil_save_profiles_free(out.value);
       }
-    });
-  } finally {
-    io.close();
-  }
+    } finally {
+      folder.close();
+    }
+  });
 }
+
+/// A folder opened as a save root by sigil_save_folder_open or
+/// sigil_sync_folder_open: they list it into a request that holds no listing
+/// and fill the callbacks that read and write it. The listing and callbacks
+/// stay valid until [close].
+class _SaveFolder {
+  _SaveFolder._(this._folder);
+
+  final Pointer<sigil_save_folder> _folder;
+
+  static _SaveFolder open(String root, Pointer<sigil_save_request> request) => using((arena) {
+        final out = arena<Pointer<sigil_save_folder>>();
+        _check(sigil.sigil_save_folder_open(arena.string(root), request, out));
+        return _SaveFolder._(out.value);
+      });
+
+  static _SaveFolder openSync(String root, Pointer<sigil_sync_request> request) => using((arena) {
+        final out = arena<Pointer<sigil_save_folder>>();
+        _check(sigil.sigil_sync_folder_open(arena.string(root), request, out));
+        return _SaveFolder._(out.value);
+      });
+
+  void close() => sigil.sigil_save_folder_free(_folder);
+}
+
+/// Root-relative paths of the files directly in [root] plus those under the
+/// layout's subfolders, twelve levels deep. On a layout with profiles whose
+/// base sits below [root], the subfolders under each such base. A symbolic
+/// link leading outside [root] is left out; sigil.h, "Save folders", has the
+/// rules.
+List<String> listSaveRoot(String root, String core) => using((arena) {
+      final request = arena<sigil_save_request>();
+      request.ref
+        ..struct_version = SIGIL_SAVE_REQUEST_V1
+        ..layout = arena.string(core);
+      final folder = _SaveFolder.open(root, request);
+      try {
+        return [for (var i = 0; i < request.ref.listing_count; i++) readString(request.ref.listing[i])];
+      } finally {
+        folder.close();
+      }
+    });
 
 List<SigilProfile> _profiles(Pointer<sigil_save_profile> profiles, int count) => [
       for (var i = 0; i < count; i++)
@@ -302,14 +339,15 @@ List<String> _fixedStrings(
 }
 
 /// Fills [request] for [game] running under [core]; every buffer it points
-/// at belongs to [arena].
+/// at belongs to [arena]. A null [listing] leaves the listing to the save
+/// folder that opens [root].
 void _fillSaveRequest(
   Arena arena,
   sigil_save_request request,
   SigilResult game,
   String core,
   String contentPath,
-  List<String> listing,
+  List<String>? listing,
   Map<String, String>? options,
   String? root,
   String? profile,
@@ -343,11 +381,14 @@ void _fillSaveRequest(
     ..features = game.features
     ..options = optionArray
     ..option_count = entries.length
-    ..listing = arena.strings(listing)
-    ..listing_count = listing.length
     ..root_path = arena.stringOrNull(root)
     ..profile = arena.stringOrNull(profile)
     ..n64_goodname = game.n64Goodname.isEmpty ? nullptr : arena.string(game.n64Goodname);
+  if (listing != null) {
+    request
+      ..listing = arena.strings(listing)
+      ..listing_count = listing.length;
+  }
 }
 
 /// The files under a save root that belong to [game] when [core] runs
@@ -366,13 +407,13 @@ SigilSaveUnit locateSaves(
 }) {
   String? root;
   if (saveRoot != null) (root, profile) = _rooted(core, saveRoot, profile);
-  final files = listing ?? (root != null ? listSaveRoot(root, core) : const <String>[]);
-  final io = root != null && layoutTop(core) != null ? SaveRootIo(root) : null;
-  try {
-    return using((arena) {
-      final request = arena<sigil_save_request>();
-      _fillSaveRequest(arena, request.ref, game, core, contentPath, files, options, root, profile);
-      if (io != null) request.ref.open = io.open.nativeFunction;
+  final files = listing ?? (root == null ? const <String>[] : null);
+  return using((arena) {
+    final request = arena<sigil_save_request>();
+    _fillSaveRequest(arena, request.ref, game, core, contentPath, files, options, root, profile);
+    final folder = root != null ? _SaveFolder.open(root, request) : null;
+    try {
+      if (layoutTop(core) == null) request.ref.open = nullptr;
       final out = arena<Pointer<sigil_save_unit>>();
       _check(sigil.sigil_save_resolve(request, out));
       final unit = out.value.ref;
@@ -391,10 +432,10 @@ SigilSaveUnit locateSaves(
       } finally {
         sigil.sigil_save_unit_free(out.value);
       }
-    });
-  } finally {
-    io?.close();
-  }
+    } finally {
+      folder?.close();
+    }
+  });
 }
 
 /// [saves] with [SigilSaveUnit.contentHash] and [SigilSaveUnit.identityHash]
@@ -402,30 +443,34 @@ SigilSaveUnit locateSaves(
 /// member can't be opened.
 SigilSaveUnit hashSaves(SigilSaveUnit saves, String saveRoot) {
   if (saves.members.isEmpty) return saves;
-  final io = SaveRootIo(saveRoot);
-  try {
-    return using((arena) {
-      final members = arena<sigil_save_member>(saves.members.length);
-      for (var i = 0; i < saves.members.length; i++) {
-        writeChars(members[i].path, SIGIL_SAVE_PATH_MAX, saves.members[i].path);
-        writeChars(members[i].entry, SIGIL_SAVE_ENTRY_MAX, saves.members[i].entry);
-        members[i]
-          ..role = saves.members[i].role.code
-          ..present = 1;
-      }
-      final unit = arena<sigil_save_unit>();
-      unit.ref
-        ..struct_version = SIGIL_SAVE_UNIT_V1
-        ..shape = saves.shape.code
-        ..members = members
-        ..member_count = saves.members.length;
-      writeChars(unit.ref.key, SIGIL_SAVE_ENTRY_MAX, saves.key);
-      _check(sigil.sigil_save_hash(unit, io.open.nativeFunction, nullptr));
-      return saves.withHashes(readChars(unit.ref.content_hash, 33), readChars(unit.ref.identity_hash, 33));
-    });
-  } finally {
-    io.close();
-  }
+  return using((arena) {
+    final members = arena<sigil_save_member>(saves.members.length);
+    for (var i = 0; i < saves.members.length; i++) {
+      writeChars(members[i].path, SIGIL_SAVE_PATH_MAX, saves.members[i].path);
+      writeChars(members[i].entry, SIGIL_SAVE_ENTRY_MAX, saves.members[i].entry);
+      members[i]
+        ..role = saves.members[i].role.code
+        ..present = 1;
+    }
+    final unit = arena<sigil_save_unit>();
+    unit.ref
+      ..struct_version = SIGIL_SAVE_UNIT_V1
+      ..shape = saves.shape.code
+      ..members = members
+      ..member_count = saves.members.length;
+    writeChars(unit.ref.key, SIGIL_SAVE_ENTRY_MAX, saves.key);
+    final request = arena<sigil_save_request>();
+    request.ref
+      ..struct_version = SIGIL_SAVE_REQUEST_V1
+      ..listing = arena.strings(const []);
+    final folder = _SaveFolder.open(saveRoot, request);
+    try {
+      _check(sigil.sigil_save_hash(unit, request.ref.open, request.ref.open_ctx));
+    } finally {
+      folder.close();
+    }
+    return saves.withHashes(readChars(unit.ref.content_hash, 33), readChars(unit.ref.identity_hash, 33));
+  });
 }
 
 /// The identity hash collect and restore give [unit], a unit as RomM stores
@@ -456,14 +501,13 @@ SigilSyncResult _sync(
   String? unitName,
 }) {
   final (root, picked) = _rooted(core, saveRoot, profile);
-  final files = listing ?? listSaveRoot(root, core);
-  final io = SaveRootIo(root);
-  try {
-    return using((arena) {
-      final request = arena<sigil_sync_request>();
-      final r = request.ref;
-      r.struct_version = SIGIL_SYNC_REQUEST_V5;
-      _fillSaveRequest(arena, r.save, game, core, contentPath, files, options, root, picked);
+  return using((arena) {
+    final request = arena<sigil_sync_request>();
+    final r = request.ref;
+    r.struct_version = SIGIL_SYNC_REQUEST_V5;
+    _fillSaveRequest(arena, r.save, game, core, contentPath, listing, options, root, picked);
+    final folder = _SaveFolder.openSync(root, request);
+    try {
       if (unitName != null && unitName.isNotEmpty) r.unit_name = arena.string(unitName);
       r
         ..game_ids = arena.strings(gameIds)
@@ -488,11 +532,7 @@ SigilSyncResult _sync(
           ..state = arena.bytes(state)
           ..state_len = state.length;
       }
-      r.save.open = io.open.nativeFunction;
-      r
-        ..write = io.write.nativeFunction
-        ..remove = io.remove.nativeFunction
-        ..write_at = writesParts ? io.writeAt.nativeFunction : nullptr;
+      if (!writesParts) r.write_at = nullptr;
 
       final out = arena<Pointer<sigil_sync_result>>();
       final rc = unit == null
@@ -534,10 +574,10 @@ SigilSyncResult _sync(
       } finally {
         if (result != nullptr) sigil.sigil_sync_result_free(result);
       }
-    });
-  } finally {
-    io.close();
-  }
+    } finally {
+      folder.close();
+    }
+  });
 }
 
 /// [game]'s saves under [saveRoot] gathered into the unit that travels to

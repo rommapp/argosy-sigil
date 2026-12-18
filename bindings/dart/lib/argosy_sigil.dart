@@ -5,6 +5,6 @@
 /// three steps: identify the game, locate its saves, hash or sync them.
 library;
 
-export 'src/files.dart' show layoutSubdirs, listSaveRoot;
+export 'src/files.dart' show layoutSubdirs;
 export 'src/sigil.dart';
 export 'src/types.dart';

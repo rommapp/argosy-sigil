@@ -106,6 +106,7 @@ sigil_add_test(unit_sync_stream)
 target_include_directories(unit_sync_stream PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(unit_sync_stream PRIVATE sigil_zlib)
 sigil_add_test(unit_save_unit)
+sigil_add_test(unit_save_folder)
 sigil_add_test(unit_utf8_paths)
 # Builds its drive images, some clusters compressed, without the library.
 sigil_add_test(unit_sync_xbox)
@@ -148,6 +149,14 @@ target_link_libraries(integration_sync_volumes PRIVATE sigil_zlib)
 target_link_libraries(integration_sync_xbox PRIVATE sigil_zlib)
 target_link_libraries(unit_zar PRIVATE sigil_zstd_compress)
 target_link_libraries(unit_switch_cnmt PRIVATE sigil_aes)
+
+if(SIGIL_BUILD_CLI)
+    add_executable(cli_sync cli_sync.c)
+    target_compile_definitions(cli_sync PRIVATE
+        SIGIL_SAVE_FIXTURES="${PROJECT_SOURCE_DIR}/tests/fixtures/saves")
+    add_test(NAME cli_sync COMMAND cli_sync $<TARGET_FILE:sigil_cli>)
+    set_tests_properties(cli_sync PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 
 sigil_add_test(unit_save_names)
 target_include_directories(unit_save_names PRIVATE ${PROJECT_SOURCE_DIR}/src)

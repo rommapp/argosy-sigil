@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -291,9 +292,7 @@ _CARD_DAMAGE_NAMES: dict[int, CardDamage] = {
     lib.SIGIL_CARD_DAMAGE_COPY_DAMAGED: "copy-damaged",
 }
 
-_SUBDIR_LIST_DEPTH = 12
 _SUBDIR_CAP = 16
-_BASE_SEARCH_DEPTH = 5
 _PATH_CAP = 4096
 
 
@@ -733,25 +732,15 @@ def list_profiles(core: str, save_root: str | os.PathLike[str]) -> tuple[SigilPr
     """The profiles the emulator lists around `save_root`, for asking the user which one they play
     as when collect or restore raised SigilAmbiguousError. Raises SigilUnsupportedFormatError for a
     core whose saves aren't kept per profile."""
-    keepalive: list[object] = []
     root, _ = _rooted(core, save_root, None)
-    paths = [ffi.new("char[]", _path_bytes(p)) for p in list_save_root(root, core)]
-    keepalive.extend(paths)
-    listing = ffi.new("char *[]", paths if paths else [ffi.NULL])
     req = ffi.new("sigil_save_request *")
     req.struct_version = lib.SIGIL_SAVE_REQUEST_V1
     layout = ffi.new("char[]", core.encode("utf-8"))
-    root_buf = ffi.new("char[]", os.fsencode(root))
-    opener = _open_callback(os.fsencode(root))
-    keepalive.extend([listing, layout, root_buf, opener])
     req.layout = layout
-    req.listing = listing
-    req.listing_count = len(paths)
-    req.root_path = root_buf
-    req.open = opener
     out = ffi.new("sigil_save_profile **")
     count = ffi.new("size_t *")
-    rc = lib.sigil_save_profiles(req, out, count)
+    with _save_folder(root, req):
+        rc = lib.sigil_save_profiles(req, out, count)
     if rc != lib.SIGIL_OK:
         _raise_error(rc)
     try:
@@ -765,71 +754,45 @@ def _layout_top(layout: str) -> str | None:
     return ffi.string(top).decode("utf-8") if top != ffi.NULL else None
 
 
-def _bases_below(root: str, top: str) -> list[str]:
-    """Root-relative folders under `root` that hold the layout's top folder."""
-    found: list[str] = []
-
-    def walk(directory: str, relative: str, depth: int) -> None:
-        if depth == 0:
-            return
-        try:
-            with os.scandir(directory) as it:
-                entries = [e for e in it if e.is_dir(follow_symlinks=False)]
-        except OSError:
-            return
-        for entry in entries:
-            if entry.name == top and relative:
-                found.append(relative)
-            elif entry.name != top:
-                walk(entry.path, f"{relative}/{entry.name}" if relative else entry.name, depth - 1)
-
-    walk(root, "", _BASE_SEARCH_DEPTH)
-    return found
+@contextmanager
+def _save_folder(root: str | os.PathLike[str], req, sync: bool = False) -> Iterator[None]:
+    """`root` opened as the save root of `req`, a sigil_save_request, or with `sync` a
+    sigil_sync_request: sigil lists it when `req` holds no listing and fills the callbacks that
+    read and write it. The listing and callbacks stay valid inside the block."""
+    folder = ffi.new("sigil_save_folder **")
+    opener = lib.sigil_sync_folder_open if sync else lib.sigil_save_folder_open
+    rc = opener(os.fsencode(root), req, folder)
+    if rc != lib.SIGIL_OK:
+        _raise_error(rc)
+    try:
+        yield
+    finally:
+        lib.sigil_save_folder_free(folder[0])
 
 
 def list_save_root(root: str | os.PathLike[str], layout: str) -> list[str]:
     """Root-relative paths of the files directly in `root` plus those under the layout's subfolders.
-    On a layout with profiles whose base sits below `root`, the subfolders under each such base."""
-    root = os.fspath(root)
-    out: list[str] = []
-    if os.path.isdir(root):
-        with os.scandir(root) as it:
-            out.extend(e.name for e in it if e.is_file())
-    subdirs = layout_subdirs(layout)
-    top = _layout_top(layout)
-    bases = [""]
-    if top and not os.path.isdir(os.path.join(root, top)):
-        bases = _bases_below(root, top) or [""]
-    for base in bases:
-        for subdir in subdirs:
-            relative = f"{base}/{subdir}" if base else subdir
-            _list_recursive(os.path.join(root, relative), relative, _SUBDIR_LIST_DEPTH, out)
-    return out
-
-
-def _list_recursive(directory: str, relative: str, depth: int, out: list[str]) -> None:
-    if depth == 0 or not os.path.isdir(directory):
-        return
-    with os.scandir(directory) as it:
-        for entry in it:
-            rel = f"{relative}/{entry.name}"
-            if entry.is_file():
-                out.append(rel)
-            elif entry.is_dir():
-                _list_recursive(entry.path, rel, depth - 1, out)
+    On a layout with profiles whose base sits below `root`, the subfolders under each such base.
+    A symbolic link leading outside `root` is left out; sigil.h, "Save folders", has the rules."""
+    req = ffi.new("sigil_save_request *")
+    req.struct_version = lib.SIGIL_SAVE_REQUEST_V1
+    layout_buf = ffi.new("char[]", layout.encode("utf-8"))
+    req.layout = layout_buf
+    with _save_folder(root, req):
+        return [os.fsdecode(ffi.string(req.listing[i])) for i in range(req.listing_count)]
 
 
 def _fill_save_request(req, keepalive: list[object], game: SigilResult, core: str, content_path: str,
-                       listing: Iterable[str], options: Mapping[str, str] | None, root: str | None = None,
+                       listing: Iterable[str] | None, options: Mapping[str, str] | None, root: str | None = None,
                        profile: str | None = None) -> None:
-    """Fills a sigil_save_request; every buffer it points at goes into `keepalive`."""
+    """Fills a sigil_save_request; every buffer it points at goes into `keepalive`. A `listing` of
+    None leaves the listing to the save folder that opens `root`."""
 
     def c_str(value: str | bytes):
         buf = ffi.new("char[]", value if isinstance(value, bytes) else value.encode("utf-8"))
         keepalive.append(buf)
         return buf
 
-    paths = [c_str(_path_bytes(p)) for p in listing]
     option_items = list((options or {}).items())
 
     result = ffi.new("sigil_result *")
@@ -861,10 +824,12 @@ def _fill_save_request(req, keepalive: list[object], game: SigilResult, core: st
     req.options = option_array
     req.option_count = len(option_items)
 
-    listing_array = ffi.new("char *[]", paths if paths else [ffi.NULL])
-    keepalive.append(listing_array)
-    req.listing = listing_array
-    req.listing_count = len(paths)
+    if listing is not None:
+        paths = [c_str(_path_bytes(p)) for p in listing]
+        listing_array = ffi.new("char *[]", paths if paths else [ffi.NULL])
+        keepalive.append(listing_array)
+        req.listing = listing_array
+        req.listing_count = len(paths)
     req.open = ffi.NULL
     req.open_ctx = ffi.NULL
     if root is not None:
@@ -880,41 +845,6 @@ def _rooted(core: str, save_root: str | os.PathLike[str], profile: str | None) -
     the one `save_root` lies in."""
     base, implied = save_base(core, save_root)
     return base, profile or implied or None
-
-
-def _open_callback(root_bytes: bytes):
-    @ffi.callback("sigil_io *(void *, const char *)")
-    def open_member(_ctx, relative_path):
-        return lib.sigil_io_open_file(os.path.join(root_bytes, ffi.string(relative_path)))
-
-    return open_member
-
-
-def _replace_file(path: bytes, data) -> None:
-    """Write ``data`` as the file at ``path``, whole.
-
-    The bytes go to a temporary file beside it, which is renamed over the
-    file, so a write that fails leaves the file as it was. The file keeps its
-    permissions.
-    """
-    directory = os.path.dirname(path)
-    os.makedirs(directory, exist_ok=True)
-    temp = os.path.join(directory, b".sigil-" + os.urandom(8).hex().encode() + b".tmp")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        if os.path.exists(path):
-            os.chmod(temp, os.stat(path).st_mode & 0o7777)
-        os.replace(temp, path)
-    except BaseException:
-        try:
-            os.remove(temp)
-        except OSError:
-            pass
-        raise
 
 
 def locate_saves(
@@ -936,17 +866,16 @@ def locate_saves(
     root = None
     if save_root is not None:
         root, profile = _rooted(core, save_root, profile)
-    if listing is None:
-        listing = list_save_root(root, core) if root is not None else []
+    elif listing is None:
+        listing = []
     req = ffi.new("sigil_save_request *")
     _fill_save_request(req, keepalive, game, core, content_path, listing, options, root, profile)
-    if root is not None and _layout_top(core):
-        opener = _open_callback(os.fsencode(root))
-        keepalive.append(opener)
-        req.open = opener
 
     out = ffi.new("sigil_save_unit **")
-    rc = lib.sigil_save_resolve(req, out)
+    with _save_folder(root, req) if root is not None else nullcontext():
+        if not _layout_top(core):
+            req.open = ffi.NULL
+        rc = lib.sigil_save_resolve(req, out)
     if rc != lib.SIGIL_OK:
         _raise_error(rc)
     unit = out[0]
@@ -987,7 +916,12 @@ def hash_saves(saves: SigilSaveUnit, save_root: str | os.PathLike[str]) -> Sigil
     unit.members = members
     unit.member_count = len(saves.members)
 
-    rc = lib.sigil_save_hash(unit, _open_callback(os.fsencode(save_root)), ffi.NULL)
+    req = ffi.new("sigil_save_request *")
+    req.struct_version = lib.SIGIL_SAVE_REQUEST_V1
+    no_listing = ffi.new("char *[]", [ffi.NULL])
+    req.listing = no_listing
+    with _save_folder(save_root, req):
+        rc = lib.sigil_save_hash(unit, req.open, req.open_ctx)
     if rc != lib.SIGIL_OK:
         _raise_error(rc)
     return replace(saves, content_hash=_text(unit.content_hash), identity_hash=_text(unit.identity_hash))
@@ -1022,13 +956,10 @@ def _sync(
 ) -> SigilSyncResult:
     keepalive: list[object] = []
     root, profile = _rooted(core, save_root, profile)
-    root_bytes = os.fsencode(root)
-    if listing is None:
-        listing = list_save_root(root, core)
 
     req = ffi.new("sigil_sync_request *")
     req.struct_version = lib.SIGIL_SYNC_REQUEST_V5
-    _fill_save_request(req.save, keepalive, game, core, content_path, list(listing), options, root, profile)
+    _fill_save_request(req.save, keepalive, game, core, content_path, listing, options, root, profile)
     if unit_name:
         name_buf = ffi.new("char[]", unit_name.encode("utf-8", "surrogateescape"))
         keepalive.append(name_buf)
@@ -1067,54 +998,15 @@ def _sync(
         req.state = state_buf
         req.state_len = len(state)
 
-    open_member = _open_callback(root_bytes)
-
-    @ffi.callback("int(void *, const char *, const uint8_t *, size_t)")
-    def write_member(_ctx, relative_path, data, length):
-        try:
-            _replace_file(os.path.join(root_bytes, ffi.string(relative_path)), ffi.buffer(data, length))
-        except OSError:
-            return -1
-        return 0
-
-    @ffi.callback("int(void *, const char *, uint64_t, const uint8_t *, size_t)")
-    def write_member_at(_ctx, relative_path, offset, data, length):
-        # Part of a file that is there, stored before it returns: an Xbox drive image gets only what changed.
-        path = os.path.join(root_bytes, ffi.string(relative_path))
-        try:
-            with open(path, "r+b") as f:
-                f.seek(offset)
-                f.write(ffi.buffer(data, length))
-                f.flush()
-                os.fsync(f.fileno())
-        except OSError:
-            return -1
-        return 0
-
-    @ffi.callback("int(void *, const char *)")
-    def remove_member(_ctx, relative_path):
-        relative = ffi.string(relative_path)
-        try:
-            if relative.endswith(b"/"):
-                os.rmdir(os.path.join(root_bytes, relative))
-            else:
-                os.remove(os.path.join(root_bytes, relative))
-        except OSError:
-            return -1
-        return 0
-
-    req.save.open = open_member
-    req.write = write_member
-    if writes_parts:
-        req.write_at = write_member_at
-    req.remove = remove_member
-
     out = ffi.new("sigil_sync_result **")
-    if unit is None:
-        rc = lib.sigil_collect(req, out)
-    else:
-        unit_buf = ffi.new("uint8_t[]", unit)
-        rc = lib.sigil_restore(req, unit_buf, len(unit), out)
+    with _save_folder(root, req, sync=True):
+        if not writes_parts:
+            req.write_at = ffi.NULL
+        if unit is None:
+            rc = lib.sigil_collect(req, out)
+        else:
+            unit_buf = ffi.new("uint8_t[]", unit)
+            rc = lib.sigil_restore(req, unit_buf, len(unit), out)
     if rc != lib.SIGIL_OK:
         message = ffi.string(lib.sigil_strerror(rc)).decode("utf-8", "replace")
         error = _ERROR_CLASSES.get(rc, SigilError)(rc, message)

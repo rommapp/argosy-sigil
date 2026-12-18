@@ -10,6 +10,10 @@ import pytest
 
 import sigil
 
+# Taking write permission away makes a write fail only where permissions bind: not on Windows,
+# and not for root.
+_CAN_DENY_WRITES = os.name != "nt" and os.geteuid() != 0
+
 
 def test_dolphin_lists_gamecube_and_wii_saves_from_one_root(tmp_path):
     """`dolphin` serves GameCube and Wii from the libretro save folder's User/: listing
@@ -337,7 +341,8 @@ def test_restore_writes_the_unit_and_refuses_over_unsynced_changes(tmp_path):
     assert not forced.hardcore_marker
 
 
-def test_a_write_that_fails_leaves_the_file_as_it_was(tmp_path, monkeypatch):
+@pytest.mark.skipif(not _CAN_DENY_WRITES, reason="POSIX permissions")
+def test_a_write_that_fails_leaves_the_file_as_it_was(tmp_path):
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()
     target.mkdir()
@@ -345,13 +350,12 @@ def test_a_write_that_fails_leaves_the_file_as_it_was(tmp_path, monkeypatch):
     unit = sigil.collect(_CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
     old = _ps1_card([("BASLUSP01041OTHER", 1)])
     (target / "Chrono Cross.srm").write_bytes(old)
-
-    def no_space(_fd):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(sigil.os, "fsync", no_space)
-    with pytest.raises(sigil.SigilIOError):
-        sigil.restore(unit.data, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", target, overwrite_local=True)
+    target.chmod(0o555)
+    try:
+        with pytest.raises(sigil.SigilIOError):
+            sigil.restore(unit.data, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", target, overwrite_local=True)
+    finally:
+        target.chmod(0o755)
     assert (target / "Chrono Cross.srm").read_bytes() == old
     assert sorted(p.name for p in target.iterdir()) == ["Chrono Cross.srm"]
 
@@ -1270,18 +1274,17 @@ def test_an_x1_box_export_restores_as_a_unit(tmp_path):
         assert all(entry.date_time == when for entry in archive.infolist())
 
 
-@pytest.mark.skipif(not _XEMU_BLANK.exists(), reason="Xbox drive samples missing")
-def test_an_xbox_restore_whose_write_fails_leaves_the_drive_as_it_was(tmp_path, monkeypatch):
+@pytest.mark.skipif(not _XEMU_BLANK.exists() or not _CAN_DENY_WRITES, reason="needs the Xbox drive sample and POSIX permissions")
+def test_an_xbox_restore_whose_write_fails_leaves_the_drive_as_it_was(tmp_path):
     # The drive holds every game's saves, and restore writes it back whole.
     blank = _XEMU_BLANK.read_bytes()
     (tmp_path / "xbox_hdd.qcow2").write_bytes(blank)
-
-    def no_space(_fd):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(sigil.os, "fsync", no_space)
-    with pytest.raises(sigil.SigilIOError):
-        sigil.restore(_stored_zip(_HALO_SAVE), _HALO, "xemu", "Halo (USA).iso", tmp_path, options=_XEMU_DRIVE)
+    tmp_path.chmod(0o555)
+    try:
+        with pytest.raises(sigil.SigilIOError):
+            sigil.restore(_stored_zip(_HALO_SAVE), _HALO, "xemu", "Halo (USA).iso", tmp_path, options=_XEMU_DRIVE)
+    finally:
+        tmp_path.chmod(0o755)
     assert (tmp_path / "xbox_hdd.qcow2").read_bytes() == blank
     assert [p.name for p in tmp_path.iterdir()] == ["xbox_hdd.qcow2"]
 
@@ -1347,16 +1350,13 @@ def test_an_xbox_drive_is_written_whole_unless_parts_are_asked_for(tmp_path):
     assert (whole / "xbox_hdd.qcow2").read_bytes() == (parts / "xbox_hdd.qcow2").read_bytes()
 
 
-@pytest.mark.skipif(not _XEMU_BLANK.exists(), reason="Xbox drive samples missing")
-def test_an_xbox_part_write_that_cant_be_stored_fails_the_restore(tmp_path, monkeypatch):
-    # Each part is on the disk before the next is written, which is what keeps their order.
-    (tmp_path / "xbox_hdd.qcow2").write_bytes(_XEMU_BLANK.read_bytes())
-
-    def no_space(_fd):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(sigil.os, "fsync", no_space)
+@pytest.mark.skipif(not _XEMU_BLANK.exists() or not _CAN_DENY_WRITES, reason="needs the Xbox drive sample and POSIX permissions")
+def test_an_xbox_part_write_that_fails_fails_the_restore(tmp_path):
+    drive = tmp_path / "xbox_hdd.qcow2"
+    drive.write_bytes(_XEMU_BLANK.read_bytes())
+    drive.chmod(0o444)
     with pytest.raises(sigil.SigilIOError):
         sigil.restore(
             _stored_zip(_HALO_SAVE), _HALO, "xemu", "Halo (USA).iso", tmp_path, options=_XEMU_DRIVE, writes_parts=True
         )
+    assert drive.read_bytes() == _XEMU_BLANK.read_bytes()

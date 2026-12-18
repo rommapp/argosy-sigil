@@ -502,11 +502,17 @@ Java_com_nendo_sigil_Sigil_nativeResultFromId(JNIEnv *env, jclass clazz,
  * Every file sigil opens, writes or removes goes through it. `streams` is set
  * when the access is a SigilStreamFileAccess, which opens and writes files in
  * chunks instead of whole. */
+/* With `posix` (PosixFileAccess, a real folder) sigil reaches the files through the C save
+ * folder's callbacks in `direct` instead of calling back into the JVM; `folder` is NULL when the
+ * folder wouldn't open, and every call then fails. */
 typedef struct {
     JNIEnv *env;
     jobject access;
     jstring root;
     bool streams;
+    bool posix;
+    sigil_save_folder *folder;
+    sigil_sync_request direct;
 } access_ctx;
 
 static jclass g_access_class = NULL;
@@ -615,10 +621,41 @@ static void unload_stream_classes(JNIEnv *env) {
     g_native_readable_ctor = NULL;
 }
 
+static jclass g_posix_access_class = NULL;
+
+/* `access` is PosixFileAccess, whose files are a real folder sigil can reach itself. */
+static bool is_posix_access(JNIEnv *env, jobject access) {
+    if (!g_posix_access_class) g_posix_access_class = global_class(env, "com/nendo/sigil/PosixFileAccess");
+    return access && g_posix_access_class && (*env)->IsInstanceOf(env, access, g_posix_access_class);
+}
+
+/* The callbacks' context for `access` under `root`. Release it with access_done. A folder that
+ * won't open leaves `folder` NULL with `direct` empty, so every call through it fails. */
 static access_ctx access_for(JNIEnv *env, jobject access, jstring root) {
-    access_ctx a = { env, access, root, false };
+    access_ctx a;
+    memset(&a, 0, sizeof(a));
+    a.env = env;
+    a.access = access;
+    a.root = root;
+    if (is_posix_access(env, access)) {
+        static const char *const no_listing[1] = { NULL };
+        const char *path = root ? jni_utf8(env, root) : NULL;
+        a.posix = true;
+        a.streams = true;
+        a.direct.struct_version = SIGIL_SYNC_REQUEST_V5;
+        a.direct.save.struct_version = SIGIL_SAVE_REQUEST_V1;
+        a.direct.save.listing = no_listing;
+        if (path) sigil_sync_folder_open(path, &a.direct, &a.folder);
+        if (path) jni_free(path);
+        return a;
+    }
     a.streams = access && load_stream_classes(env) && (*env)->IsInstanceOf(env, access, g_stream_access_class);
     return a;
+}
+
+static void access_done(access_ctx *a) {
+    sigil_save_folder_free(a->folder);
+    a->folder = NULL;
 }
 
 /* Closes a SigilReadable; what close throws is cleared, as the file was read or written already. */
@@ -707,6 +744,7 @@ static sigil_io *open_member_stream(access_ctx *a, const char *relative_path) {
 
 static sigil_io *open_member(void *ctx, const char *relative_path) {
     access_ctx *a = (access_ctx *)ctx;
+    if (a->posix) return a->folder ? a->direct.save.open(a->direct.save.open_ctx, relative_path) : NULL;
     if (a->streams) return open_member_stream(a, relative_path);
     JNIEnv *env = a->env;
     jstring jpath = jni_string(env, relative_path);
@@ -899,6 +937,7 @@ Java_com_nendo_sigil_Sigil_nativeLocateSaves(JNIEnv *env, jclass clazz,
 
     sigil_save_unit *unit = NULL;
     int rc = sigil_save_resolve(&req, &unit);
+    access_done(&actx);
 
     jobject out = NULL;
     bool binding_broken = false;
@@ -984,6 +1023,7 @@ Java_com_nendo_sigil_Sigil_nativeHashSaves(JNIEnv *env, jclass clazz,
             unit.member_count = (size_t)path_count;
             access_ctx actx = access_for(env, jaccess, jroot);
             rc = sigil_save_hash(&unit, open_member, &actx);
+            access_done(&actx);
         }
     }
 
@@ -1064,6 +1104,7 @@ Java_com_nendo_sigil_Sigil_nativeListCard(JNIEnv *env, jclass clazz, jstring jro
     const char *name = jni_utf8(env, jname);
     access_ctx actx = access_for(env, jaccess, jroot);
     sigil_io *io = name ? open_member(&actx, name) : NULL;
+    access_done(&actx);
     if (name) jni_free(name);
     if (!io) { throw_sigil(env, SIGIL_ERR_IO); return NULL; }
 
@@ -1160,6 +1201,7 @@ Java_com_nendo_sigil_Sigil_nativeRepairCard(JNIEnv *env, jclass clazz, jstring j
     const char *name = jni_utf8(env, jname);
     access_ctx actx = access_for(env, jaccess, jroot);
     sigil_io *io = name ? open_member(&actx, name) : NULL;
+    access_done(&actx);
     if (name) jni_free(name);
     if (!io) { throw_sigil(env, SIGIL_ERR_IO); return NULL; }
 
@@ -1218,6 +1260,7 @@ static jbyteArray byte_array(JNIEnv *env, const uint8_t *data, size_t len) {
 
 static int write_member(void *ctx, const char *relative_path, const uint8_t *data, size_t len) {
     access_ctx *a = (access_ctx *)ctx;
+    if (a->posix) return a->folder ? a->direct.write(a->direct.write_ctx, relative_path, data, len) : -1;
     JNIEnv *env = a->env;
     jstring jpath = jni_string(env, relative_path);
     jbyteArray jdata = jpath ? byte_array(env, data, len) : NULL;
@@ -1229,6 +1272,7 @@ static int write_member(void *ctx, const char *relative_path, const uint8_t *dat
 
 static int write_member_at(void *ctx, const char *relative_path, uint64_t offset, const uint8_t *data, size_t len) {
     access_ctx *a = (access_ctx *)ctx;
+    if (a->posix) return a->folder ? a->direct.write_at(a->direct.write_ctx, relative_path, offset, data, len) : -1;
     JNIEnv *env = a->env;
     jstring jpath = jni_string(env, relative_path);
     jbyteArray jdata = jpath ? byte_array(env, data, len) : NULL;
@@ -1242,6 +1286,7 @@ static int write_member_at(void *ctx, const char *relative_path, uint64_t offset
 
 static int remove_member(void *ctx, const char *relative_path) {
     access_ctx *a = (access_ctx *)ctx;
+    if (a->posix) return a->folder ? a->direct.remove(a->direct.write_ctx, relative_path) : -1;
     JNIEnv *env = a->env;
     jstring jpath = jni_string(env, relative_path);
     jboolean ok = jpath ? (*env)->CallBooleanMethod(env, a->access, g_access_remove, a->root, jpath) : JNI_FALSE;
@@ -1253,6 +1298,7 @@ static int remove_member(void *ctx, const char *relative_path) {
  * returns, since `src` is valid only for this call. */
 static int write_member_from(void *ctx, const char *relative_path, const sigil_io *src) {
     access_ctx *a = (access_ctx *)ctx;
+    if (a->posix) return a->folder ? a->direct.write_from(a->direct.write_ctx, relative_path, src) : -1;
     JNIEnv *env = a->env;
     int64_t size = src->size ? src->size(src->ctx) : -1;
     if (size < 0) return -1;
@@ -1554,6 +1600,7 @@ static jobject sync_finish(JNIEnv *env, sync_call *c, int rc, sigil_sync_result 
         r->profiles = NULL;
     }
     sigil_sync_result_free(r);
+    access_done(&c->actx);
     release_companions(env, c->borrowed, c->borrowed_count);
     free(c->companions);
     free(c->options);
@@ -1723,6 +1770,7 @@ Java_com_nendo_sigil_Sigil_nativeListProfiles(JNIEnv *env, jclass clazz, jstring
     sigil_save_profile *profiles = NULL;
     size_t count = 0;
     int rc = listing ? sigil_save_profiles(&req, &profiles, &count) : SIGIL_ERR_OOM;
+    access_done(&actx);
 
     release_strings(listing, listing_count);
     jni_free(layout);
@@ -1731,6 +1779,40 @@ Java_com_nendo_sigil_Sigil_nativeListProfiles(JNIEnv *env, jclass clazz, jstring
     sigil_save_profiles_free(profiles);
     if (rc != SIGIL_OK) throw_sigil(env, rc);
     else if (!out && !(*env)->ExceptionCheck(env)) throw_binding_broken(env, "SigilProfile");
+    return out;
+}
+
+/* The C save folder's listing of the real folder `jroot` for `jlayout`, as PosixFileAccess lists it. */
+JNIEXPORT jobjectArray JNICALL
+Java_com_nendo_sigil_Sigil_nativeListSaveRoot(JNIEnv *env, jclass clazz, jstring jroot, jstring jlayout) {
+    (void)clazz;
+    jclass string_class = (*env)->FindClass(env, "java/lang/String");
+    if (!jroot || !jlayout || !string_class) { throw_sigil(env, SIGIL_ERR_INVALID_ARG); return NULL; }
+    const char *root = jni_utf8(env, jroot);
+    const char *layout = jni_utf8(env, jlayout);
+    sigil_save_request req;
+    memset(&req, 0, sizeof(req));
+    req.struct_version = SIGIL_SAVE_REQUEST_V1;
+    req.layout = layout;
+    sigil_save_folder *folder = NULL;
+    int rc = root && layout ? sigil_save_folder_open(root, &req, &folder) : SIGIL_ERR_OOM;
+    jobjectArray out = rc == SIGIL_OK ? (*env)->NewObjectArray(env, (jsize)req.listing_count, string_class, NULL) : NULL;
+    for (size_t i = 0; out && i < req.listing_count; i++) {
+        jstring s = jni_string(env, req.listing[i]);
+        if (!s) {
+            (*env)->DeleteLocalRef(env, out);
+            out = NULL;
+            break;
+        }
+        (*env)->SetObjectArrayElement(env, out, (jsize)i, s);
+        (*env)->DeleteLocalRef(env, s);
+    }
+    sigil_save_folder_free(folder);
+    jni_free(root);
+    jni_free(layout);
+    if (rc != SIGIL_OK) throw_sigil(env, rc);
+    else if (!out && !(*env)->ExceptionCheck(env)) throw_sigil(env, SIGIL_ERR_OOM);
+    else if (!out) oom_as_sigil(env);
     return out;
 }
 

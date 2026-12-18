@@ -265,6 +265,13 @@ Upload `data` under the name `artifact`; RomM computes the same
 `contentHash`. Pass back the `state` the last call returned every time,
 so sigil can tell a local change from its own last restore.
 
+Pass the save folder's path as `saveRoot`; that is the way to sync a
+folder. The C library opens it as a save folder: it lists the root,
+writes each file through a temporary file renamed over it, and refuses a
+path or link that leads outside the root
+([sync.md, Save folders](../sync.md#save-folders)). `listSaveRoot`
+returns the same listing.
+
 ### Without collect and restore
 
 `locateSaves` doesn't build an upload. It gives you `members`, the files

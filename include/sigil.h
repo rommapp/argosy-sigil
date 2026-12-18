@@ -892,6 +892,50 @@ SIGIL_API void sigil_sync_result_free(sigil_sync_result *result);
 SIGIL_API int  sigil_unit_identity(const char *platform, uint32_t features, const uint8_t *unit, size_t unit_len,
                                    char out[33]);
 
+/* ---- Save folders (docs/sync.md, "Save folders") -------------------------------
+ * A folder on a local file system as a save root: sigil lists it and gives the
+ * request the callbacks that read and write it, so a client with a path needs
+ * no file code of its own. */
+
+typedef struct sigil_save_folder sigil_save_folder;
+
+/* Opens the folder `root` (UTF-8, '/' or on Windows '\' separated) as the save
+ * root of `req` and fills `req`:
+ *   listing, listing_count  when `listing` is NULL: the files directly in
+ *                           `root`, and those under each folder
+ *                           sigil_save_layout_subdirs names for `req->layout`,
+ *                           12 levels deep. On a layout with profiles whose
+ *                           top folder (sigil_save_layout_top) isn't in `root`,
+ *                           the subfolders are listed under each folder up to
+ *                           5 levels below `root` that holds the top folder.
+ *                           Paths are '/' separated; each name is as the
+ *                           directory spells it, under the subfolder as the
+ *                           layout spells it, so on a case-insensitive file
+ *                           system a subfolder found under another case is
+ *                           listed in the layout's case.
+ *   open, open_ctx          opens a listed file for reading.
+ *   root_path               `root`, when NULL.
+ * The folder need not exist: it lists as empty. `root` is taken as given;
+ * sigil_save_base gives the folder to open for a path inside an emulator's
+ * profile folders. Every path a callback is given resolves under `root`: one
+ * with a ".." segment, an absolute one, or one whose symbolic links lead
+ * outside `root` fails, and the listing leaves out a link that leads outside.
+ * `*out` stays valid, and so do the pointers it filled `req` with, until
+ * sigil_save_folder_free. SIGIL_ERR_IO when `root` is a file or can't be
+ * listed; SIGIL_ERR_INVALID_ARG for a NULL argument. */
+SIGIL_API int  sigil_save_folder_open(const char *root, sigil_save_request *req, sigil_save_folder **out);
+/* sigil_save_folder_open for `req->save`, also filling write, write_at,
+ * write_from, remove and write_ctx. write and write_from write a temporary file
+ * in the target's folder, store it (fsync, FlushFileBuffers), then rename it
+ * over the target (rename(2), ReplaceFileW), keeping the target's permissions,
+ * and make the folders above it. A target that is a link inside `root` is
+ * written where the link leads. write_at writes in place and stores before it
+ * returns. remove deletes a file, or with a trailing '/' an empty folder; a
+ * link is removed itself, not what it leads to. Each callback returns 0, or -1
+ * having changed nothing it was asked to keep. */
+SIGIL_API int  sigil_sync_folder_open(const char *root, sigil_sync_request *req, sigil_save_folder **out);
+SIGIL_API void sigil_save_folder_free(sigil_save_folder *folder);
+
 SIGIL_API const char *sigil_strerror(int code);
 SIGIL_API const char *sigil_version(void);
 

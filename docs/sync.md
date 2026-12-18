@@ -224,8 +224,8 @@ sigil fails the restore with `SIGIL_ERR_IO` before passing any other.
 
 `write` replaces a whole file, and a write that fails must leave the file
 as it was: one file can hold every game's saves (a shared card or volume).
-The Python, Go, Kotlin and Dart bindings write a temporary file beside it, named
-`.sigil-<random>.tmp`, and rename it over the file, keeping its
+The [save folder](#save-folders) writes a temporary file beside it, named
+`.sigil-<random>.tmp`, and renames it over the file, keeping its
 permissions. A caller with its own `write` does the same.
 Where saves are files of their own (Dolphin's GCI folder, PCSX2 folder
 cards, layouts with profiles), restore removes the files of the game's
@@ -257,7 +257,47 @@ to, which `qemu-img check` reports as leaked and `qemu-img check -r leaks`
 frees, and clusters E:'s FAT marks used that no file holds. Restoring again
 finishes the job and leaves that space as it is. A power cut keeps the
 order only when each `write_at` is stored before it returns, as the
-bindings' are.
+save folder's are.
+
+## Save folders
+
+A client whose saves sit in a folder on a local file system doesn't write
+these callbacks itself. `sigil_sync_folder_open` opens the folder as the
+save root of a sync request, lists it when the request holds no listing,
+and fills `open`, `write`, `write_at`, `write_from` and `remove`;
+`sigil_save_folder_open` does the same for a `sigil_save_request`, with
+`open` alone. `sigil_save_folder_free` ends both. The Python, Go and Dart
+bindings reach every save root through it, and so does Kotlin's
+`PosixFileAccess`.
+
+- The listing holds the files directly in the root, and the files under
+  each folder `sigil_save_layout_subdirs` names, 12 levels deep. On a layout
+  with profiles whose top folder (`nand`, `bis`, `mlc01`, ...) isn't in the
+  root, it takes those folders under each folder up to 5 levels below the
+  root that holds the top folder. Paths are `/` separated.
+- Each name is as the directory spells it, under the subfolder as the layout
+  spells it. On a case-insensitive file system a layout's `User/GC` found as
+  `user/gc` lists as `User/GC/...`, and a write under another case reaches
+  the file there and keeps its name: the save folder renames over the path
+  the file system resolves.
+- Every path resolves under the root. A path with a `..` segment or an
+  absolute one fails, and so does one whose symbolic links lead outside the
+  root: open, write and remove refuse it, and the listing leaves it out. A
+  link that stays inside the root is followed, and a write through it
+  replaces the file it leads to, so the link stays. `remove` takes a link
+  itself away, never what it leads to.
+- `write` and `write_from` write a temporary file in the target's folder,
+  store it (`fsync`, `FlushFileBuffers`), and rename it over the target
+  (`rename`, or `ReplaceFileW` keeping the target's attributes on Windows),
+  making the folders above it. `write_at` writes in place and stores before
+  it returns. `remove` with a trailing `/` removes an empty folder.
+- On Windows the save folder takes `\` or `/` and reaches every path in the
+  `\\?\` form, so paths past `MAX_PATH` work.
+
+Kotlin keeps its own walker for any other `SigilFileAccess`: Android's
+storage access framework names files by document URIs, not paths, so no
+C call can reach them. This is the one binding that walks a save root
+itself.
 
 ## Large saves
 
