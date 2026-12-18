@@ -134,6 +134,36 @@ for each client, from the calls it makes today.
   files ([cli.md](docs/cli.md)). `sigil <rom>` prints the same line as
   before.
 
+### Since 1.0.0, before the 2.0 break
+
+These changes reached `main` after `v1.0.0` and ship for the first time
+in 2.0.0.
+
+- Sync for more systems: Mega Drive, 32X, Master System and Game Gear
+  between genesis_plus_gx and picodrive; GBA between mGBA, gpSP, VBA Next
+  and standalone mGBA; DS between melonDS and DeSmuME; Xbox saves on
+  xemu's drive image; Xenia's Xbox 360 saves per profile; the CD-i's NVRAM
+  between OpenCDi and SAME CDi.
+- New layouts: ARMSX1's PSX Lab cards, Switch 2 on the Switch layouts,
+  Peanuts, and flycast standalone's `PerGameVmu`.
+- Identification: Saturn and Sega CD product numbers; a PSN package's id
+  with no key; a Switch dump's id from its ticket with no keys, and `.nup`,
+  `.nsz` and `.xcz` containers; a Wii disc's ticket category and a Wii U
+  demo's folder; a 3DS CIA's and an Azahar bundle's title id; PS2 `.cso`,
+  `.zso`, raw BINs and cue sheets; cue and gdi sheets for PSX and
+  Dreamcast; gzipped PS1 and PS2 discs read in place.
+- `sigil_result_from_id` builds a result from an id the client already
+  holds, and `n64_goodname` names a first mupen64plus save.
+- `sigil_collect_to` and `sigil_restore_from` stream a unit through a
+  sink and an io, so a save too large for memory syncs; Kotlin adds
+  `collectTo`, `restoreFrom` and `SigilStreamFileAccess`.
+- `sigil_card_repair` fixes what a card's own records prove (VMU
+  unwritten chains, GameCube damaged copies).
+- A Dart binding, a Flutter FFI plugin over the C API.
+- The bundled zlib's symbols are prefixed, so sigil links beside a system
+  zlib, and `add_subdirectory` works for embedders.
+- One RomM content hash rule for collect, restore and `sigil_save_hash`.
+
 ### Migration
 
 [Migrating to 2.0](docs/migrating-to-v2.md) has each breaking change in C
