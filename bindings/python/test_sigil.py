@@ -24,11 +24,9 @@ def test_dolphin_lists_gamecube_and_wii_saves_from_one_root(tmp_path):
     assert "User/Wii/title/00010000/52534245/data/rs_save.dat" in listed
 
 
-def test_version_is_string():
-    v = sigil.version()
-    assert isinstance(v, str)
-    pyproject = (Path(__file__).parent / "pyproject.toml").read_text()
-    assert f'\nversion = "{v}"\n' in pyproject
+def test_version_is_the_cmake_version():
+    cmake = (Path(__file__).resolve().parents[2] / "CMakeLists.txt").read_text()
+    assert f"project(sigil VERSION {sigil.version()} " in cmake
 
 
 def test_platform_slug_roundtrip():

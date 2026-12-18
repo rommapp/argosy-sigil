@@ -46,3 +46,5 @@ tests/kotlin/build/
 tests/kotlin/.kotlin/
 tests/kotlin/local.properties
 *.egg-info/
+__pycache__/
+wheelhouse/
