@@ -139,8 +139,9 @@ first. Beetle Saturn, Beetle PSX, Genesis Plus GX, yabause, Flycast,
 DuckStation, LRPS2 and pcsx_rearmed all read it the same way: a line
 starting with `#` and a blank line are skipped, and an entry is a path
 relative to the playlist's folder, or an absolute one. `\` separates
-folders only on Windows. The function comments in `src/disc_sheet.c` and
-`src/sigil.c` cite each reader.
+folders only on Windows. yabause and Flycast also drop a double quote at
+either end of an entry, and sigil does too. The function comments in
+`src/disc_sheet.c` and `src/sigil.c` cite each reader.
 
 Sigil reads an `.m3u` for PSX, PS2, Dreamcast, Saturn and Sega CD, and
 when nothing names the platform. `sigil_extract_from_path` gives the

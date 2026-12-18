@@ -631,10 +631,11 @@ SigilSyncResult collect(
 /// the saves don't fit; [SigilRegionException] for a carried save from
 /// another region; [SigilNoTargetException] when the unit holds a volume or
 /// member with no file to go in; [SigilAmbiguousException] when more than
-/// one file could be the emulator's card, or more than one profile could
-/// take the saves; [SigilDamagedException] when a file the saves go in is
-/// damaged and [repair] is false, isn't a card sigil can read at all, or
-/// holds a corrupt save of the game or a companion ([repair] changes
+/// one file could be the emulator's card, more than one profile could take
+/// the saves, or the options make one file two of the game's volumes;
+/// [SigilDamagedException] when a file the saves go in is damaged and
+/// [repair] is false, isn't a card sigil can read at all, or holds a
+/// corrupt save of the game or a companion ([repair] changes
 /// neither of the last two); [SigilExistsException] when Dolphin's GCI
 /// folder has no free name for a new save. The last seven name the volume,
 /// save, member or files in `problem`. [SigilInvalidArgException] with `problem`

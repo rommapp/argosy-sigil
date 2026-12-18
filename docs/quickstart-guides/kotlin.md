@@ -300,7 +300,8 @@ Sigil.collect(
     game: SigilResult, core: String, contentPath: String, saveRoot: String,
     listing: List<String>? = null,          // Root-relative paths; null lists saveRoot.
     options: Map<String, String> = emptyMap(),
-    gameIds: List<String> = emptyList(),    // Every id the game's saves may carry: all discs of a set.
+    gameIds: List<String> = emptyList(),    // Every id the game's saves may carry: all discs of a set,
+                                            //   which Sigil.extractDiscs reads from the playlist.
     state: ByteArray? = null,               // What the last call returned for this platform and emulator.
     claimed: List<String> = emptyList(),    // Saturn, Sega CD, Dreamcast: names from `unowned` the user gave this game.
     companions: List<SigilCompanion> = emptyList(),   // Games whose saves this game reads, carried in its unit on a card.

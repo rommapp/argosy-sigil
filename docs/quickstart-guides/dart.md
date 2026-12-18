@@ -315,7 +315,8 @@ SigilSyncResult collect(
   SigilResult game, String core, String contentPath, String saveRoot, {
   List<String>? listing,                  // Root-relative paths; null lists saveRoot.
   Map<String, String>? options,
-  List<String> gameIds = const [],        // Every id the game's saves may carry: all discs of a set.
+  List<String> gameIds = const [],        // Every id the game's saves may carry: all discs of a set,
+                                          //   which extractDiscs reads from the playlist.
   Uint8List? state,                       // What the last call returned for this platform and emulator.
   List<String> claimed = const [],        // Saturn, Sega CD, Dreamcast: names from unowned the user
                                           //   gave this game.

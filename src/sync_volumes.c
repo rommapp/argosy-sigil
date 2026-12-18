@@ -26,13 +26,22 @@ static void volume_set_free(volume_set *s) {
 /* The game's volume files, loaded. A file there that doesn't read as its
  * volume is SIGIL_ERR_DAMAGED, naming it in r->problem: sigil never formats
  * over saves it can't read, so repair doesn't change that. An empty file is
- * no volume yet. */
+ * no volume yet. One file the options make two volumes (a content stem that
+ * spells the shared cart's name) is SIGIL_ERR_AMBIGUOUS naming it: the
+ * emulator opens it for each and each write replaces the other's. */
 static int gather_volumes(const sigil_sync_ctx *x, volume_set *s, sigil_sync_result *r) {
     memset(s, 0, sizeof(*s));
     s->kind = x->kind;
     sigil_volume_target targets[SIGIL_VOLUME_TARGETS_MAX];
     size_t count = 0;
     int rc = sigil_save_volume_targets(&x->req->save, targets, &count);
+    for (size_t i = 0; i < count && rc == SIGIL_OK; i++) {
+        for (size_t j = 0; j < i && rc == SIGIL_OK; j++) {
+            if (strcmp(targets[i].path, targets[j].path) != 0) continue;
+            snprintf(r->problem, sizeof(r->problem), "%s", targets[i].path);
+            rc = SIGIL_ERR_AMBIGUOUS;
+        }
+    }
     for (size_t i = 0; i < count && rc == SIGIL_OK; i++) {
         volume_file *f = &s->files[s->count++];
         f->target = targets[i];

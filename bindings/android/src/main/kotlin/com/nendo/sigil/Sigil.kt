@@ -153,7 +153,8 @@ class SigilException(
         const val NO_TARGET = -15
         /**
          * More than one file could be the emulator's card, more than one profile and none picked,
-         * or more than one emulator folder under the save root.
+         * more than one emulator folder under the save root, or the options make one file two of
+         * the game's volumes.
          */
         const val AMBIGUOUS = -16
         /** The key file doesn't open this content: it lacks the key for its generation, or its header key is wrong. */
@@ -1023,8 +1024,9 @@ object Sigil {
      * the last collect saw it; [SigilException.NO_SPACE] when the saves don't fit;
      * [SigilException.REGION] for a carried save from another region;
      * [SigilException.NO_TARGET] when the unit holds a volume or member with no file to go in;
-     * [SigilException.AMBIGUOUS] when more than one file could be the emulator's card, or more
-     * than one profile could take the saves;
+     * [SigilException.AMBIGUOUS] when more than one file could be the emulator's card, more
+     * than one profile could take the saves, or the options make one file two of the game's
+     * volumes;
      * and [SigilException.DAMAGED] when a file the saves go in is damaged and [repair]
      * is false, isn't a card sigil can read at all, or holds a corrupt save of the game or a
      * companion (repair changes neither of the last two); [SigilException.EXISTS] when Dolphin's

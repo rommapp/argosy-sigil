@@ -301,7 +301,8 @@ sigil.collect(
     *,
     listing: Iterable[str] | None = None,   # Root-relative paths; None lists save_root.
     options: Mapping[str, str] | None = None,
-    game_ids: Iterable[str] = (),           # Every id the game's saves may carry: all discs of a set.
+    game_ids: Iterable[str] = (),           # Every id the game's saves may carry: all discs of a set,
+                                            #   which sigil.extract_discs reads from the playlist.
     state: bytes | None = None,             # What the last call returned for this platform and emulator.
     claimed: Iterable[str] = (),            # Saturn, Sega CD, Dreamcast: names from `unowned` the user gave this game.
     companions: Iterable[SigilCompanion] = (),   # Games whose saves this game reads, carried in its unit on a card.

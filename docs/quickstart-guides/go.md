@@ -376,7 +376,8 @@ type OtherID struct {
 type SyncOptions struct {
     Listing        []string          // Root-relative paths; nil lists saveRoot.
     Options        map[string]string // The core's current option values.
-    GameIDs        []string          // Every id the game's saves may carry: all discs of a set.
+    GameIDs        []string          // Every id the game's saves may carry: all discs of a set,
+                                     //   which sigil.ExtractDiscs reads from the playlist.
     State          []byte            // What the last call returned for this platform and emulator.
     OverwriteLocal bool              // Restore: the user chose to replace saves that changed locally.
     Repair         bool              // Rebuild what ErrDamaged named, where sigil can.

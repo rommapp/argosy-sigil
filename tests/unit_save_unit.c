@@ -308,6 +308,94 @@ static void test_segacd_cart_sizes(void) {
     }
 }
 
+static const sigil_volume_target *target_for(const sigil_volume_target *targets, size_t count, int device) {
+    for (size_t t = 0; t < count; t++) {
+        if (targets[t].device == device) return &targets[t];
+    }
+    return NULL;
+}
+
+/* A content stem that spells an applicable shared file's name: genesis_plus_gx
+ * with system_bram per game and cart_bram per cart (the default) names the
+ * game's BRAM {stem}.brm and the shared cart {cart_size}_cart.brm
+ * (GPGX_SEGACD rows in save_layout.c), so "4Mbit_cart.cue" makes both
+ * 4Mbit_cart.brm. The file stays shared: unkeyed, never a member, and no
+ * per-game target. */
+static void test_shared_stem_segacd(void) {
+    static const sigil_save_option opts[] = { { "genesis_plus_gx_system_bram", "per game" } };
+    static const struct {
+        const char *what; const char *content; const char *const listing[2]; size_t listing_count;
+        const char *member; bool internal_per_game;
+    } CASES[] = {
+        { "segacd stem spells the shared cart", "4Mbit_cart.cue", { "4Mbit_cart.brm" }, 1, NULL, false },
+        { "segacd stem spells nothing shared", "Lunar (USA).cue", { "Lunar (USA).brm", "4Mbit_cart.brm" }, 2,
+          "Lunar (USA).brm", true },
+    };
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        const char *what = CASES[i].what;
+        sigil_save_unit *u = resolve(what, "genesis_plus_gx", "segacd", CASES[i].content, 0, opts, 1,
+                                     CASES[i].listing, CASES[i].listing_count, NULL);
+        if (!u) continue;
+        expect_members(what, u, CASES[i].member ? SIGIL_SAVE_SHAPE_SINGLE : SIGIL_SAVE_SHAPE_NONE,
+                       &CASES[i].member, CASES[i].member ? 1 : 0);
+        for (size_t e = 0; e < u->expected_count; e++) {
+            if (strcmp(u->expected[e].path, "4Mbit_cart.brm") == 0) fail(what, "the shared cart is expected as a member");
+        }
+        if (u->unkeyed_count != 1 || strcmp(u->unkeyed[0], "4Mbit_cart.brm") != 0) {
+            fail(what, "4Mbit_cart.brm should be unkeyed alone");
+        }
+        sigil_save_unit_free(u);
+
+        sigil_save_request req;
+        memset(&req, 0, sizeof(req));
+        req.struct_version = SIGIL_SAVE_REQUEST_V1;
+        req.layout = "genesis_plus_gx";
+        req.platform = "segacd";
+        req.content_path = CASES[i].content;
+        req.options = opts;
+        req.option_count = 1;
+        req.listing = CASES[i].listing;
+        req.listing_count = CASES[i].listing_count;
+        sigil_volume_target targets[SIGIL_VOLUME_TARGETS_MAX];
+        size_t count = 0;
+        if (sigil_save_volume_targets(&req, targets, &count) != SIGIL_OK) {
+            fail(what, "volume targets failed");
+            continue;
+        }
+        const sigil_volume_target *internal = target_for(targets, count, SIGIL_DEVICE_INTERNAL);
+        const sigil_volume_target *cart = target_for(targets, count, SIGIL_DEVICE_CART);
+        if (!internal || internal->per_game != CASES[i].internal_per_game) fail(what, "internal target per_game");
+        if (!cart || cart->per_game) fail(what, "the cart target is shared");
+    }
+}
+
+/* A stem that spells a shared file's name under options that don't apply the
+ * shared row is the game's own file. Beetle Saturn's {stem}.bkr needs
+ * beetle_saturn_shared_int disabled and the shared .bkr needs it enabled;
+ * SwanStation's {stem}_1.mcd needs Card1Type PerGameTitle and the shared card
+ * needs Shared (save_layout.c). */
+static void test_shared_stem_inapplicable(void) {
+    static const sigil_save_option beetle[] = { { "beetle_saturn_save_method", "mednafen" } };
+    static const char *const beetle_listing[] = { "mednafen_saturn_libretro_shared.bkr" };
+    sigil_save_unit *u = resolve("beetle saturn stem spells the shared bkr", "mednafen_saturn", "saturn",
+                                 "mednafen_saturn_libretro_shared.cue", 0, beetle, 1, beetle_listing, 1, NULL);
+    if (u) {
+        expect_members("beetle saturn stem spells the shared bkr", u, SIGIL_SAVE_SHAPE_SINGLE, beetle_listing, 1);
+        if (u->unkeyed_count != 0) fail("beetle saturn stem spells the shared bkr", "nothing is shared");
+        sigil_save_unit_free(u);
+    }
+
+    static const sigil_save_option swan[] = { { "swanstation_MemoryCards_Card1Type", "PerGameTitle" } };
+    static const char *const swan_listing[] = { "duckstation_shared_card_1.mcd" };
+    u = resolve("swanstation stem spells the shared card", "swanstation", "psx", "duckstation_shared_card.cue", 0,
+                swan, 1, swan_listing, 1, NULL);
+    if (u) {
+        expect_members("swanstation stem spells the shared card", u, SIGIL_SAVE_SHAPE_SINGLE, swan_listing, 1);
+        if (u->unkeyed_count != 0) fail("swanstation stem spells the shared card", "nothing is shared");
+        sigil_save_unit_free(u);
+    }
+}
+
 /* Dolphin's region folder comes from the disc's region letter (the serial's
  * fourth character, else the title id's last byte): E is USA, J and K are
  * JAP, any other is EUR. SlotA picks the GCI folder (8, the default) or the
@@ -1312,6 +1400,8 @@ int main(void) {
     test_segacd();
     test_segacd_regions();
     test_segacd_cart_sizes();
+    test_shared_stem_segacd();
+    test_shared_stem_inapplicable();
     test_gamecube_targets();
     test_option_values();
     test_vmu_ports();

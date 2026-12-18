@@ -168,8 +168,8 @@ class SigilNoTargetError(SigilError):
 
 class SigilAmbiguousError(SigilError):
     """More than one file could be the card the emulator uses, more than one profile and none
-    picked, or more than one emulator folder under the save root; `problem` names them, one per
-    line, and `profiles` lists the profiles. Nothing was written. When you don't know which
+    picked, more than one emulator folder under the save root, or the options make one file two
+    of the game's volumes; `problem` names them, one per line, and `profiles` lists the profiles. Nothing was written. When you don't know which
     profile the user plays as, ask them from `profiles` (or list_profiles) and pass `profile`."""
 
 
@@ -1126,8 +1126,8 @@ def restore(
     Dreamcast volume changed since the last collect saw it; SigilNoSpaceError when the saves
     don't fit; SigilRegionError for a carried save from another region; SigilNoTargetError when the
     unit holds a volume or member with no file to go in; SigilAmbiguousError when more than one
-    file could be the emulator's card, or more than one profile could take the saves;
-    SigilDamagedError when a file the saves go in is damaged and `repair` is False, isn't a card
+    file could be the emulator's card, more than one profile could take the saves, or the options
+    make one file two of the game's volumes; SigilDamagedError when a file the saves go in is damaged and `repair` is False, isn't a card
     sigil can read at all, or holds a corrupt save of the game or a companion (`repair` changes
     neither of the last two); SigilExistsError when Dolphin's GCI folder has no free name for a
     new save. The last seven name the volume, save, member or files in `problem`. SigilInvalidArgError

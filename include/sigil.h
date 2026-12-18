@@ -71,8 +71,9 @@ extern "C" {
                                                  `problem` names it */
 #define SIGIL_ERR_AMBIGUOUS           -16  /* more than one file could be the card the emulator uses and the
                                                  options don't say which, more than one profile could take
-                                                 the saves and none is picked, or more than one emulator
-                                                 folder sits under the save root; `problem` names them, one
+                                                 the saves and none is picked, more than one emulator
+                                                 folder sits under the save root, or the options make one
+                                                 file two of the game's volumes; `problem` names them, one
                                                  per line */
 #define SIGIL_ERR_KEYS_INCOMPATIBLE   -17  /* the keys given don't open this content: the key file lacks the key
                                                  for its key generation, or its header key is wrong. Without
@@ -456,7 +457,8 @@ typedef struct {
     size_t             member_count;
     sigil_save_member *expected;            /* absent: every applicable primary, and the rtc member when the cart has a clock */
     size_t             expected_count;
-    char             (*unkeyed)[SIGIL_SAVE_PATH_MAX]; /* shared files seen in the root; never bundled */
+    char             (*unkeyed)[SIGIL_SAVE_PATH_MAX]; /* shared files seen in the root, also when a member's
+                                                           template spells one; never bundled */
     size_t             unkeyed_count;
     char               artifact[SIGIL_SAVE_ENTRY_MAX]; /* file name the unit travels under */
     char               content_hash[33];    /* RomM content_hash of the artifact; empty when not hashed */
@@ -700,7 +702,8 @@ typedef struct {
     uint32_t              struct_version;   /* SIGIL_SYNC_REQUEST_V5 */
     sigil_save_request    save;            /* the emulator, content, options and save root; save.open is required */
     const char *const    *game_ids;         /* every id the game's saves may carry, as disc identification reports
-                                               them: all discs of a set, and PCSX2's memcardFilters for PS2 */
+                                               them: all discs of a set, which sigil_extract_discs reads from
+                                               the playlist, and PCSX2's memcardFilters for PS2 */
     size_t                game_id_count;
     const uint8_t        *state;           /* the blob the last call returned, or NULL */
     size_t                state_len;
@@ -814,7 +817,7 @@ typedef struct {
 } sigil_sync_result;
 
 /* Gathers the game's saves into one unit. Returns SIGIL_ERR_DAMAGED as restore does,
- * SIGIL_ERR_AMBIGUOUS when more than one file could be the emulator's card, and
+ * SIGIL_ERR_AMBIGUOUS as restore does, and
  * SIGIL_ERR_INVALID_ARG naming an option the request lacks as restore does; *out then names
  * the file, files or option in `problem`. */
 SIGIL_API int  sigil_collect(const sigil_sync_request *req, sigil_sync_result **out);
@@ -859,7 +862,9 @@ SIGIL_API int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_
  *                          outside the save root; `problem` names the unit member.
  *   SIGIL_ERR_AMBIGUOUS    more than one file could be the emulator's card (Dolphin raw cards of two
  *                          sizes) and the options don't say which, or on a layout with profiles more
- *                          than one profile could take the saves; `problem` names them, one per line.
+ *                          than one profile could take the saves, or the options make one file two
+ *                          of the game's volumes (Sega CD content named like genesis_plus_gx's
+ *                          shared cart); `problem` names them, one per line.
  *                          When the client doesn't know which profile the user plays as, it asks them
  *                          (`profiles`, or sigil_save_profiles) and passes `profile`.
  *                          Collect refuses the same way.

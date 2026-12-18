@@ -197,7 +197,9 @@ int sigil_sheet_data_track(const char *sheet_path, bool prefer_high_density,
  * 30b867e), disk_list_load_m3u in libretro/disk_list.c (libretro/ps2 at
  * 8ab09ad) and read_m3u in frontend/libretro.c (libretro/pcsx_rearmed at
  * e18c574). Beetle and DuckStation also drop trailing spaces and tabs, which
- * no disc's file name ends in, so sigil drops them too. */
+ * no disc's file name ends in, so sigil drops them too. yabause and Flycast
+ * also drop a leading double quote and a trailing one, each on its own
+ * (read_m3u at the commits above), so a quoted entry names the same disc. */
 int sigil_playlist_disc(const char *playlist_path, size_t index, char *out, size_t cap, size_t *count) {
     if (!playlist_path || !count) return SIGIL_ERR_INVALID_ARG;
     char *text = read_sheet(playlist_path);
@@ -219,7 +221,16 @@ int sigil_playlist_disc(const char *playlist_path, size_t index, char *out, size
         }
         size_t len = strlen(line);
         while (len > 0 && (line[len - 1] == ' ' || line[len - 1] == '\t')) line[--len] = '\0';
-        if (len > 0 && line[0] != '#') {
+        if (line[0] == '#') {
+            line = next;
+            continue;
+        }
+        if (len > 0 && line[len - 1] == '"') line[--len] = '\0';
+        if (line[0] == '"') {
+            line++;
+            len--;
+        }
+        if (len > 0) {
             if (found == index && out) rc = join_beside(playlist_path, line, out, cap);
             found++;
         }
