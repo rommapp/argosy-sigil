@@ -252,8 +252,10 @@ static name_hint hint_of(const char *name) {
  * the word-swapped order when `swapped`. */
 static int take_lone(n64_save *s, int region, const uint8_t *data, size_t len, bool swapped) {
     if (!n64_take_neutral(s, region, data, len)) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    if (!swapped) return SIGIL_OK;
     size_t n = 0;
-    if (swapped) n64_swap32(n64_region_bytes(s, region, &n), n);
+    uint8_t *bytes = n64_region_bytes(s, region, &n);
+    n64_swap32(bytes, n);
     return SIGIL_OK;
 }
 
