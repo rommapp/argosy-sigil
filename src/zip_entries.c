@@ -301,6 +301,7 @@ static int index_record(const sigil_io *io, uint64_t len, const uint8_t *c, uint
     memset(e, 0, sizeof(*e));
     memcpy(e->name, c + ZE_CENTRAL_HEADER, name_len);
     e->name[name_len] = '\0';
+    e->date = rd16(c + 14);
     e->folder = e->name[name_len - 1] == '/';
     if (e->folder) return SIGIL_OK;
     if (method == ZE_METHOD_STORE && comp != size) return SIGIL_ERR_UNSUPPORTED_FORMAT;

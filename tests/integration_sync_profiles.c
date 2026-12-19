@@ -1057,12 +1057,32 @@ static void check_peanuts_switch2(void) {
     root_free(&root);
 }
 
+/* Ring Fit Adventure keeps an account save and a device save. sigil's unit
+ * of the account save alone restores as the account save. */
+static void check_switch_account_save_alone(void) {
+    const char *const path = SKY_SAVES SKY_USER "/01002FF008C24000/save.bin";
+    mem_root root = {0}, fresh = {0};
+    put_text(&root, path, "account");
+    game g, t;
+    make_game(&g, &root, "strato", "switch", "01002FF008C24000");
+    make_game(&t, &fresh, "strato", "switch", "01002FF008C24000");
+    sigil_sync_result *r = NULL, *w = NULL;
+    expect_rc("ring fit collect", collect(&g, &r), SIGIL_OK);
+    expect_rc("ring fit restore", restore(&t, r, &w), SIGIL_OK);
+    if (!root_holds(&fresh, path, "account") || fresh.count != 1) fail("ring fit restore", "not the account save alone");
+    sigil_sync_result_free(w);
+    sigil_sync_result_free(r);
+    root_free(&fresh);
+    root_free(&root);
+}
+
 /* Argosy's uploads from before it used sigil hold one folder rooted at
  * <title>/. For the titles that keep their save on the device it is the
  * device save; for every other title, the account save. */
 static void check_switch_argosy_uploads(void) {
     const char *const acnh[] = { "01006F8002326000/main.dat", "island" };
     sigil_sync_result *old = unit_of(acnh, 1);
+    date_entries(old->data, old->len);
     mem_root root = {0};
     game g;
     make_game(&g, &root, "strato", "switch", "01006F8002326000");
@@ -1077,6 +1097,7 @@ static void check_switch_argosy_uploads(void) {
 
     const char *const other[] = { SKY_TITLE "/main.dat", "progress" };
     old = unit_of(other, 1);
+    date_entries(old->data, old->len);
     memset(&root, 0, sizeof(root));
     make_game(&g, &root, "strato", "switch", SKY_TITLE);
     w = NULL;
@@ -1595,6 +1616,7 @@ static void check_hand_made_folder_entries(void) {
 
     const char *const acnh[] = { "01006F8002326000/main.dat", "island", "01006F8002326000/villager0/", "" };
     unit = unit_of(acnh, 2);
+    date_entries(unit->data, unit->len);
     w = NULL;
     make_game(&g, &root, "strato", "switch", "01006F8002326000");
     g.req.make_dir = root_make_dir;
@@ -2528,6 +2550,7 @@ static void check_others(void) {
     check_peanuts();
     check_peanuts_switch2();
     check_peanuts_nested_folders();
+    check_switch_account_save_alone();
     check_switch_argosy_uploads();
     check_ryujinx();
     check_ryujinx_first_run();

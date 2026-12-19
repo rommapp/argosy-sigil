@@ -295,7 +295,10 @@ static const char *const SWITCH_DEVICE_TITLES[] = {
     "01009AB0034E0000", "01001E9003502000", "0100165003504000", "0100C1800A9B6000",
 };
 
-/* The unit is such an upload: a Switch device-save title with no device/ member. */
+/* The unit is such an upload: a Switch device-save title with no device/
+ * member, in a zip sigil didn't write. Argosy's carries the time it was
+ * zipped (argosy-launcher SaveArchiver zipFolder), sigil's SIGIL_ZIP_DATE,
+ * and sigil's with no device/ member holds an account save alone. */
 static bool argosy_device_unit(const sigil_sync_ctx *x, const profile_sync *s, const incoming_unit *u) {
     if (!x->kind->platform || strcmp(x->kind->platform, "switch") != 0) return false;
     bool listed = false;
@@ -303,7 +306,7 @@ static bool argosy_device_unit(const sigil_sync_ctx *x, const profile_sync *s, c
         listed = strcasecmp(SWITCH_DEVICE_TITLES[i], s->root.save_id) == 0;
     }
     for (size_t i = 0; i < u->count && listed; i++) {
-        if (strncmp(u->members[i].name, "device/", 7) == 0) return false;
+        if (u->members[i].date == SIGIL_ZIP_DATE || strncmp(u->members[i].name, "device/", 7) == 0) return false;
     }
     return listed;
 }

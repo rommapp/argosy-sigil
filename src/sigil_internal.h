@@ -676,9 +676,13 @@ int sigil_zip_writer_add_folder(sigil_zip_writer *w, const char *name);
 int sigil_zip_writer_finish(sigil_zip_writer *w);
 void sigil_zip_writer_close(sigil_zip_writer *w);
 
+/** The DOS date, 1980-01-01, on every entry sigil writes, since 1.0.0. */
+#define SIGIL_ZIP_DATE 0x0021u
+
 /** One file, or folder entry, of a zip read through a sigil_io. */
 typedef struct {
     char     name[SIGIL_SAVE_ENTRY_MAX];
+    uint16_t date;       /* as the zip's directory has it, in DOS form */
     bool     folder;     /* a folder entry: the name ends in '/' and the fields below are 0 */
     uint16_t method;     /* 0 stored, 8 deflated */
     uint32_t crc;

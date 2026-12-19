@@ -16,7 +16,6 @@
 #define CENTRAL_SIZE        46u
 #define END_SIZE            22u
 #define LOCAL_CRC_AT        14u
-#define DOS_DATE_1980_01_01 0x0021u
 #define METHOD_STORED       0u
 #define METHOD_DEFLATE      8u
 #define VERSION_20          20u
@@ -168,7 +167,7 @@ static void local_header(uint8_t h[LOCAL_SIZE], uint16_t method, uint16_t name) 
     sigil_write_le32(h, LOCAL_SIG);
     sigil_write_le16(h + 4, VERSION_20);
     sigil_write_le16(h + 8, method);
-    sigil_write_le16(h + 12, DOS_DATE_1980_01_01);
+    sigil_write_le16(h + 12, SIGIL_ZIP_DATE);
     sigil_write_le16(h + 26, name);
 }
 
@@ -325,7 +324,7 @@ int sigil_zip_writer_finish(sigil_zip_writer *w) {
         sigil_write_le16(h + 4, VERSION_20);
         sigil_write_le16(h + 6, VERSION_20);
         sigil_write_le16(h + 10, f->method);
-        sigil_write_le16(h + 14, DOS_DATE_1980_01_01);
+        sigil_write_le16(h + 14, SIGIL_ZIP_DATE);
         sigil_write_le32(h + 16, f->crc);
         sigil_write_le32(h + 20, f->comp);
         sigil_write_le32(h + 24, f->size);

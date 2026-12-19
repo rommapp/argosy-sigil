@@ -132,7 +132,7 @@ next collect then gives the save in sigil's form; upload that.
 | CD-i | the raw NVRAM, or SAME CDi's NVRAM folder zipped (`<stem>/cdimono1/mk48t08`) |
 | Any | any of the above, or sigil's own unit, ending in the hardcore marker Argosy appended (`{"h":true,...}`, its length as a little-endian u32, then `ARGOSY` 01 00). Restore leaves the marker out of the saves and sets `hardcore_marker`; `content_hash` still covers it |
 | PS1, PS2, GameCube | a companion's own unit, uploaded under the companion's title before sigil 2.0 carried companions in the game's unit: it restores as that title's unit, since its saves carry that title's ids |
-| Switch | one folder rooted at `<title>/`: the device save for the titles that keep theirs on the device (Animal Crossing: New Horizons, Nintendo Switch Sports, 1-2-Switch, Ring Fit Adventure, the four Labo kits, Go Vacation), the account save for any other |
+| Switch | one folder rooted at `<title>/`, in a zip whose entries aren't dated 1980-01-01 as sigil's are: the device save for the titles that keep theirs on the device (Animal Crossing: New Horizons, Nintendo Switch Sports, 1-2-Switch, Ring Fit Adventure, the four Labo kits, Go Vacation), the account save for any other |
 
 ## Whose saves
 
