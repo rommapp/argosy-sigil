@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -26,11 +27,13 @@ __all__ = [
     "SigilAmbiguousError",
     "SigilNoSpaceError",
     "SigilCompanion",
-    "SigilCompanionResult",
+    "SigilOtherId",
     "SigilSyncResult",
     "SigilUncollectedError",
     "collect",
+    "collect_to",
     "restore",
+    "restore_from",
     "SigilError",
     "SigilIOError",
     "SigilInvalidArgError",
@@ -49,6 +52,7 @@ __all__ = [
     "SigilUnsupportedFormatError",
     "content_stem",
     "extract",
+    "extract_discs",
     "result_from_id",
     "hash_saves",
     "layout_subdirs",
@@ -78,16 +82,24 @@ FEATURE_GBA_EEPROM: int = lib.SIGIL_FEATURE_GBA_EEPROM
 FEATURE_GB_SCRATCH_GEN1: int = lib.SIGIL_FEATURE_GB_SCRATCH_GEN1
 FEATURE_GB_SCRATCH_GOLD_SILVER: int = lib.SIGIL_FEATURE_GB_SCRATCH_GOLD_SILVER
 FEATURE_GB_SCRATCH_CRYSTAL: int = lib.SIGIL_FEATURE_GB_SCRATCH_CRYSTAL
+# The saves a Switch game's control data declares, read with prod.keys: one per user (ACCOUNT),
+# one every user of the console shares (DEVICE), or both. Without SAVES_DECLARED nothing is known.
+FEATURE_SAVES_DECLARED: int = lib.SIGIL_FEATURE_SAVES_DECLARED
+FEATURE_ACCOUNT_SAVE: int = lib.SIGIL_FEATURE_ACCOUNT_SAVE
+FEATURE_DEVICE_SAVE: int = lib.SIGIL_FEATURE_DEVICE_SAVE
 
 
 class SigilError(Exception):
     """Base error for sigil failures. `code` holds the C error code. After collect or restore,
     `problem` names the save, unit member or files at fault when the error has one (no space,
-    region, damaged, no target, ambiguous, exists), or the option the call lacks (invalid
-    argument), decoded as SigilCardEntry.name is."""
+    region, damaged, no target, ambiguous, exists, uncollected), the file a restore's write
+    failed on (I/O), or the option the call lacks (invalid argument), decoded as
+    SigilCardEntry.name is. `state` is set when a restore's write failed on a file: store it as
+    after a restore that succeeded."""
 
     problem: str = ""
     profiles: tuple[SigilProfile, ...] = ()
+    state: bytes | None = None
 
     def __init__(self, code: int, message: str):
         super().__init__(message)
@@ -133,7 +145,10 @@ class SigilConflictError(SigilError):
 
 
 class SigilExistsError(SigilError):
-    pass
+    """A save is in the way of a new one; `problem` names it. Dolphin's GCI folder has no free
+    name for a new save, or a save on a shared Saturn, Sega CD or Dreamcast volume that isn't the
+    game's has the name of a unit save (one per line). Ask the user whether each is the game's and
+    restore again with them in `claimed`."""
 
 
 class SigilNoSpaceError(SigilError):
@@ -145,7 +160,9 @@ class SigilNoSpaceError(SigilError):
 
 
 class SigilUncollectedError(SigilError):
-    """A shared volume holds saves no collect has passed on yet; restore wrote nothing."""
+    """A shared volume, named in `problem`, changed since the last collect or restore saw it;
+    restore wrote nothing. Collect for the game that ran last, then restore again. A volume the
+    state has no record of is taken as it stands and never refuses this way."""
 
 
 class SigilDamagedError(SigilError):
@@ -154,7 +171,7 @@ class SigilDamagedError(SigilError):
 
 
 class SigilRegionError(SigilError):
-    """A companion's save, named in `problem`, belongs to another region than the game."""
+    """A carried save, named in `problem`, belongs to another region than the game."""
 
 
 class SigilNoTargetError(SigilError):
@@ -165,8 +182,8 @@ class SigilNoTargetError(SigilError):
 
 class SigilAmbiguousError(SigilError):
     """More than one file could be the card the emulator uses, more than one profile and none
-    picked, or more than one emulator folder under the save root; `problem` names them, one per
-    line, and `profiles` lists the profiles. Nothing was written. When you don't know which
+    picked, more than one emulator folder under the save root, or the options make one file two
+    of the game's volumes; `problem` names them, one per line, and `profiles` lists the profiles. Nothing was written. When you don't know which
     profile the user plays as, ask them from `profiles` (or list_profiles) and pass `profile`."""
 
 
@@ -289,9 +306,7 @@ _CARD_DAMAGE_NAMES: dict[int, CardDamage] = {
     lib.SIGIL_CARD_DAMAGE_COPY_DAMAGED: "copy-damaged",
 }
 
-_SUBDIR_LIST_DEPTH = 12
 _SUBDIR_CAP = 16
-_BASE_SEARCH_DEPTH = 5
 _PATH_CAP = 4096
 
 
@@ -467,26 +482,25 @@ class SigilCardRepair:
 
 @dataclass(frozen=True)
 class SigilCompanion:
-    """A game whose saves this game reads, as a sequel reads its prequel's. `unit` is its unit
-    from RomM for restore, or None to leave its saves as they are."""
+    """A game whose saves this game reads, as a sequel reads its prequel's. On a card platform
+    collect carries its saves in the game's unit; on a volume platform the save-name table tells
+    its saves on a shared volume from unclaimed ones."""
 
     game_ids: tuple[str, ...]
-    unit: bytes | None = None
 
 
 @dataclass(frozen=True)
-class SigilCompanionResult:
-    """A companion's saves found with the game's, as its unit; data is None when none are there."""
+class SigilOtherId:
+    """An id on the game's own card that is neither the game's nor a companion's."""
 
-    data: bytes | None
-    content_hash: str
-    identity_hash: str
-    changed: bool
+    id: str
+    saves: int
 
 
 @dataclass(frozen=True)
 class SigilSyncResult:
-    """What collect or restore produced. Store `state` and pass it to the next call for this game."""
+    """What collect or restore produced. Store `state` and pass it to the next call for this game.
+    Restore describes the unit as received: its `content_hash` and `shape`, with `artifact` empty."""
 
     artifact: str
     shape: SaveShape
@@ -495,16 +509,18 @@ class SigilSyncResult:
     identity_hash: str
     changed: bool
     state: bytes
-    holding: bytes | None
     unowned: tuple[str, ...]
     restore_again: bool
-    companions: tuple[SigilCompanionResult, ...]
+    other_ids: tuple[SigilOtherId, ...] = ()  # collect, card platforms: other ids on the game's own card
     profiles: tuple[SigilProfile, ...] = ()   # every profile the emulator lists
     profile: str = ""                         # the profile whose saves were taken or written
     alternates: tuple[SigilSaveAlternate, ...] = ()  # files other option values would take
     hardcore_marker: bool = False  # restore: the unit ended in Argosy's legacy hardcore marker, left out of the saves
     unowned_changed: int = 0  # collect: the first this many of `unowned` are new or rewritten since the last collect
     maker_profile: str = ""  # the profile the account saves' own records name as their maker (Xenia), or ""
+    # collect: the unit's length in bytes, `data`'s or the file collect_to wrote; for a collect_to that
+    # hashes only, its length with every file stored uncompressed; 0 when the game has no saves
+    unit_size: int = 0
 
 
 def _raise_error(code: int) -> None:
@@ -551,9 +567,60 @@ def extract(
     `platform` is a slug ("ps2", "switch", ...); "auto" sniffs from the
     file extension. When the binary gives nothing, the file name is
     scanned unless `filename_fallback` is False; `source` reports which.
+    An .m3u playlist of a disc platform gives its first disc's result.
     """
     keepalive: list[object] = []
+    opts = _extract_options(keepalive, prod_keys_path, prod_keys_text, header_key, filename_fallback,
+                            allow_3ds_homebrew)
+    result = ffi.new("sigil_result *")
+    result.struct_version = lib.SIGIL_RESULT_V4
 
+    rc = lib.sigil_extract_from_path(
+        os.fsencode(path), platform_from_slug(platform), opts, result
+    )
+    if rc != lib.SIGIL_OK:
+        _raise_error(rc)
+    return _result_of(result)
+
+
+def extract_discs(
+    path: str | os.PathLike[str],
+    platform: str = "auto",
+    *,
+    prod_keys_path: str | os.PathLike[str] | None = None,
+    prod_keys_text: str | bytes | None = None,
+    header_key: bytes | None = None,
+    filename_fallback: bool = True,
+    allow_3ds_homebrew: bool = False,
+) -> tuple[SigilResult, ...]:
+    """One result per disc an .m3u playlist lists, in its order; one result for any other path.
+
+    The first is what `extract` gives, and its error is raised. A later disc that can't be read
+    gives a result with platform "auto" and every id empty. Pass every non-empty `title_id` in
+    `game_ids`.
+    """
+    keepalive: list[object] = []
+    opts = _extract_options(keepalive, prod_keys_path, prod_keys_text, header_key, filename_fallback,
+                            allow_3ds_homebrew)
+    out = ffi.new("sigil_result **")
+    count = ffi.new("size_t *")
+    rc = lib.sigil_extract_discs(os.fsencode(path), platform_from_slug(platform), opts, out, count)
+    if rc != lib.SIGIL_OK:
+        _raise_error(rc)
+    try:
+        return tuple(_result_of(out[0] + i) for i in range(count[0]))
+    finally:
+        lib.sigil_discs_free(out[0])
+
+
+def _extract_options(
+    keepalive: list[object],
+    prod_keys_path: str | os.PathLike[str] | None,
+    prod_keys_text: str | bytes | None,
+    header_key: bytes | None,
+    filename_fallback: bool,
+    allow_3ds_homebrew: bool,
+):
     opts = ffi.new("sigil_options *")
     opts.struct_version = lib.SIGIL_OPTIONS_V1
     flags = 0
@@ -590,23 +657,15 @@ def extract(
             support.switch_prod_keys_text_len = len(text)
 
         opts.support = support
-
-    result = ffi.new("sigil_result *")
-    result.struct_version = lib.SIGIL_RESULT_V4
-
-    rc = lib.sigil_extract_from_path(
-        os.fsencode(path), platform_from_slug(platform), opts, result
-    )
-    if rc != lib.SIGIL_OK:
-        _raise_error(rc)
-    return _result_of(result)
+    return opts
 
 
 def result_from_id(platform: str, game_id: str) -> SigilResult:
     """The result for a game whose id is already known, such as a library's stored serial.
 
     `game_id` is the whole id in the form a file name carries it ("SLUS-20152", "ULUS10064", a
-    16-hex title id). `source` is "id". Raises SigilNotFoundError for an id the platform's
+    16-hex title id), or for Saturn and Sega CD the `title_id` their disc gives, as written
+    ("T-17701G", "G-6005-00"). `source` is "id". Raises SigilNotFoundError for an id the platform's
     pattern doesn't read in full, and SigilUnknownPlatformError for "auto".
     """
     result = ffi.new("sigil_result *")
@@ -690,25 +749,15 @@ def list_profiles(core: str, save_root: str | os.PathLike[str]) -> tuple[SigilPr
     """The profiles the emulator lists around `save_root`, for asking the user which one they play
     as when collect or restore raised SigilAmbiguousError. Raises SigilUnsupportedFormatError for a
     core whose saves aren't kept per profile."""
-    keepalive: list[object] = []
     root, _ = _rooted(core, save_root, None)
-    paths = [ffi.new("char[]", _path_bytes(p)) for p in list_save_root(root, core)]
-    keepalive.extend(paths)
-    listing = ffi.new("char *[]", paths if paths else [ffi.NULL])
     req = ffi.new("sigil_save_request *")
     req.struct_version = lib.SIGIL_SAVE_REQUEST_V1
     layout = ffi.new("char[]", core.encode("utf-8"))
-    root_buf = ffi.new("char[]", os.fsencode(root))
-    opener = _open_callback(os.fsencode(root))
-    keepalive.extend([listing, layout, root_buf, opener])
     req.layout = layout
-    req.listing = listing
-    req.listing_count = len(paths)
-    req.root_path = root_buf
-    req.open = opener
     out = ffi.new("sigil_save_profile **")
     count = ffi.new("size_t *")
-    rc = lib.sigil_save_profiles(req, out, count)
+    with _save_folder(root, req):
+        rc = lib.sigil_save_profiles(req, out, count)
     if rc != lib.SIGIL_OK:
         _raise_error(rc)
     try:
@@ -722,71 +771,45 @@ def _layout_top(layout: str) -> str | None:
     return ffi.string(top).decode("utf-8") if top != ffi.NULL else None
 
 
-def _bases_below(root: str, top: str) -> list[str]:
-    """Root-relative folders under `root` that hold the layout's top folder."""
-    found: list[str] = []
-
-    def walk(directory: str, relative: str, depth: int) -> None:
-        if depth == 0:
-            return
-        try:
-            with os.scandir(directory) as it:
-                entries = [e for e in it if e.is_dir(follow_symlinks=False)]
-        except OSError:
-            return
-        for entry in entries:
-            if entry.name == top and relative:
-                found.append(relative)
-            elif entry.name != top:
-                walk(entry.path, f"{relative}/{entry.name}" if relative else entry.name, depth - 1)
-
-    walk(root, "", _BASE_SEARCH_DEPTH)
-    return found
+@contextmanager
+def _save_folder(root: str | os.PathLike[str], req, sync: bool = False) -> Iterator[None]:
+    """`root` opened as the save root of `req`, a sigil_save_request, or with `sync` a
+    sigil_sync_request: sigil lists it when `req` holds no listing and fills the callbacks that
+    read and write it. The listing and callbacks stay valid inside the block."""
+    folder = ffi.new("sigil_save_folder **")
+    opener = lib.sigil_sync_folder_open if sync else lib.sigil_save_folder_open
+    rc = opener(os.fsencode(root), req, folder)
+    if rc != lib.SIGIL_OK:
+        _raise_error(rc)
+    try:
+        yield
+    finally:
+        lib.sigil_save_folder_free(folder[0])
 
 
 def list_save_root(root: str | os.PathLike[str], layout: str) -> list[str]:
     """Root-relative paths of the files directly in `root` plus those under the layout's subfolders.
-    On a layout with profiles whose base sits below `root`, the subfolders under each such base."""
-    root = os.fspath(root)
-    out: list[str] = []
-    if os.path.isdir(root):
-        with os.scandir(root) as it:
-            out.extend(e.name for e in it if e.is_file())
-    subdirs = layout_subdirs(layout)
-    top = _layout_top(layout)
-    bases = [""]
-    if top and not os.path.isdir(os.path.join(root, top)):
-        bases = _bases_below(root, top) or [""]
-    for base in bases:
-        for subdir in subdirs:
-            relative = f"{base}/{subdir}" if base else subdir
-            _list_recursive(os.path.join(root, relative), relative, _SUBDIR_LIST_DEPTH, out)
-    return out
-
-
-def _list_recursive(directory: str, relative: str, depth: int, out: list[str]) -> None:
-    if depth == 0 or not os.path.isdir(directory):
-        return
-    with os.scandir(directory) as it:
-        for entry in it:
-            rel = f"{relative}/{entry.name}"
-            if entry.is_file():
-                out.append(rel)
-            elif entry.is_dir():
-                _list_recursive(entry.path, rel, depth - 1, out)
+    On a layout with profiles whose base sits below `root`, the subfolders under each such base.
+    A symbolic link leading outside `root` is left out; sigil.h, "Save folders", has the rules."""
+    req = ffi.new("sigil_save_request *")
+    req.struct_version = lib.SIGIL_SAVE_REQUEST_V1
+    layout_buf = ffi.new("char[]", layout.encode("utf-8"))
+    req.layout = layout_buf
+    with _save_folder(root, req):
+        return [os.fsdecode(ffi.string(req.listing[i])) for i in range(req.listing_count)]
 
 
 def _fill_save_request(req, keepalive: list[object], game: SigilResult, core: str, content_path: str,
-                       listing: Iterable[str], options: Mapping[str, str] | None, root: str | None = None,
+                       listing: Iterable[str] | None, options: Mapping[str, str] | None, root: str | None = None,
                        profile: str | None = None) -> None:
-    """Fills a sigil_save_request; every buffer it points at goes into `keepalive`."""
+    """Fills a sigil_save_request; every buffer it points at goes into `keepalive`. A `listing` of
+    None leaves the listing to the save folder that opens `root`."""
 
     def c_str(value: str | bytes):
         buf = ffi.new("char[]", value if isinstance(value, bytes) else value.encode("utf-8"))
         keepalive.append(buf)
         return buf
 
-    paths = [c_str(_path_bytes(p)) for p in listing]
     option_items = list((options or {}).items())
 
     result = ffi.new("sigil_result *")
@@ -818,10 +841,12 @@ def _fill_save_request(req, keepalive: list[object], game: SigilResult, core: st
     req.options = option_array
     req.option_count = len(option_items)
 
-    listing_array = ffi.new("char *[]", paths if paths else [ffi.NULL])
-    keepalive.append(listing_array)
-    req.listing = listing_array
-    req.listing_count = len(paths)
+    if listing is not None:
+        paths = [c_str(_path_bytes(p)) for p in listing]
+        listing_array = ffi.new("char *[]", paths if paths else [ffi.NULL])
+        keepalive.append(listing_array)
+        req.listing = listing_array
+        req.listing_count = len(paths)
     req.open = ffi.NULL
     req.open_ctx = ffi.NULL
     if root is not None:
@@ -837,41 +862,6 @@ def _rooted(core: str, save_root: str | os.PathLike[str], profile: str | None) -
     the one `save_root` lies in."""
     base, implied = save_base(core, save_root)
     return base, profile or implied or None
-
-
-def _open_callback(root_bytes: bytes):
-    @ffi.callback("sigil_io *(void *, const char *)")
-    def open_member(_ctx, relative_path):
-        return lib.sigil_io_open_file(os.path.join(root_bytes, ffi.string(relative_path)))
-
-    return open_member
-
-
-def _replace_file(path: bytes, data) -> None:
-    """Write ``data`` as the file at ``path``, whole.
-
-    The bytes go to a temporary file beside it, which is renamed over the
-    file, so a write that fails leaves the file as it was. The file keeps its
-    permissions.
-    """
-    directory = os.path.dirname(path)
-    os.makedirs(directory, exist_ok=True)
-    temp = os.path.join(directory, b".sigil-" + os.urandom(8).hex().encode() + b".tmp")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        if os.path.exists(path):
-            os.chmod(temp, os.stat(path).st_mode & 0o7777)
-        os.replace(temp, path)
-    except BaseException:
-        try:
-            os.remove(temp)
-        except OSError:
-            pass
-        raise
 
 
 def locate_saves(
@@ -893,17 +883,16 @@ def locate_saves(
     root = None
     if save_root is not None:
         root, profile = _rooted(core, save_root, profile)
-    if listing is None:
-        listing = list_save_root(root, core) if root is not None else []
+    elif listing is None:
+        listing = []
     req = ffi.new("sigil_save_request *")
     _fill_save_request(req, keepalive, game, core, content_path, listing, options, root, profile)
-    if root is not None and _layout_top(core):
-        opener = _open_callback(os.fsencode(root))
-        keepalive.append(opener)
-        req.open = opener
 
     out = ffi.new("sigil_save_unit **")
-    rc = lib.sigil_save_resolve(req, out)
+    with _save_folder(root, req) if root is not None else nullcontext():
+        if not _layout_top(core):
+            req.open = ffi.NULL
+        rc = lib.sigil_save_resolve(req, out)
     if rc != lib.SIGIL_OK:
         _raise_error(rc)
     unit = out[0]
@@ -944,7 +933,12 @@ def hash_saves(saves: SigilSaveUnit, save_root: str | os.PathLike[str]) -> Sigil
     unit.members = members
     unit.member_count = len(saves.members)
 
-    rc = lib.sigil_save_hash(unit, _open_callback(os.fsencode(save_root)), ffi.NULL)
+    req = ffi.new("sigil_save_request *")
+    req.struct_version = lib.SIGIL_SAVE_REQUEST_V1
+    no_listing = ffi.new("char *[]", [ffi.NULL])
+    req.listing = no_listing
+    with _save_folder(save_root, req):
+        rc = lib.sigil_save_hash(unit, req.open, req.open_ctx)
     if rc != lib.SIGIL_OK:
         _raise_error(rc)
     return replace(saves, content_hash=_text(unit.content_hash), identity_hash=_text(unit.identity_hash))
@@ -959,11 +953,8 @@ def unit_identity(platform: str, features: int, unit: bytes) -> str:
     return _text(out)
 
 
-_SYNC_MODES = {"managed": lib.SIGIL_SYNC_MANAGED, "unmanaged": lib.SIGIL_SYNC_UNMANAGED}
-
-
 def _sync(
-    unit: bytes | None,
+    run: Callable[[object, object], int],
     game: SigilResult,
     core: str,
     content_path: str,
@@ -972,7 +963,6 @@ def _sync(
     options: Mapping[str, str] | None,
     game_ids: Iterable[str],
     state: bytes | None,
-    mode: Literal["managed", "unmanaged"],
     overwrite_local: bool,
     claimed: Iterable[str],
     companions: Iterable[SigilCompanion],
@@ -983,17 +973,13 @@ def _sync(
 ) -> SigilSyncResult:
     keepalive: list[object] = []
     root, profile = _rooted(core, save_root, profile)
-    root_bytes = os.fsencode(root)
-    if listing is None:
-        listing = list_save_root(root, core)
 
     req = ffi.new("sigil_sync_request *")
-    req.struct_version = lib.SIGIL_SYNC_REQUEST_V2
-    _fill_save_request(req.save, keepalive, game, core, content_path, list(listing), options, root, profile)
+    req.struct_version = lib.SIGIL_SYNC_REQUEST_V5
+    _fill_save_request(req.save, keepalive, game, core, content_path, listing, options, root, profile)
     if unit_name:
         name_buf = ffi.new("char[]", unit_name.encode("utf-8", "surrogateescape"))
         keepalive.append(name_buf)
-        req.struct_version = lib.SIGIL_SYNC_REQUEST_V4
         req.unit_name = name_buf
 
     ids = [ffi.new("char[]", i.encode("utf-8")) for i in game_ids]
@@ -1019,14 +1005,8 @@ def _sync(
             keepalive.append(cid_array)
             array[i].game_ids = cid_array
             array[i].game_id_count = len(cids)
-            if companion.unit is not None:
-                unit_data = ffi.new("uint8_t[]", companion.unit)
-                keepalive.append(unit_data)
-                array[i].unit = unit_data
-                array[i].unit_len = len(companion.unit)
         req.companions = array
         req.companion_count = len(companion_list)
-    req.mode = _SYNC_MODES[mode]
     req.overwrite_local = 1 if overwrite_local else 0
     req.repair = 1 if repair else 0
     if state:
@@ -1035,60 +1015,19 @@ def _sync(
         req.state = state_buf
         req.state_len = len(state)
 
-    open_member = _open_callback(root_bytes)
-
-    @ffi.callback("int(void *, const char *, const uint8_t *, size_t)")
-    def write_member(_ctx, relative_path, data, length):
-        try:
-            _replace_file(os.path.join(root_bytes, ffi.string(relative_path)), ffi.buffer(data, length))
-        except OSError:
-            return -1
-        return 0
-
-    @ffi.callback("int(void *, const char *, uint64_t, const uint8_t *, size_t)")
-    def write_member_at(_ctx, relative_path, offset, data, length):
-        # Part of a file that is there, stored before it returns: an Xbox drive image gets only what changed.
-        path = os.path.join(root_bytes, ffi.string(relative_path))
-        try:
-            with open(path, "r+b") as f:
-                f.seek(offset)
-                f.write(ffi.buffer(data, length))
-                f.flush()
-                os.fsync(f.fileno())
-        except OSError:
-            return -1
-        return 0
-
-    @ffi.callback("int(void *, const char *)")
-    def remove_member(_ctx, relative_path):
-        relative = ffi.string(relative_path)
-        try:
-            if relative.endswith(b"/"):
-                os.rmdir(os.path.join(root_bytes, relative))
-            else:
-                os.remove(os.path.join(root_bytes, relative))
-        except OSError:
-            return -1
-        return 0
-
-    req.save.open = open_member
-    req.write = write_member
-    if writes_parts:
-        req.write_at = write_member_at
-    req.remove = remove_member
-
     out = ffi.new("sigil_sync_result **")
-    if unit is None:
-        rc = lib.sigil_collect(req, out)
-    else:
-        unit_buf = ffi.new("uint8_t[]", unit)
-        rc = lib.sigil_restore(req, unit_buf, len(unit), out)
+    with _save_folder(root, req, sync=True):
+        if not writes_parts:
+            req.write_at = ffi.NULL
+        rc = run(req, out)
     if rc != lib.SIGIL_OK:
         message = ffi.string(lib.sigil_strerror(rc)).decode("utf-8", "replace")
         error = _ERROR_CLASSES.get(rc, SigilError)(rc, message)
         if out[0] != ffi.NULL:
             error.problem = _save_name(out[0].problem)
             error.profiles = _profiles(out[0])
+            if out[0].state != ffi.NULL:
+                error.state = bytes(ffi.buffer(out[0].state, out[0].state_len))
             if isinstance(error, SigilNoSpaceError):
                 error.blocks_short = int(out[0].blocks_short)
             lib.sigil_sync_result_free(out[0])
@@ -1103,17 +1042,11 @@ def _sync(
             identity_hash=_text(r.identity_hash),
             changed=bool(r.changed),
             state=bytes(ffi.buffer(r.state, r.state_len)) if r.state != ffi.NULL else b"",
-            holding=bytes(ffi.buffer(r.holding, r.holding_len)) if r.holding != ffi.NULL else None,
             unowned=tuple(_save_name(r.unowned[i]) for i in range(r.unowned_count)),
             restore_again=bool(r.restore_again),
-            companions=tuple(
-                SigilCompanionResult(
-                    data=bytes(ffi.buffer(c.data, c.len)) if c.data != ffi.NULL else None,
-                    content_hash=_text(c.content_hash),
-                    identity_hash=_text(c.identity_hash),
-                    changed=bool(c.changed),
-                )
-                for c in (r.companions[i] for i in range(r.companion_count))
+            other_ids=tuple(
+                SigilOtherId(id=_text(o.id), saves=int(o.saves))
+                for o in (r.other_ids[i] for i in range(r.other_id_count))
             ),
             profiles=_profiles(r),
             profile=_text(r.profile),
@@ -1121,6 +1054,7 @@ def _sync(
             hardcore_marker=bool(r.hardcore_marker),
             unowned_changed=int(r.unowned_changed),
             maker_profile=_text(r.maker_profile),
+            unit_size=int(r.unit_size),
         )
     finally:
         lib.sigil_sync_result_free(r)
@@ -1153,20 +1087,78 @@ def collect(
     options: Mapping[str, str] | None = None,
     game_ids: Iterable[str] = (),
     state: bytes | None = None,
-    mode: Literal["managed", "unmanaged"] = "managed",
     claimed: Iterable[str] = (),
     companions: Iterable[SigilCompanion] = (),
     repair: bool = False,
     profile: str | None = None,
 ) -> SigilSyncResult:
-    """`game`'s saves under `save_root` gathered into the unit that travels to RomM.
+    """`game`'s saves under `save_root` gathered into the unit that travels to RomM, each
+    companion's saves on a card carried beside them.
 
-    Store the returned `state` once the unit, `holding` and each changed companion unit reached
-    RomM. Raises SigilDamagedError, SigilAmbiguousError and SigilInvalidArgError naming an option as
-    `restore` does. docs/quickstart-guides/python.md defines every input.
+    Store the returned `state` once the unit reached RomM. Raises SigilDamagedError,
+    SigilAmbiguousError and SigilInvalidArgError naming an option as `restore` does.
+    docs/quickstart-guides/python.md defines every input.
     """
-    return _sync(None, game, core, content_path, save_root, listing, options, game_ids, state, mode, False, claimed,
-                 companions, repair, profile)
+    return _sync(lib.sigil_collect, game, core, content_path, save_root, listing, options, game_ids, state, False,
+                 claimed, companions, repair, profile)
+
+
+@ffi.def_extern(error=-1)
+def _sigil_unit_file_write_at(ctx, offset, data, length):
+    file = ffi.from_handle(ctx)
+    file.seek(offset)
+    file.write(ffi.buffer(data, length))
+    return 0
+
+
+def collect_to(
+    into: str | os.PathLike[str] | None,
+    game: SigilResult,
+    core: str,
+    content_path: str,
+    save_root: str | os.PathLike[str],
+    *,
+    listing: Iterable[str] | None = None,
+    options: Mapping[str, str] | None = None,
+    game_ids: Iterable[str] = (),
+    state: bytes | None = None,
+    claimed: Iterable[str] = (),
+    companions: Iterable[SigilCompanion] = (),
+    repair: bool = False,
+    profile: str | None = None,
+) -> SigilSyncResult:
+    """`collect`, with the unit written to the file `into` instead of returned.
+
+    The file is created or emptied, and holds the unit, synced to storage, once this returns;
+    when this raises, `into` is deleted. A None `into` reads and hashes the saves and writes
+    nothing. The result's `data` is None either way, and `unit_size` is the unit's length. On a
+    layout with profiles no save file and no unit is held whole in memory. Raises what `collect`
+    raises, SigilIOError when `into` won't open or a write to it fails, and
+    SigilUnsupportedFormatError for a unit that would reach 4 GiB or hold more than 65535 files.
+    """
+    args = (game, core, content_path, save_root, listing, options, game_ids, state, False, claimed, companions,
+            repair, profile)
+    if into is None:
+        return _sync(lambda req, out: lib.sigil_collect_to(req, ffi.NULL, out), *args)
+    try:
+        file = open(into, "wb")
+    except OSError:
+        _raise_error(lib.SIGIL_ERR_IO)
+    try:
+        with file:
+            handle = ffi.new_handle(file)
+            sink = ffi.new("sigil_unit_sink *")
+            sink.struct_version = lib.SIGIL_UNIT_SINK_V1
+            sink.write_at = lib._sigil_unit_file_write_at
+            sink.ctx = handle
+            result = _sync(lambda req, out: lib.sigil_collect_to(req, sink, out), *args)
+            file.flush()
+            os.fsync(file.fileno())
+    except BaseException:
+        with suppress(FileNotFoundError):
+            os.unlink(into)
+        raise
+    return result
 
 
 def restore(
@@ -1180,7 +1172,6 @@ def restore(
     options: Mapping[str, str] | None = None,
     game_ids: Iterable[str] = (),
     state: bytes | None = None,
-    mode: Literal["managed", "unmanaged"] = "managed",
     overwrite_local: bool = False,
     claimed: Iterable[str] = (),
     companions: Iterable[SigilCompanion] = (),
@@ -1189,32 +1180,77 @@ def restore(
     writes_parts: bool = False,
     unit_name: str | None = None,
 ) -> SigilSyncResult:
-    """Puts `unit`, and each companion's unit given, back under `save_root` and reads them back.
+    """Puts `unit` back under `save_root` and reads it back. On a card platform a save in the unit
+    carrying another game's id is carried: written only where no save of that id is there, and
+    left out of the conflict check, whatever `companions` lists.
 
-    Files are written whole, each through a temporary file renamed over it. With `writes_parts`,
+    Files are written whole, each to a temporary file beside it and read back; only once every
+    file is written are they renamed over their files, so a restore that fails changes none of
+    them. A rename that fails is SigilIOError naming the file in `problem`, with `state` to store:
+    the next collect then sets `restore_again`. With `writes_parts`,
     a file every game's saves sit in (an Xbox drive image) gets only the parts that change,
     written in place; see docs/sync.md, "Writing and removing", for what a restore stopped part
     way leaves.
 
     `unit_name` is the file name the unit was stored under, as RomM reports it (its `file_name`).
-    A unit of one raw file says by its name what it holds where its bytes can't: an N64 SRAM or
-    controller pak file, a Saturn, Sega CD or Dreamcast volume other than the main one. Without
-    it, restore reads the unit by its bytes alone.
+    The name is a hint: it places a save (a lone N64 pak, a Saturn, Sega CD or Dreamcast volume
+    off the main device) or picks N64 SRAM's and flash's byte order, and never decides what kind
+    of save the unit holds. Without it, a lone pak goes to pak 1 and a raw volume to the main
+    device.
 
     Each of these writes nothing: SigilConflictError when the saves there changed since the last
-    sync and `overwrite_local` is False; SigilUncollectedError when a shared Saturn or Sega CD
-    volume holds saves no collect has passed on yet; SigilNoSpaceError when the saves don't fit;
-    SigilRegionError for a companion's save from another region; SigilNoTargetError when the
+    sync and `overwrite_local` is False; SigilUncollectedError when a shared Saturn, Sega CD or
+    Dreamcast volume changed since the last collect or restore saw it; SigilNoSpaceError when the saves
+    don't fit; SigilRegionError for a carried save from another region; SigilNoTargetError when the
     unit holds a volume or member with no file to go in; SigilAmbiguousError when more than one
-    file could be the emulator's card, or more than one profile could take the saves;
-    SigilDamagedError when a file the saves go in is damaged and `repair` is False, isn't a card
+    file could be the emulator's card, more than one profile could take the saves, or the options
+    make one file two of the game's volumes; SigilDamagedError when a file the saves go in is damaged and `repair` is False, isn't a card
     sigil can read at all, or holds a corrupt save of the game or a companion (`repair` changes
     neither of the last two); SigilExistsError when Dolphin's GCI folder has no free name for a
-    new save. The last six name the save, member or files in `problem`. SigilInvalidArgError
+    new save, or a save on a shared volume that isn't the game's has a unit save's name (pass it in
+    `claimed` once the user says it is the game's). The last seven name the volume, save, member or files in `problem`. SigilInvalidArgError
     with `problem` set names an option the emulator has no default for that `options` lacks.
     """
-    return _sync(unit, game, core, content_path, save_root, listing, options, game_ids, state, mode, overwrite_local,
-                 claimed, companions, repair, profile, writes_parts, unit_name)
+    unit_buf = ffi.new("uint8_t[]", unit)
+    return _sync(lambda req, out: lib.sigil_restore(req, unit_buf, len(unit), out), game, core, content_path,
+                 save_root, listing, options, game_ids, state, overwrite_local, claimed, companions, repair, profile,
+                 writes_parts, unit_name)
+
+
+def restore_from(
+    unit_file: str | os.PathLike[str],
+    game: SigilResult,
+    core: str,
+    content_path: str,
+    save_root: str | os.PathLike[str],
+    *,
+    listing: Iterable[str] | None = None,
+    options: Mapping[str, str] | None = None,
+    game_ids: Iterable[str] = (),
+    state: bytes | None = None,
+    overwrite_local: bool = False,
+    claimed: Iterable[str] = (),
+    companions: Iterable[SigilCompanion] = (),
+    repair: bool = False,
+    profile: str | None = None,
+    writes_parts: bool = False,
+    unit_name: str | None = None,
+) -> SigilSyncResult:
+    """`restore`, with the unit read from the file `unit_file` instead of memory.
+
+    On a layout with profiles each member is read from the file in pieces, so no member and no
+    unit is held whole; other units are read whole, as `restore` reads them. Raises what `restore` raises, and SigilIOError when `unit_file` won't
+    open or read.
+    """
+    io = lib.sigil_io_open_file(os.fsencode(unit_file))
+    if io == ffi.NULL:
+        _raise_error(lib.SIGIL_ERR_IO)
+    try:
+        return _sync(lambda req, out: lib.sigil_restore_from(req, io, out), game, core, content_path, save_root,
+                     listing, options, game_ids, state, overwrite_local, claimed, companions, repair, profile,
+                     writes_parts, unit_name)
+    finally:
+        lib.sigil_io_close(io)
 
 
 def _card_entries(entries, count: int) -> tuple[SigilCardEntry, ...]:

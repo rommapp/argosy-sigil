@@ -143,12 +143,12 @@ typedef struct {
     sigil_save_option  options[2];
 } game;
 
-static void make_game(game *g, mem_root *root, const char *layout, const char *title_id, int mode) {
+static void make_game(game *g, mem_root *root, const char *layout, const char *title_id) {
     memset(g, 0, sizeof(*g));
     g->result.struct_version = SIGIL_RESULT_V3;
     g->result.platform = SIGIL_PLATFORM_DREAMCAST;
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", title_id);
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = "dc";
@@ -160,7 +160,6 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *t
     g->req.save.open_ctx = root;
     g->req.write = root_write;
     g->req.write_ctx = root;
-    g->req.mode = mode;
 }
 
 static void add_option(game *g, const char *key, const char *value) {
@@ -182,10 +181,10 @@ static void refresh(game *g, mem_root *root) {
 static void round_trip(const char *where, mem_root *root, const char *layout, const char *title_id, const char *opt_key,
                        const char *opt_value, const char *path, const char *want_artifact) {
     game g;
-    make_game(&g, root, layout, title_id, SIGIL_SYNC_MANAGED);
+    make_game(&g, root, layout, title_id);
     if (opt_key) add_option(&g, opt_key, opt_value);
     sigil_sync_result *r = NULL, *restored = NULL, *back = NULL;
-    if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data || r->holding) {
+    if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data || r->unowned_count) {
         fail(where, "collect from the game's own VMU failed");
     } else {
         if (strcmp(r->artifact, want_artifact) != 0) fail(where, "artifact name");
@@ -196,7 +195,7 @@ static void round_trip(const char *where, mem_root *root, const char *layout, co
             free(blank);
         }
         game fresh;
-        make_game(&fresh, &empty, layout, title_id, SIGIL_SYNC_MANAGED);
+        make_game(&fresh, &empty, layout, title_id);
         if (opt_key) add_option(&fresh, opt_key, opt_value);
         if (sigil_restore(&fresh.req, r->data, r->len, &restored) != SIGIL_OK || empty.count != 1) {
             fail(where, "restore into an empty root failed");
@@ -259,7 +258,7 @@ static void check_all_vmus_named(const char *where, const char *prefix) {
     root_put(&root, a1_path, a1, len);
     root_put(&root, b1_path, b1, other_len);
     game g;
-    make_game(&g, &root, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast", GAME_ID);
     add_option(&g, PER_GAME, "All VMUs");
     sigil_sync_result *r = NULL, *restored = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || r->shape != SIGIL_SAVE_SHAPE_MULTI || strcmp(r->artifact, STEM ".zip") != 0) {
@@ -273,7 +272,7 @@ static void check_all_vmus_named(const char *where, const char *prefix) {
         root_put(&back, a1_path, blank, VMU_CARD_SIZE);
         root_put(&back, b1_path, blank, VMU_CARD_SIZE);
         game fresh;
-        make_game(&fresh, &back, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+        make_game(&fresh, &back, "flycast", GAME_ID);
         add_option(&fresh, PER_GAME, "All VMUs");
         mem_file *fa = NULL, *fb = NULL;
         if (sigil_restore(&fresh.req, r->data, r->len, &restored) != SIGIL_OK || back.count != 2 ||
@@ -303,13 +302,13 @@ static void check_all_vmus(void) {
 static void expect_same_restore(const char *where, mem_root *root, const char *opt_value, const uint8_t *old,
                                 size_t old_len) {
     game g;
-    make_game(&g, root, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+    make_game(&g, root, "flycast", GAME_ID);
     add_option(&g, PER_GAME, opt_value);
     sigil_sync_result *unit = NULL, *ra = NULL, *rb = NULL;
     mem_root from_old = {0}, from_unit = {0};
     game a, b;
-    make_game(&a, &from_old, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
-    make_game(&b, &from_unit, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+    make_game(&a, &from_old, "flycast", GAME_ID);
+    make_game(&b, &from_unit, "flycast", GAME_ID);
     add_option(&a, PER_GAME, opt_value);
     add_option(&b, PER_GAME, opt_value);
     if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit->data) {
@@ -364,7 +363,7 @@ static void check_no_target(void) {
     root_put(&root, GAME_ID ".A1.bin", a1, len);
     root_put(&root, GAME_ID ".B1.bin", b1, other_len);
     game g;
-    make_game(&g, &root, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast", GAME_ID);
     add_option(&g, PER_GAME, "All VMUs");
     sigil_sync_result *unit = NULL, *r = NULL;
     if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit->data) {
@@ -372,7 +371,7 @@ static void check_no_target(void) {
     } else {
         mem_root other = {0};
         game a1_only;
-        make_game(&a1_only, &other, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+        make_game(&a1_only, &other, "flycast", GAME_ID);
         add_option(&a1_only, PER_GAME, "VMU A1");
         if (sigil_restore(&a1_only.req, unit->data, unit->len, &r) != SIGIL_ERR_NO_TARGET || !r ||
             strcmp(r->problem, "vmu_B1.bin") != 0 || other.writes != 0) {
@@ -387,6 +386,53 @@ static void check_no_target(void) {
     free(b1);
 }
 
+/* A game's saves on B1 alone travel as the raw VMU named vmu_B1.bin. Restore
+ * puts a raw VMU on the port its stored name places (the unit's name, a
+ * layout file's tail, RomM's tag in it or not) and on A1 when the name
+ * places nothing or there is none. */
+static void check_name_places_vmu(void) {
+    size_t len = 0;
+    uint8_t *vmu = sample("gundam-0079-flycast", &len);
+    if (!vmu) return;
+    mem_root root = {0};
+    root_put(&root, GAME_ID ".B1.bin", vmu, len);
+    game g;
+    make_game(&g, &root, "flycast", GAME_ID);
+    add_option(&g, PER_GAME, "All VMUs");
+    sigil_sync_result *unit = NULL;
+    if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit->data || unit->shape != SIGIL_SAVE_SHAPE_SINGLE ||
+        strcmp(unit->artifact, "vmu_B1.bin") != 0) {
+        fail("name places vmu", "saves on B1 alone aren't the raw VMU named vmu_B1.bin");
+    } else {
+        static const struct { const char *name; const char *path; } CASES[] = {
+            { "vmu_B1.bin", GAME_ID ".B1.bin" },
+            { "vmu_B1 [2026-12-16_10-00-00-123].bin", GAME_ID ".B1.bin" },
+            { "Gundam.B1.bin", GAME_ID ".B1.bin" },
+            { "vmu_save_B1.bin", GAME_ID ".B1.bin" },
+            { NULL, GAME_ID ".A1.bin" },
+            { "save.bin", GAME_ID ".A1.bin" },
+        };
+        for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+            mem_root empty = {0};
+            game fresh;
+            make_game(&fresh, &empty, "flycast", GAME_ID);
+            add_option(&fresh, PER_GAME, "All VMUs");
+            fresh.req.unit_name = CASES[i].name;
+            sigil_sync_result *r = NULL;
+            mem_file *f = NULL;
+            if (sigil_restore(&fresh.req, unit->data, unit->len, &r) != SIGIL_OK || empty.count != 1 ||
+                !(f = root_find(&empty, CASES[i].path)) || !same_save(f->data, vmu, GUNDAM_SAVE)) {
+                fail(CASES[i].name ? CASES[i].name : "(no name)", "the raw VMU didn't go to the port its name places");
+            }
+            sigil_sync_result_free(r);
+            root_free(&empty);
+        }
+    }
+    sigil_sync_result_free(unit);
+    root_free(&root);
+    free(vmu);
+}
+
 /* Under "VMU A1" only A1 is per game; a per-game B1 file there isn't the
  * game's. */
 static void check_a1_only(void) {
@@ -398,7 +444,7 @@ static void check_a1_only(void) {
     root_put(&root, GAME_ID ".A1.bin", a1, len);
     root_put(&root, GAME_ID ".B1.bin", b1, other_len);
     game g;
-    make_game(&g, &root, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast", GAME_ID);
     add_option(&g, PER_GAME, "VMU A1");
     sigil_sync_result *r = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || r->shape == SIGIL_SAVE_SHAPE_MULTI || !r->data ||
@@ -430,7 +476,7 @@ static void check_id_file_wins(void) {
         root_put(&root, CASES[i].id_path, gundam, len);
         root_put(&root, CASES[i].stem_path, nine, nine_len);
         game g;
-        make_game(&g, &root, CASES[i].layout, GAME_ID, SIGIL_SYNC_MANAGED);
+        make_game(&g, &root, CASES[i].layout, GAME_ID);
         if (CASES[i].key) add_option(&g, CASES[i].key, CASES[i].value);
         sigil_sync_result *r = NULL, *restored = NULL;
         mem_file *f = NULL;
@@ -466,7 +512,7 @@ static void check_unwritten_fat(void) {
     mem_root root = {0};
     root_put(&root, "T1212N.A1.bin", vmu, len);
     game g;
-    make_game(&g, &root, "flycast", "T1212N", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast", "T1212N");
     add_option(&g, PER_GAME, "VMU A1");
     sigil_sync_result *r = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_ERR_DAMAGED || !r || strcmp(r->problem, "T1212N.A1.bin") != 0) {
@@ -488,7 +534,7 @@ static void check_identity(void) {
     mem_root root = {0};
     sigil_sync_result *first = NULL, *same = NULL, *other = NULL;
     game g;
-    make_game(&g, &root, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast", GAME_ID);
     add_option(&g, PER_GAME, "VMU A1");
     root_put(&root, GAME_ID ".A1.bin", vmu, len);
     refresh(&g, &root);
@@ -526,7 +572,7 @@ static void check_faulty_write(void) {
     mem_root root = {0};
     root_put(&root, GAME_ID ".A1.bin", vmu, len);
     game g;
-    make_game(&g, &root, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast", GAME_ID);
     add_option(&g, PER_GAME, "VMU A1");
     sigil_sync_result *r = NULL, *restored = NULL;
     uint32_t first = 0, blocks = 0;
@@ -537,7 +583,7 @@ static void check_faulty_write(void) {
         empty.corrupt_write = 1;
         empty.corrupt_at = (size_t)first * VMU_BLOCK_SIZE + 64u;
         game fresh;
-        make_game(&fresh, &empty, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+        make_game(&fresh, &empty, "flycast", GAME_ID);
         add_option(&fresh, PER_GAME, "VMU A1");
         if (sigil_restore(&fresh.req, r->data, r->len, &restored) != SIGIL_ERR_IO) {
             fail("dreamcast faulty write", "a VMU that read back wrong passed the restore");
@@ -551,8 +597,8 @@ static void check_faulty_write(void) {
 }
 
 /* flycast's default shares vmu_save_A1.bin across games: saves no one
- * claimed are held back, a claim makes the unit, and a swap leaves the
- * claimed save alone on the VMU. */
+ * claimed are named for a claim, a claim makes the unit, and a restore of
+ * it keeps every other save on the VMU. */
 static void check_shared_a1(void) {
     size_t len = 0;
     uint8_t *shared = sample("vmu-a1-nine-games", &len);
@@ -560,11 +606,10 @@ static void check_shared_a1(void) {
     mem_root root = {0};
     root_put(&root, "vmu_save_A1.bin", shared, len);
     game g;
-    make_game(&g, &root, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast", GAME_ID);
     sigil_sync_result *held = NULL, *claimed = NULL, *r = NULL;
-    if (sigil_collect(&g.req, &held) != SIGIL_OK || held->data || !held->holding ||
-        held->unowned_count != entry_count(shared, len)) {
-        fail("flycast shared", "the shared VMU wasn't held back");
+    if (sigil_collect(&g.req, &held) != SIGIL_OK || held->data || held->unowned_count != entry_count(shared, len)) {
+        fail("flycast shared", "the shared VMU's saves weren't named for a claim");
     } else {
         char name[SIGIL_CARD_NAME_MAX];
         snprintf(name, sizeof(name), "%s", held->unowned[0]);
@@ -578,12 +623,12 @@ static void check_shared_a1(void) {
             g.req.claimed_count = 0;
             g.req.state = claimed->state;
             g.req.state_len = claimed->state_len;
-            if (sigil_restore(&g.req, claimed->data, claimed->len, &r) != SIGIL_OK || root.writes != 1) {
-                fail("flycast shared", "the swap failed");
+            if (sigil_restore(&g.req, claimed->data, claimed->len, &r) != SIGIL_OK) {
+                fail("flycast shared", "the restore failed");
             } else {
                 mem_file *f = root_find(&root, "vmu_save_A1.bin");
-                if (entry_count(f->data, f->len) != 1 || !has_name(f->data, f->len, name)) {
-                    fail("flycast shared", "the swapped VMU doesn't hold the claimed save alone");
+                if (entry_count(f->data, f->len) != entry_count(shared, len) || !has_name(f->data, f->len, name)) {
+                    fail("flycast shared", "the restored VMU lost the claimed save or another game's");
                 }
             }
         }
@@ -596,8 +641,8 @@ static void check_shared_a1(void) {
 }
 
 /* A VMU formatted with more user blocks than a stock one keeps them across
- * a managed swap: the swapped VMU is laid out as the one it replaces. */
-static void check_swap_keeps_layout(void) {
+ * a restore, with every save on it. */
+static void check_restore_keeps_layout(void) {
     size_t len = 0;
     uint8_t *vmu = sample("extended-blocks-vmu", &len);
     if (!vmu) return;
@@ -605,7 +650,7 @@ static void check_swap_keeps_layout(void) {
     mem_root root = {0};
     root_put(&root, "vmu_save_A1.bin", vmu, len);
     game g;
-    make_game(&g, &root, "flycast", GAME_ID, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast", GAME_ID);
     static const char *const CLAIM[] = { "VMUTOOL__OPT" };
     g.req.claimed = CLAIM;
     g.req.claimed_count = 1;
@@ -622,8 +667,8 @@ static void check_swap_keeps_layout(void) {
         if (sigil_restore(&g.req, edited, VMU_CARD_SIZE, &restored) != SIGIL_OK || root.writes != 1 ||
             !(f = root_find(&root, "vmu_save_A1.bin")) ||
             sigil_dreamcast_card_list(f->data, &after) != SIGIL_OK || after->total_blocks != before->total_blocks ||
-            after->entry_count != 1) {
-            fail("swap layout", "the swapped VMU lost the user blocks the one it replaced had");
+            after->entry_count != before->entry_count) {
+            fail("swap layout", "the restored VMU lost its user blocks or a save");
         }
     }
     sigil_card_listing_free(after);
@@ -657,18 +702,18 @@ static void check_standalone(void) {
     if (!vmu) return;
     root_put(&root, "vmu_save_A1.bin", vmu, len);
     game g;
-    make_game(&g, &root, "flycast_standalone", GAME_ID, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast_standalone", GAME_ID);
     add_option(&g, "PerGameVmu", "no");
     sigil_sync_result *r = NULL;
-    if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->holding) fail("flycast standalone shared", "the shared A1 wasn't read as shared");
+    if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->unowned_count) fail("flycast standalone shared", "the shared A1 wasn't read as shared");
     sigil_sync_result_free(r);
     root_free(&root);
     free(vmu);
 }
 
 /* Standalone flycast's per-game A1 beside the shared B1: the unit is A1, the
- * other games' saves on B1 come back in the holding unit under B1, and a
- * managed restore swaps B1 for an empty VMU. */
+ * other games' saves on B1 are named for a claim, and a restore writes A1
+ * and leaves B1 as it was. */
 static void check_standalone_shared_b1(void) {
     size_t len = 0, nine_len = 0;
     uint8_t *vmu = sample("gundam-0079-flycast", &len);
@@ -680,12 +725,10 @@ static void check_standalone_shared_b1(void) {
     root_put(&root, GAME_ID "_vmu_save_A1.bin", vmu, len);
     root_put(&root, "vmu_save_B1.bin", nine, nine_len);
     game g;
-    make_game(&g, &root, "flycast_standalone", GAME_ID, SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast_standalone", GAME_ID);
     if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data || strcmp(r->artifact, "vmu_A1.bin") != 0 ||
-        entry_count(r->data, r->len) != 1 || r->unowned_count != entry_count(nine, nine_len) ||
-        zip_count(r->holding, r->holding_len) != 1 ||
-        !member_holds(r->holding, r->holding_len, "vmu_B1.bin", "PJUSTICE_SYS", GUNDAM_SAVE)) {
-        fail("flycast standalone B1", "the unit isn't A1 alone with B1's saves held back under B1");
+        entry_count(r->data, r->len) != 1 || r->unowned_count != entry_count(nine, nine_len)) {
+        fail("flycast standalone B1", "the unit isn't A1 alone with B1's saves named for a claim");
         goto done;
     }
     g.req.state = r->state;
@@ -693,8 +736,8 @@ static void check_standalone_shared_b1(void) {
     mem_file *a1 = NULL, *b1 = NULL;
     if (sigil_restore(&g.req, edited, VMU_CARD_SIZE, &restored) != SIGIL_OK ||
         !(a1 = root_find(&root, GAME_ID "_vmu_save_A1.bin")) || !same_save(a1->data, edited, GUNDAM_SAVE) ||
-        !(b1 = root_find(&root, "vmu_save_B1.bin")) || entry_count(b1->data, b1->len) != 0) {
-        fail("flycast standalone B1", "restore didn't write A1 and swap B1 empty");
+        !(b1 = root_find(&root, "vmu_save_B1.bin")) || b1->len != nine_len || memcmp(b1->data, nine, nine_len) != 0) {
+        fail("flycast standalone B1", "restore didn't write A1 and leave B1 as it was");
     }
 done:
     sigil_sync_result_free(restored);
@@ -705,8 +748,6 @@ done:
     free(vmu);
 }
 
-/* Unmanaged into the shared A1: the name table gives Gundam its save, and a
- * restore replaces that save and keeps every other game's. */
 /* A data file of `blocks` zero blocks named `name`, laid out like `like`. */
 static uint8_t *filler_dci(const uint8_t *like, uint32_t blocks, const char *name, size_t *len) {
     *len = sigil_dreamcast_dci_size(blocks);
@@ -741,7 +782,7 @@ static void check_no_space(void) {
     if (!filled) { fail("dreamcast no space", "setup failed"); goto done; }
     root_put(&root, "vmu_save_A1.bin", filled, VMU_CARD_SIZE);
     game g;
-    make_game(&g, &root, "flycast", GAME_ID, SIGIL_SYNC_UNMANAGED);
+    make_game(&g, &root, "flycast", GAME_ID);
     if (sigil_collect(&g.req, &seen) != SIGIL_OK) { fail("dreamcast no space", "setup collect failed"); goto done; }
     g.req.state = seen->state;
     g.req.state_len = seen->state_len;
@@ -760,7 +801,9 @@ done:
     free(vmu);
 }
 
-static void check_unmanaged(void) {
+/* Into the shared A1: the name table gives Gundam its save, and a restore
+ * replaces that save and keeps every other game's. */
+static void check_shared_inject(void) {
     size_t len = 0, nine_len = 0, dci_len = 0;
     uint8_t *vmu = sample("gundam-0079-flycast", &len);
     uint8_t *nine = sample("vmu-a1-nine-games", &nine_len);
@@ -770,22 +813,22 @@ static void check_unmanaged(void) {
     mem_root root = {0};
     sigil_sync_result *seen = NULL, *r = NULL;
     mem_file *f = NULL;
-    if (!shared || !edited) { fail("dreamcast unmanaged", "setup failed"); goto done; }
+    if (!shared || !edited) { fail("dreamcast shared inject", "setup failed"); goto done; }
     root_put(&root, "vmu_save_A1.bin", shared, VMU_CARD_SIZE);
     game g;
-    make_game(&g, &root, "flycast", GAME_ID, SIGIL_SYNC_UNMANAGED);
+    make_game(&g, &root, "flycast", GAME_ID);
     if (sigil_collect(&g.req, &seen) != SIGIL_OK || !seen->data || entry_count(seen->data, seen->len) != 1 ||
         !has_name(seen->data, seen->len, GUNDAM_SAVE)) {
-        fail("dreamcast unmanaged", "collect didn't take Gundam's save alone");
+        fail("dreamcast shared inject", "collect didn't take Gundam's save alone");
         goto done;
     }
     g.req.state = seen->state;
     g.req.state_len = seen->state_len;
     if (sigil_restore(&g.req, edited, VMU_CARD_SIZE, &r) != SIGIL_OK || !(f = root_find(&root, "vmu_save_A1.bin"))) {
-        fail("dreamcast unmanaged", "restore failed");
+        fail("dreamcast shared inject", "restore failed");
     } else if (entry_count(f->data, f->len) != entry_count(nine, nine_len) + 1 || !same_save(f->data, edited, GUNDAM_SAVE) ||
                !same_save(f->data, nine, "PJUSTICE_SYS") || !same_save(f->data, nine, "R2RUMBLE.001")) {
-        fail("dreamcast unmanaged", "Gundam's save wasn't replaced, or another game's save changed");
+        fail("dreamcast shared inject", "Gundam's save wasn't replaced, or another game's save changed");
     }
 done:
     sigil_sync_result_free(r);
@@ -806,7 +849,7 @@ static void check_name_table(void) {
     mem_root root = {0};
     root_put(&root, "vmu_save_A1.bin", vmu, len);
     game g;
-    make_game(&g, &root, "flycast", "T13301N", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast", "T13301N");
     sigil_sync_result *r = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data || !has_name(r->data, r->len, GUNDAM_SAVE)) {
         fail("dreamcast name table", "Gundam's save on the shared VMU wasn't given to it");
@@ -819,7 +862,7 @@ static void check_name_table(void) {
     uint8_t *nine = sample("vmu-a1-nine-games", &nine_len);
     if (!nine) return;
     root_put(&root, "vmu_save_A1.bin", nine, nine_len);
-    make_game(&g, &root, "flycast", "T1219N", SIGIL_SYNC_MANAGED);
+    make_game(&g, &root, "flycast", "T1219N");
     r = NULL;
     if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data || entry_count(r->data, r->len) != 1 ||
         !has_name(r->data, r->len, "PJUSTICE_SYS") || r->unowned_count != entry_count(nine, nine_len) - 1) {
@@ -847,6 +890,7 @@ int main(void) {
     check_argosy_uploads();
     check_a1_only();
     check_no_target();
+    check_name_places_vmu();
     check_id_file_wins();
     check_unwritten_fat();
     check_identity();
@@ -854,8 +898,8 @@ int main(void) {
     check_shared_a1();
     check_standalone();
     check_standalone_shared_b1();
-    check_unmanaged();
-    check_swap_keeps_layout();
+    check_shared_inject();
+    check_restore_keeps_layout();
     check_name_table();
     check_no_space();
 

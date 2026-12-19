@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -21,11 +22,12 @@ int platformFromSlug(String slug) => using((arena) => sigil.sigil_platform_from_
 /// The canonical slug of a platform value; "auto" for one sigil doesn't know.
 String platformToSlug(int platform) => readString(sigil.sigil_platform_to_slug(platform));
 
-SigilException _error(int code, {String problem = '', List<SigilProfile> profiles = const [], int blocksShort = 0}) {
+SigilException _error(int code,
+    {String problem = '', List<SigilProfile> profiles = const [], int blocksShort = 0, Uint8List? state}) {
   final message = readString(sigil.sigil_strerror(code));
   return switch (code) {
     SIGIL_ERR_INVALID_ARG => SigilInvalidArgException(code, message, problem: problem, profiles: profiles),
-    SIGIL_ERR_IO => SigilIoException(code, message, problem: problem, profiles: profiles),
+    SIGIL_ERR_IO => SigilIoException(code, message, problem: problem, profiles: profiles, state: state),
     SIGIL_ERR_UNKNOWN_PLATFORM => SigilUnknownPlatformException(code, message, problem: problem, profiles: profiles),
     SIGIL_ERR_UNSUPPORTED_FORMAT =>
       SigilUnsupportedFormatException(code, message, problem: problem, profiles: profiles),
@@ -63,6 +65,7 @@ Uint8List loadHeaderKeyFromProdKeys(String path) => using((arena) {
 /// .zip needs one. When the binary gives nothing, the file name is scanned
 /// unless [filenameFallback] is false; [SigilResult.source] reports which.
 /// [headerKey] wins over [prodKeysText], which wins over [prodKeysPath].
+/// An .m3u playlist of a disc platform gives its first disc's result.
 /// docs/quickstart-guides/dart.md defines every input.
 SigilResult extract(
   String path, {
@@ -74,36 +77,74 @@ SigilResult extract(
   bool allow3dsHomebrew = false,
 }) =>
     using((arena) {
-      final options = arena<sigil_options>();
-      options.ref.struct_version = SIGIL_OPTIONS_V1;
-      options.ref.flags = (filenameFallback ? SIGIL_FLAG_FILENAME_FALLBACK : 0) |
-          (allow3dsHomebrew ? SIGIL_FLAG_3DS_ALLOW_HOMEBREW : 0);
-      if (headerKey != null || prodKeysPath != null || prodKeysText != null) {
-        final support = arena<sigil_support>();
-        support.ref.struct_version = SIGIL_SUPPORT_V1;
-        if (headerKey != null) {
-          if (headerKey.length != 32) {
-            throw ArgumentError.value(headerKey.length, 'headerKey', 'must be 32 bytes');
-          }
-          support.ref.switch_header_key = arena.bytes(headerKey);
-        }
-        if (prodKeysPath != null) support.ref.switch_prod_keys_path = arena.string(prodKeysPath);
-        if (prodKeysText != null) {
-          final text = prodKeysText.toNativeUtf8(allocator: arena);
-          support.ref.switch_prod_keys_text = text.cast();
-          support.ref.switch_prod_keys_text_len = text.length;
-        }
-        options.ref.support = support;
-      }
+      final options =
+          _extractOptions(arena, prodKeysPath, prodKeysText, headerKey, filenameFallback, allow3dsHomebrew);
       final result = arena<sigil_result>();
       result.ref.struct_version = SIGIL_RESULT_V4;
       _check(sigil.sigil_extract_from_path(arena.string(path), platformFromSlug(platform), options, result));
       return _resultOf(result.ref);
     });
 
+/// One result per disc an .m3u playlist lists, in its order, and one result
+/// for any other path. The first is what [extract] gives, and its exception
+/// is thrown. A later disc that can't be read gives a result with platform
+/// "auto" and every id empty. Pass every non-empty [SigilResult.titleId] in
+/// `gameIds`.
+List<SigilResult> extractDiscs(
+  String path, {
+  String platform = 'auto',
+  String? prodKeysPath,
+  String? prodKeysText,
+  Uint8List? headerKey,
+  bool filenameFallback = true,
+  bool allow3dsHomebrew = false,
+}) =>
+    using((arena) {
+      final options =
+          _extractOptions(arena, prodKeysPath, prodKeysText, headerKey, filenameFallback, allow3dsHomebrew);
+      final out = arena<Pointer<sigil_result>>();
+      final count = arena<Size>();
+      _check(sigil.sigil_extract_discs(arena.string(path), platformFromSlug(platform), options, out, count));
+      try {
+        return [
+          for (var i = 0; i < count.value; i++) _resultOf(out.value[i]),
+        ];
+      } finally {
+        sigil.sigil_discs_free(out.value);
+      }
+    });
+
+Pointer<sigil_options> _extractOptions(Arena arena, String? prodKeysPath, String? prodKeysText,
+    Uint8List? headerKey, bool filenameFallback, bool allow3dsHomebrew) {
+  final options = arena<sigil_options>();
+  options.ref.struct_version = SIGIL_OPTIONS_V1;
+  options.ref.flags = (filenameFallback ? SIGIL_FLAG_FILENAME_FALLBACK : 0) |
+      (allow3dsHomebrew ? SIGIL_FLAG_3DS_ALLOW_HOMEBREW : 0);
+  if (headerKey != null || prodKeysPath != null || prodKeysText != null) {
+    final support = arena<sigil_support>();
+    support.ref.struct_version = SIGIL_SUPPORT_V1;
+    if (headerKey != null) {
+      if (headerKey.length != 32) {
+        throw ArgumentError.value(headerKey.length, 'headerKey', 'must be 32 bytes');
+      }
+      support.ref.switch_header_key = arena.bytes(headerKey);
+    }
+    if (prodKeysPath != null) support.ref.switch_prod_keys_path = arena.string(prodKeysPath);
+    if (prodKeysText != null) {
+      final text = prodKeysText.toNativeUtf8(allocator: arena);
+      support.ref.switch_prod_keys_text = text.cast();
+      support.ref.switch_prod_keys_text_len = text.length;
+    }
+    options.ref.support = support;
+  }
+  return options;
+}
+
 /// The result for a game whose id is already known, such as a library's
 /// stored serial. [gameId] is the whole id in the form a file name carries it
-/// ("SLUS-20152", "ULUS10064", a 16-hex title id); [SigilResult.source] is
+/// ("SLUS-20152", "ULUS10064", a 16-hex title id), or for Saturn and Sega CD
+/// the [SigilResult.titleId] their disc gives, as written ("T-17701G",
+/// "G-6005-00"); [SigilResult.source] is
 /// [SigilSource.id]. Throws [SigilNotFoundException] for an id the platform's
 /// pattern doesn't read in full, [SigilUnknownPlatformException] for "auto".
 SigilResult resultFromId(String platform, String gameId) => using((arena) {
@@ -193,18 +234,13 @@ SigilLayout _layout(sigil_layout_info info) => SigilLayout(
 /// core whose saves aren't kept per profile.
 List<SigilProfile> listProfiles(String core, String saveRoot) {
   final (root, _) = _rooted(core, saveRoot, null);
-  final listing = listSaveRoot(root, core);
-  final io = SaveRootIo(root);
-  try {
-    return using((arena) {
-      final request = arena<sigil_save_request>();
-      request.ref
-        ..struct_version = SIGIL_SAVE_REQUEST_V1
-        ..layout = arena.string(core)
-        ..listing = arena.strings(listing)
-        ..listing_count = listing.length
-        ..root_path = arena.string(root)
-        ..open = io.open.nativeFunction;
+  return using((arena) {
+    final request = arena<sigil_save_request>();
+    request.ref
+      ..struct_version = SIGIL_SAVE_REQUEST_V1
+      ..layout = arena.string(core);
+    final folder = _SaveFolder.open(root, request);
+    try {
       final out = arena<Pointer<sigil_save_profile>>();
       final count = arena<Size>();
       _check(sigil.sigil_save_profiles(request, out, count));
@@ -213,11 +249,53 @@ List<SigilProfile> listProfiles(String core, String saveRoot) {
       } finally {
         sigil.sigil_save_profiles_free(out.value);
       }
-    });
-  } finally {
-    io.close();
-  }
+    } finally {
+      folder.close();
+    }
+  });
 }
+
+/// A folder opened as a save root by sigil_save_folder_open or
+/// sigil_sync_folder_open: they list it into a request that holds no listing
+/// and fill the callbacks that read and write it. The listing and callbacks
+/// stay valid until [close].
+class _SaveFolder {
+  _SaveFolder._(this._folder);
+
+  final Pointer<sigil_save_folder> _folder;
+
+  static _SaveFolder open(String root, Pointer<sigil_save_request> request) => using((arena) {
+        final out = arena<Pointer<sigil_save_folder>>();
+        _check(sigil.sigil_save_folder_open(arena.string(root), request, out));
+        return _SaveFolder._(out.value);
+      });
+
+  static _SaveFolder openSync(String root, Pointer<sigil_sync_request> request) => using((arena) {
+        final out = arena<Pointer<sigil_save_folder>>();
+        _check(sigil.sigil_sync_folder_open(arena.string(root), request, out));
+        return _SaveFolder._(out.value);
+      });
+
+  void close() => sigil.sigil_save_folder_free(_folder);
+}
+
+/// Root-relative paths of the files directly in [root] plus those under the
+/// layout's subfolders, twelve levels deep. On a layout with profiles whose
+/// base sits below [root], the subfolders under each such base. A symbolic
+/// link leading outside [root] is left out; sigil.h, "Save folders", has the
+/// rules.
+List<String> listSaveRoot(String root, String core) => using((arena) {
+      final request = arena<sigil_save_request>();
+      request.ref
+        ..struct_version = SIGIL_SAVE_REQUEST_V1
+        ..layout = arena.string(core);
+      final folder = _SaveFolder.open(root, request);
+      try {
+        return [for (var i = 0; i < request.ref.listing_count; i++) readString(request.ref.listing[i])];
+      } finally {
+        folder.close();
+      }
+    });
 
 List<SigilProfile> _profiles(Pointer<sigil_save_profile> profiles, int count) => [
       for (var i = 0; i < count; i++)
@@ -263,14 +341,15 @@ List<String> _fixedStrings(
 }
 
 /// Fills [request] for [game] running under [core]; every buffer it points
-/// at belongs to [arena].
+/// at belongs to [arena]. A null [listing] leaves the listing to the save
+/// folder that opens [root].
 void _fillSaveRequest(
   Arena arena,
   sigil_save_request request,
   SigilResult game,
   String core,
   String contentPath,
-  List<String> listing,
+  List<String>? listing,
   Map<String, String>? options,
   String? root,
   String? profile,
@@ -304,11 +383,14 @@ void _fillSaveRequest(
     ..features = game.features
     ..options = optionArray
     ..option_count = entries.length
-    ..listing = arena.strings(listing)
-    ..listing_count = listing.length
     ..root_path = arena.stringOrNull(root)
     ..profile = arena.stringOrNull(profile)
     ..n64_goodname = game.n64Goodname.isEmpty ? nullptr : arena.string(game.n64Goodname);
+  if (listing != null) {
+    request
+      ..listing = arena.strings(listing)
+      ..listing_count = listing.length;
+  }
 }
 
 /// The files under a save root that belong to [game] when [core] runs
@@ -327,13 +409,13 @@ SigilSaveUnit locateSaves(
 }) {
   String? root;
   if (saveRoot != null) (root, profile) = _rooted(core, saveRoot, profile);
-  final files = listing ?? (root != null ? listSaveRoot(root, core) : const <String>[]);
-  final io = root != null && layoutTop(core) != null ? SaveRootIo(root) : null;
-  try {
-    return using((arena) {
-      final request = arena<sigil_save_request>();
-      _fillSaveRequest(arena, request.ref, game, core, contentPath, files, options, root, profile);
-      if (io != null) request.ref.open = io.open.nativeFunction;
+  final files = listing ?? (root == null ? const <String>[] : null);
+  return using((arena) {
+    final request = arena<sigil_save_request>();
+    _fillSaveRequest(arena, request.ref, game, core, contentPath, files, options, root, profile);
+    final folder = root != null ? _SaveFolder.open(root, request) : null;
+    try {
+      if (layoutTop(core) == null) request.ref.open = nullptr;
       final out = arena<Pointer<sigil_save_unit>>();
       _check(sigil.sigil_save_resolve(request, out));
       final unit = out.value.ref;
@@ -352,10 +434,10 @@ SigilSaveUnit locateSaves(
       } finally {
         sigil.sigil_save_unit_free(out.value);
       }
-    });
-  } finally {
-    io?.close();
-  }
+    } finally {
+      folder?.close();
+    }
+  });
 }
 
 /// [saves] with [SigilSaveUnit.contentHash] and [SigilSaveUnit.identityHash]
@@ -363,30 +445,34 @@ SigilSaveUnit locateSaves(
 /// member can't be opened.
 SigilSaveUnit hashSaves(SigilSaveUnit saves, String saveRoot) {
   if (saves.members.isEmpty) return saves;
-  final io = SaveRootIo(saveRoot);
-  try {
-    return using((arena) {
-      final members = arena<sigil_save_member>(saves.members.length);
-      for (var i = 0; i < saves.members.length; i++) {
-        writeChars(members[i].path, SIGIL_SAVE_PATH_MAX, saves.members[i].path);
-        writeChars(members[i].entry, SIGIL_SAVE_ENTRY_MAX, saves.members[i].entry);
-        members[i]
-          ..role = saves.members[i].role.code
-          ..present = 1;
-      }
-      final unit = arena<sigil_save_unit>();
-      unit.ref
-        ..struct_version = SIGIL_SAVE_UNIT_V1
-        ..shape = saves.shape.code
-        ..members = members
-        ..member_count = saves.members.length;
-      writeChars(unit.ref.key, SIGIL_SAVE_ENTRY_MAX, saves.key);
-      _check(sigil.sigil_save_hash(unit, io.open.nativeFunction, nullptr));
-      return saves.withHashes(readChars(unit.ref.content_hash, 33), readChars(unit.ref.identity_hash, 33));
-    });
-  } finally {
-    io.close();
-  }
+  return using((arena) {
+    final members = arena<sigil_save_member>(saves.members.length);
+    for (var i = 0; i < saves.members.length; i++) {
+      writeChars(members[i].path, SIGIL_SAVE_PATH_MAX, saves.members[i].path);
+      writeChars(members[i].entry, SIGIL_SAVE_ENTRY_MAX, saves.members[i].entry);
+      members[i]
+        ..role = saves.members[i].role.code
+        ..present = 1;
+    }
+    final unit = arena<sigil_save_unit>();
+    unit.ref
+      ..struct_version = SIGIL_SAVE_UNIT_V1
+      ..shape = saves.shape.code
+      ..members = members
+      ..member_count = saves.members.length;
+    writeChars(unit.ref.key, SIGIL_SAVE_ENTRY_MAX, saves.key);
+    final request = arena<sigil_save_request>();
+    request.ref
+      ..struct_version = SIGIL_SAVE_REQUEST_V1
+      ..listing = arena.strings(const []);
+    final folder = _SaveFolder.open(saveRoot, request);
+    try {
+      _check(sigil.sigil_save_hash(unit, request.ref.open, request.ref.open_ctx));
+    } finally {
+      folder.close();
+    }
+    return saves.withHashes(readChars(unit.ref.content_hash, 33), readChars(unit.ref.identity_hash, 33));
+  });
 }
 
 /// The identity hash collect and restore give [unit], a unit as RomM stores
@@ -398,8 +484,12 @@ String unitIdentity(String platform, int features, Uint8List unit) => using((are
       return readString(out, 33);
     });
 
+/// Runs one collect or restore on a filled request.
+typedef _SyncCall = int Function(
+    Arena arena, Pointer<sigil_sync_request> request, Pointer<Pointer<sigil_sync_result>> out);
+
 SigilSyncResult _sync(
-  Uint8List? unit,
+  _SyncCall call,
   SigilResult game,
   String core,
   String contentPath,
@@ -408,7 +498,6 @@ SigilSyncResult _sync(
   required Map<String, String>? options,
   required List<String> gameIds,
   required Uint8List? state,
-  required SigilSyncMode mode,
   required bool overwriteLocal,
   required List<String> claimed,
   required List<SigilCompanion> companions,
@@ -418,39 +507,27 @@ SigilSyncResult _sync(
   String? unitName,
 }) {
   final (root, picked) = _rooted(core, saveRoot, profile);
-  final files = listing ?? listSaveRoot(root, core);
-  final io = SaveRootIo(root);
-  try {
-    return using((arena) {
-      final request = arena<sigil_sync_request>();
-      final r = request.ref;
-      r.struct_version = SIGIL_SYNC_REQUEST_V2;
-      _fillSaveRequest(arena, r.save, game, core, contentPath, files, options, root, picked);
-      if (unitName != null && unitName.isNotEmpty) {
-        r
-          ..struct_version = SIGIL_SYNC_REQUEST_V4
-          ..unit_name = arena.string(unitName);
-      }
+  return using((arena) {
+    final request = arena<sigil_sync_request>();
+    final r = request.ref;
+    r.struct_version = SIGIL_SYNC_REQUEST_V5;
+    _fillSaveRequest(arena, r.save, game, core, contentPath, listing, options, root, picked);
+    final folder = _SaveFolder.openSync(root, request);
+    try {
+      if (unitName != null && unitName.isNotEmpty) r.unit_name = arena.string(unitName);
       r
         ..game_ids = arena.strings(gameIds)
         ..game_id_count = gameIds.length
         ..claimed = arena.names(claimed)
         ..claimed_count = claimed.length
-        ..mode = mode.code
         ..overwrite_local = overwriteLocal ? 1 : 0
         ..repair = repair ? 1 : 0;
       if (companions.isNotEmpty) {
         final array = arena<sigil_sync_companion>(companions.length);
         for (var i = 0; i < companions.length; i++) {
-          final companionUnit = companions[i].unit;
           array[i]
             ..game_ids = arena.strings(companions[i].gameIds)
             ..game_id_count = companions[i].gameIds.length;
-          if (companionUnit != null) {
-            array[i]
-              ..unit = arena.bytes(companionUnit)
-              ..unit_len = companionUnit.length;
-          }
         }
         r
           ..companions = array
@@ -461,16 +538,10 @@ SigilSyncResult _sync(
           ..state = arena.bytes(state)
           ..state_len = state.length;
       }
-      r.save.open = io.open.nativeFunction;
-      r
-        ..write = io.write.nativeFunction
-        ..remove = io.remove.nativeFunction
-        ..write_at = writesParts ? io.writeAt.nativeFunction : nullptr;
+      if (!writesParts) r.write_at = nullptr;
 
       final out = arena<Pointer<sigil_sync_result>>();
-      final rc = unit == null
-          ? sigil.sigil_collect(request, out)
-          : sigil.sigil_restore(request, arena.bytes(unit), unit.length, out);
+      final rc = call(arena, request, out);
       final result = out.value;
       try {
         if (rc != SIGIL_OK) {
@@ -480,6 +551,7 @@ SigilSyncResult _sync(
             problem: readNameChars(result.ref.problem, SIGIL_SAVE_PATH_MAX),
             profiles: _profiles(result.ref.profiles, result.ref.profile_count),
             blocksShort: result.ref.blocks_short,
+            state: copyBytes(result.ref.state, result.ref.state_len),
           );
         }
         final s = result.ref;
@@ -491,37 +563,32 @@ SigilSyncResult _sync(
           identityHash: readChars(s.identity_hash, 33),
           changed: s.changed != 0,
           state: copyBytes(s.state, s.state_len) ?? Uint8List(0),
-          holding: copyBytes(s.holding, s.holding_len),
           unowned: _fixedStrings(s.unowned, s.unowned_count, SIGIL_CARD_NAME_MAX, readName),
           unownedChanged: s.unowned_changed,
           restoreAgain: s.restore_again != 0,
-          companions: [
-            for (var i = 0; i < s.companion_count; i++)
-              SigilCompanionResult(
-                data: copyBytes(s.companions[i].data, s.companions[i].len),
-                contentHash: readChars(s.companions[i].content_hash, 33),
-                identityHash: readChars(s.companions[i].identity_hash, 33),
-                changed: s.companions[i].changed != 0,
-              ),
+          otherIds: [
+            for (var i = 0; i < s.other_id_count; i++)
+              SigilOtherId(id: readChars(s.other_ids[i].id, SIGIL_CARD_OWNER_MAX), saves: s.other_ids[i].saves),
           ],
           profiles: _profiles(s.profiles, s.profile_count),
           profile: readChars(s.profile, SIGIL_PROFILE_ID_MAX),
           alternates: _alternates(s.alternates, s.alternate_count),
           hardcoreMarker: s.hardcore_marker != 0,
           makerProfile: readChars(s.maker_profile, SIGIL_PROFILE_ID_MAX),
+          unitSize: s.unit_size,
         );
       } finally {
         if (result != nullptr) sigil.sigil_sync_result_free(result);
       }
-    });
-  } finally {
-    io.close();
-  }
+    } finally {
+      folder.close();
+    }
+  });
 }
 
 /// [game]'s saves under [saveRoot] gathered into the unit that travels to
-/// RomM. Store the returned state once the unit, `holding` and each changed
-/// companion unit reached RomM. Throws [SigilDamagedException],
+/// RomM, each companion's saves on a card carried beside them. Store the
+/// returned state once the unit reached RomM. Throws [SigilDamagedException],
 /// [SigilAmbiguousException], [SigilIoException] and
 /// [SigilInvalidArgException] naming an option as [restore] does.
 /// docs/quickstart-guides/dart.md defines every input.
@@ -537,18 +604,16 @@ SigilSyncResult collect(
   Map<String, String>? options,
   List<String> gameIds = const [],
   Uint8List? state,
-  SigilSyncMode mode = SigilSyncMode.managed,
   List<String> claimed = const [],
   List<SigilCompanion> companions = const [],
   bool repair = false,
   String? profile,
 }) =>
-    _sync(null, game, core, contentPath, saveRoot,
+    _sync((arena, request, out) => sigil.sigil_collect(request, out), game, core, contentPath, saveRoot,
         listing: listing,
         options: options,
         gameIds: gameIds,
         state: state,
-        mode: mode,
         overwriteLocal: false,
         claimed: claimed,
         companions: companions,
@@ -556,35 +621,148 @@ SigilSyncResult collect(
         profile: profile,
         writesParts: false);
 
-/// Puts [unit], and each companion's unit given, back under [saveRoot] and
-/// reads them back. Files are written whole, each through a temporary file
-/// renamed over it. With [writesParts], a file every game's saves sit in (an
+/// The file a running [collectTo] writes the unit to. sigil calls the sink
+/// on the calling thread, inside the collect, so one isolate has at most one.
+RandomAccessFile? _unitFile;
+
+int _unitFileWriteAt(Pointer<Void> ctx, int offset, Pointer<Void> data, int len) {
+  try {
+    _unitFile!
+      ..setPositionSync(offset)
+      ..writeFromSync(data.cast<Uint8>().asTypedList(len));
+    return 0;
+  } on FileSystemException {
+    return -1;
+  }
+}
+
+final _unitFileSink =
+    Pointer.fromFunction<Int Function(Pointer<Void>, Uint64, Pointer<Void>, Size)>(_unitFileWriteAt, -1);
+
+/// [collect], with the unit written to the file [into] instead of returned:
+/// the file is created or emptied, and holds the unit, synced to storage,
+/// once this returns; when this throws, [into] is deleted. A null [into]
+/// reads and hashes the saves and writes nothing. The result's data is null
+/// either way, and its unitSize is the unit's length. On a layout with
+/// profiles no save file and no unit is held whole in memory. Throws what
+/// [collect] throws, [SigilIoException] when [into] won't open or a write to
+/// it fails, and [SigilUnsupportedFormatException] for a unit that would
+/// reach 4 GiB or hold more than 65535 files.
+///
+/// The call blocks the isolate it runs on; run it in a background isolate
+/// (`Isolate.run`) from a Flutter UI.
+SigilSyncResult collectTo(
+  String? into,
+  SigilResult game,
+  String core,
+  String contentPath,
+  String saveRoot, {
+  List<String>? listing,
+  Map<String, String>? options,
+  List<String> gameIds = const [],
+  Uint8List? state,
+  List<String> claimed = const [],
+  List<SigilCompanion> companions = const [],
+  bool repair = false,
+  String? profile,
+}) {
+  SigilSyncResult run(_SyncCall call) => _sync(call, game, core, contentPath, saveRoot,
+      listing: listing,
+      options: options,
+      gameIds: gameIds,
+      state: state,
+      overwriteLocal: false,
+      claimed: claimed,
+      companions: companions,
+      repair: repair,
+      profile: profile,
+      writesParts: false);
+
+  if (into == null) return run((arena, request, out) => sigil.sigil_collect_to(request, nullptr, out));
+  final RandomAccessFile file;
+  try {
+    file = File(into).openSync(mode: FileMode.writeOnly);
+  } on FileSystemException {
+    throw _error(SIGIL_ERR_IO);
+  }
+  void discard() {
+    try {
+      file.closeSync();
+    } on FileSystemException {
+      // The file was closed before the failure.
+    }
+    final written = File(into);
+    if (written.existsSync()) written.deleteSync();
+  }
+
+  try {
+    final result = run((arena, request, out) {
+      final sink = arena<sigil_unit_sink>();
+      sink.ref
+        ..struct_version = SIGIL_UNIT_SINK_V1
+        ..write_at = _unitFileSink
+        ..ctx = nullptr;
+      _unitFile = file;
+      try {
+        return sigil.sigil_collect_to(request, sink, out);
+      } finally {
+        _unitFile = null;
+      }
+    });
+    file
+      ..flushSync()
+      ..closeSync();
+    return result;
+  } on FileSystemException {
+    discard();
+    throw _error(SIGIL_ERR_IO);
+  } catch (_) {
+    discard();
+    rethrow;
+  }
+}
+
+/// Puts [unit] back under [saveRoot] and reads it back. On a card platform a
+/// save in the unit carrying another game's id is carried: written only where
+/// no save of that id is there, and left out of the conflict check, whatever
+/// [companions] lists. Files are written whole, each to a temporary file
+/// beside it and read back; only once every file is written are they renamed
+/// over their files, so a restore that fails changes none of them. A rename
+/// that fails is [SigilIoException] naming the file, with a state to store:
+/// the next collect then sets restoreAgain. With [writesParts], a file every
+/// game's saves sit in (an
 /// Xbox drive image) gets only the parts that change, written in place;
 /// docs/sync.md, "Writing and removing", says what a restore stopped part
 /// way leaves.
 ///
 /// Each of these writes nothing: [SigilConflictException] when the saves
 /// there changed since the last sync and [overwriteLocal] is false;
-/// [SigilUncollectedException] when a shared Saturn or Sega CD volume holds
-/// saves no collect has passed on yet; [SigilNoSpaceException] when the
-/// saves don't fit; [SigilRegionException] for a companion's save from
+/// [SigilUncollectedException] when a shared Saturn, Sega CD or Dreamcast
+/// volume changed since the last collect or restore saw it (one with no
+/// record in [state] is taken as it stands);
+/// [SigilNoSpaceException] when
+/// the saves don't fit; [SigilRegionException] for a carried save from
 /// another region; [SigilNoTargetException] when the unit holds a volume or
 /// member with no file to go in; [SigilAmbiguousException] when more than
-/// one file could be the emulator's card, or more than one profile could
-/// take the saves; [SigilDamagedException] when a file the saves go in is
-/// damaged and [repair] is false, isn't a card sigil can read at all, or
-/// holds a corrupt save of the game or a companion ([repair] changes
+/// one file could be the emulator's card, more than one profile could take
+/// the saves, or the options make one file two of the game's volumes;
+/// [SigilDamagedException] when a file the saves go in is damaged and
+/// [repair] is false, isn't a card sigil can read at all, or holds a
+/// corrupt save of the game or a companion ([repair] changes
 /// neither of the last two); [SigilExistsException] when Dolphin's GCI
-/// folder has no free name for a new save. The last six name the save,
-/// member or files in `problem`. [SigilInvalidArgException] with `problem`
+/// folder has no free name for a new save, or a save on a shared volume
+/// that isn't the game's has a unit save's name (pass it in [claimed] once
+/// the user says it is the game's). The last seven name the volume,
+/// save, member or files in `problem`. [SigilInvalidArgException] with `problem`
 /// set names an option the emulator has no default for that [options]
 /// lacks.
 ///
 /// [unitName] is the file name the unit was stored under, as RomM reports it
-/// (its file_name). A unit of one raw file says by its name what it holds
-/// where its bytes can't: an N64 SRAM or controller pak file, a Saturn, Sega
-/// CD or Dreamcast volume other than the main one. Without it, restore reads
-/// the unit by its bytes alone.
+/// (its file_name). The name is a hint: it places a save (a lone N64 pak, a
+/// Saturn, Sega CD or Dreamcast volume off the main device) or picks N64
+/// SRAM's and flash's byte order, and never decides what kind of save the
+/// unit holds. Without it, a lone pak goes to pak 1 and a raw volume to the
+/// main device.
 ///
 /// The call blocks the isolate it runs on; run it in a background isolate
 /// (`Isolate.run`) from a Flutter UI.
@@ -598,7 +776,6 @@ SigilSyncResult restore(
   Map<String, String>? options,
   List<String> gameIds = const [],
   Uint8List? state,
-  SigilSyncMode mode = SigilSyncMode.managed,
   bool overwriteLocal = false,
   List<String> claimed = const [],
   List<SigilCompanion> companions = const [],
@@ -607,12 +784,12 @@ SigilSyncResult restore(
   bool writesParts = false,
   String? unitName,
 }) =>
-    _sync(unit, game, core, contentPath, saveRoot,
+    _sync((arena, request, out) => sigil.sigil_restore(request, arena.bytes(unit), unit.length, out), game, core,
+        contentPath, saveRoot,
         listing: listing,
         options: options,
         gameIds: gameIds,
         state: state,
-        mode: mode,
         overwriteLocal: overwriteLocal,
         claimed: claimed,
         companions: companions,
@@ -620,6 +797,53 @@ SigilSyncResult restore(
         profile: profile,
         writesParts: writesParts,
         unitName: unitName);
+
+/// [restore], with the unit read from the file [unitFile] instead of memory.
+/// On a layout with profiles each member is read from the file in pieces, so
+/// no member and no unit is held whole; other units are read whole, as
+/// [restore] reads them. Throws what [restore] throws, and
+/// [SigilIoException] when [unitFile] won't open or read.
+///
+/// The call blocks the isolate it runs on; run it in a background isolate
+/// (`Isolate.run`) from a Flutter UI.
+SigilSyncResult restoreFrom(
+  String unitFile,
+  SigilResult game,
+  String core,
+  String contentPath,
+  String saveRoot, {
+  List<String>? listing,
+  Map<String, String>? options,
+  List<String> gameIds = const [],
+  Uint8List? state,
+  bool overwriteLocal = false,
+  List<String> claimed = const [],
+  List<SigilCompanion> companions = const [],
+  bool repair = false,
+  String? profile,
+  bool writesParts = false,
+  String? unitName,
+}) {
+  final io = using((arena) => sigil.sigil_io_open_file(arena.string(unitFile)));
+  if (io == nullptr) throw _error(SIGIL_ERR_IO);
+  try {
+    return _sync((arena, request, out) => sigil.sigil_restore_from(request, io, out), game, core, contentPath,
+        saveRoot,
+        listing: listing,
+        options: options,
+        gameIds: gameIds,
+        state: state,
+        overwriteLocal: overwriteLocal,
+        claimed: claimed,
+        companions: companions,
+        repair: repair,
+        profile: profile,
+        writesParts: writesParts,
+        unitName: unitName);
+  } finally {
+    sigil.sigil_io_close(io);
+  }
+}
 
 /// Runs [call] on the card file at [path], opened as a stream.
 void _onCard(Arena arena, String path, int Function(Pointer<sigil_io> io) call) {

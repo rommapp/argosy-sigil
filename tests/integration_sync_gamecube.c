@@ -66,7 +66,7 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *t
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", title_id);
     snprintf(g->result.raw_serial, sizeof(g->result.raw_serial), "%s", serial);
     snprintf(g->result.save_id, sizeof(g->result.save_id), "%s", serial);
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = "gamecube";
@@ -121,6 +121,37 @@ static sigil_sync_result *unit_from(mem_root *root, const char *layout, const ch
         return NULL;
     }
     return r;
+}
+
+/* Adds the .gci files of `unit`, one .gci or a zip of them, to `m` from `*n` on. */
+static bool add_gcis(const uint8_t *unit, size_t len, sigil_zip_member *m, size_t cap, size_t *n) {
+    sigil_zip_member *in = NULL;
+    size_t count = 0;
+    bool zip = len >= 4 && unit[0] == 'P' && unit[1] == 'K';
+    if (zip && sigil_zip_read_mem(unit, len, 1u << 26, &in, &count) != SIGIL_OK) return false;
+    for (size_t i = 0; i < (zip ? count : 1) && *n < cap; i++, (*n)++) {
+        m[*n].len = zip ? in[i].len : len;
+        m[*n].data = (uint8_t *)malloc(m[*n].len);
+        if (m[*n].data) memcpy(m[*n].data, zip ? in[i].data : unit, m[*n].len);
+        snprintf(m[*n].name, sizeof(m[*n].name), "%02zu.gci", *n);
+    }
+    sigil_zip_members_free(in, count);
+    return true;
+}
+
+/* A unit holding the saves of `unit` and, carried beside them, those of
+ * `carried`: what a collect of the game with that companion gives. */
+static uint8_t *unit_with(const uint8_t *unit, size_t len, const uint8_t *carried, size_t carried_len, size_t *out_len) {
+    sigil_zip_member m[160];
+    size_t n = 0;
+    uint8_t *out = NULL;
+    *out_len = 0;
+    if (add_gcis(unit, len, m, 160, &n) && add_gcis(carried, carried_len, m, 160, &n) &&
+        sigil_zip_store(m, n, &out, out_len) != SIGIL_OK) {
+        out = NULL;
+    }
+    for (size_t i = 0; i < n; i++) free(m[i].data);
+    return out;
 }
 
 static sigil_sync_result *nfsu2_unit(void) {
@@ -485,95 +516,83 @@ static void check_escaped_names(void) {
     free(jp);
 }
 
-/* A companion in Dolphin's GCI folder: its .gci files go in beside the game's,
- * stay out of the game's unit, come back as its own unit, and stay put when a
- * later restore carries no unit for it. */
-static void check_folder_companion(const sigil_sync_result *fzero) {
-    size_t len = 0;
+/* A companion in Dolphin's GCI folder: collect with it carries its files in
+ * the game's unit, the identity the game's alone. Restore writes them beside
+ * the game's with no companion named, but only where the folder holds no
+ * save of that id, never removes one, and refuses a carried save from
+ * another region. */
+static void check_folder_companion(void) {
+    size_t len = 0, jp_len = 0;
     uint8_t *gci = sample("nfsu2-gci", NULL, &len);
-    if (!gci || !fzero) { free(gci); fail("folder companion", "setup failed"); return; }
-    mem_root src = {0};
-    root_put(&src, "GC/USA/Card A/69-GUGE-NFSU2.gci", gci, len);
+    uint8_t *jp = sample("bleach-gc-jp-gci", NULL, &jp_len);
+    mem_root src = {0}, root = {0}, held = {0};
+    sigil_sync_result *own = NULL, *carrying = NULL, *r = NULL, *back = NULL, *again = NULL, *foreign = NULL;
+    uint8_t *with_jp = NULL;
+    size_t with_jp_len = 0;
+    if (!gci || !jp || !put_fzero(&src, SA_FOLDER, NULL)) { fail("folder companion", "setup failed"); goto done; }
+    root_put(&src, NFSU2_FILE, gci, len);
+    own = unit_from(&src, "dolphin_standalone", NFSU2, "GUGE", NFSU2_ISO, false);
     game a;
-    make_game(&a, &src, "dolphin_standalone", "47554745", "GUGE", "NFSU2 (USA).iso");
-    sigil_sync_result *own = NULL;
-    sigil_collect(&a.req, &own);
-    if (!own || !own->data) { fail("folder companion", "setup collect failed"); goto done; }
+    make_game(&a, &src, "dolphin_standalone", NFSU2, "GUGE", NFSU2_ISO);
+    const char *ids[] = { FZERO };
+    sigil_sync_companion companion = { ids, 1 };
+    a.req.companions = &companion;
+    a.req.companion_count = 1;
+    if (!own || sigil_collect(&a.req, &carrying) != SIGIL_OK || !carrying->data) { fail("folder companion", "setup collect failed"); goto done; }
+    if (zip_count(carrying->data, carrying->len) != 6 || strcmp(carrying->identity_hash, own->identity_hash) != 0 ||
+        carrying->other_id_count != 0) {
+        fail("folder companion", "collect didn't carry the companion's files beside the game's, outside its identity");
+    }
 
-    mem_root root = {0};
     game g;
-    const char *companion_ids[] = { FZERO };
-    sigil_sync_companion companion = { companion_ids, 1, fzero->data, fzero->len };
-    make_game(&g, &root, "dolphin_standalone", "47554745", "GUGE", "NFSU2 (USA).iso");
-    g.req.companions = &companion;
-    g.req.companion_count = 1;
-    sigil_sync_result *r = NULL, *c = NULL;
-    if (sigil_restore(&g.req, own->data, own->len, &r) != SIGIL_OK || root.count != 6 ||
-        !root_find(&root, "GC/USA/Card A/8P-GFZE-fzc.dat.gci")) {
-        fail("folder companion", "the companion's files didn't go in beside the game's");
+    make_game(&g, &root, "dolphin_standalone", NFSU2, "GUGE", NFSU2_ISO);
+    if (sigil_restore(&g.req, carrying->data, carrying->len, &r) != SIGIL_OK || root.count != 6 ||
+        !root_find(&root, SA_FOLDER "8P-GFZE-fzc.dat.gci") || strcmp(r->identity_hash, own->identity_hash) != 0) {
+        fail("folder companion", "the carried files didn't go in beside the game's");
     } else {
         refresh(&g, &root);
         g.req.state = r->state;
         g.req.state_len = r->state_len;
-        companion.unit = NULL;
-        companion.unit_len = 0;
-        if (sigil_collect(&g.req, &c) != SIGIL_OK || strcmp(c->identity_hash, own->identity_hash) != 0 || c->changed) {
-            fail("folder companion", "the companion's saves went into the game's unit");
-        } else if (c->companion_count != 1 || !c->companions[0].data ||
-                   strcmp(c->companions[0].identity_hash, fzero->identity_hash) != 0 || c->companions[0].changed) {
-            fail("folder companion", "collect didn't return the companion's saves as its unit");
+        if (sigil_collect(&g.req, &back) != SIGIL_OK || strcmp(back->identity_hash, own->identity_hash) != 0 ||
+            back->changed || zip_count(back->data, back->len) != 0) {
+            fail("folder companion", "the carried files went into a unit collected without the companion");
         }
-        sigil_sync_result_free(c);
-        c = NULL;
-        sigil_sync_result *again = NULL;
-        mem_file *mine = NULL;
-        for (size_t i = 0; i < root.count; i++) {
-            if (strstr(root.files[i].path, "/69-GUGE-")) mine = &root.files[i];
-        }
-        if (!mine) { fail("folder companion", "the game's file isn't there"); }
-        else mine->data[mine->len - 1] ^= 0xFF;
-        g.req.overwrite_local = 1;
-        int writes = root.writes;
-        if (sigil_restore(&g.req, own->data, own->len, &again) != SIGIL_OK || root.writes == writes || root.count != 6 ||
-            root.removes != 0) {
-            fail("folder companion", "a restore without the companion's unit removed its files");
-        }
-        sigil_sync_result_free(again);
     }
-    sigil_sync_result_free(r);
-    root_free(&root);
 
-    size_t jp_len = 0;
-    uint8_t *jp = sample("bleach-gc-jp-gci", NULL, &jp_len);
-    mem_root jp_src = {0};
-    if (jp) root_put(&jp_src, "GC/JAP/Card A/8P-GIGJ-bleach.gci", jp, jp_len);
-    game b;
-    make_game(&b, &jp_src, "dolphin_standalone", "4749474A", "GIGJ", "Bleach GC (Japan).iso");
-    sigil_sync_result *bleach = NULL;
-    if (!jp || sigil_collect(&b.req, &bleach) != SIGIL_OK || !bleach->data) {
-        fail("folder companion", "Japanese setup failed");
-    } else {
-        mem_root other = {0};
-        const char *jp_ids[] = { "4749474A" };
-        sigil_sync_companion foreign = { jp_ids, 1, bleach->data, bleach->len };
-        make_game(&g, &other, "dolphin_standalone", "47554745", "GUGE", "NFSU2 (USA).iso");
-        g.req.companions = &foreign;
-        g.req.companion_count = 1;
-        r = NULL;
-        if (sigil_restore(&g.req, own->data, own->len, &r) != SIGIL_ERR_REGION || other.writes != 0) {
-            fail("folder companion", "a companion from another region went on the game's card");
-        } else if (!r || strncmp(r->problem, "4749474A-", 9) != 0) {
-            fail("folder companion", "the region refusal doesn't name the companion's save");
-        }
-        sigil_sync_result_free(r);
-        root_free(&other);
+    root_put(&held, NFSU2_FILE, gci, len);
+    put_fzero(&held, SA_FOLDER, "8P-GFZE-fzc.dat.gci");
+    mem_file *kept = root_find(&held, SA_FOLDER "8P-GFZE-f_zero.dat.gci");
+    if (kept) kept->data[kept->len - 1] ^= 0xFF;
+    uint8_t before = kept ? kept->data[kept->len - 1] : 0;
+    make_game(&g, &held, "dolphin_standalone", NFSU2, "GUGE", NFSU2_ISO);
+    g.req.overwrite_local = 1;
+    if (sigil_restore(&g.req, carrying->data, carrying->len, &again) != SIGIL_OK || held.removes != 0 ||
+        root_find(&held, SA_FOLDER "8P-GFZE-fzc.dat.gci") || !(kept = root_find(&held, SA_FOLDER "8P-GFZE-f_zero.dat.gci")) ||
+        kept->data[kept->len - 1] != before) {
+        fail("folder companion", "a carried save went over a folder that already holds that id");
     }
-    sigil_sync_result_free(bleach);
-    root_free(&jp_src);
-    free(jp);
+
+    with_jp = unit_with(own->data, own->len, jp, jp_len, &with_jp_len);
+    mem_root other = {0};
+    make_game(&g, &other, "dolphin_standalone", NFSU2, "GUGE", NFSU2_ISO);
+    if (!with_jp || sigil_restore(&g.req, with_jp, with_jp_len, &foreign) != SIGIL_ERR_REGION || other.writes != 0) {
+        fail("folder companion", "a carried save from another region went into the game's folder");
+    } else if (!foreign || strncmp(foreign->problem, "4749474A-", 9) != 0) {
+        fail("folder companion", "the region refusal doesn't name the carried save");
+    }
+    root_free(&other);
 done:
+    sigil_sync_result_free(foreign);
+    sigil_sync_result_free(again);
+    sigil_sync_result_free(back);
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(carrying);
     sigil_sync_result_free(own);
+    root_free(&held);
+    root_free(&root);
     root_free(&src);
+    free(with_jp);
+    free(jp);
     free(gci);
 }
 
@@ -609,38 +628,6 @@ static void check_digit_suffix(const sigil_sync_result *nfsu2) {
         root_free(&root);
     }
     free(other);
-}
-
-/* A companion the restore carries a unit for loses the files its unit lacks,
- * as the game does. */
-static void check_companion_removal(const sigil_sync_result *nfsu2) {
-    mem_root four = {0};
-    if (!nfsu2 || !put_fzero(&four, SA_FOLDER, "8P-GFZE-fzc.dat.gci")) { fail("companion removal", "setup failed"); root_free(&four); return; }
-    sigil_sync_result *smaller = unit_from(&four, "dolphin_standalone", FZERO, "GFZE", FZERO_DISC, false);
-    mem_root root = {0};
-    size_t len = 0;
-    uint8_t *gci = sample("nfsu2-gci", NULL, &len);
-    put_fzero(&root, SA_FOLDER, NULL);
-    if (gci) root_put(&root, NFSU2_FILE, gci, len);
-    const char *ids[] = { FZERO };
-    sigil_sync_companion companion = { ids, 1, smaller ? smaller->data : NULL, smaller ? smaller->len : 0 };
-    game g;
-    make_game(&g, &root, "dolphin_standalone", NFSU2, "GUGE", NFSU2_ISO);
-    g.req.companions = &companion;
-    g.req.companion_count = 1;
-    g.req.overwrite_local = 1;
-    sigil_sync_result *r = NULL;
-    if (!smaller || !gci || sigil_restore(&g.req, nfsu2->data, nfsu2->len, &r) != SIGIL_OK) {
-        fail("companion removal", "restore failed");
-    } else if (root_find(&root, SA_FOLDER "8P-GFZE-fzc.dat.gci") || root_find(&root, SA_FOLDER "8P-GFZE-f_zero.dat0.gci") ||
-               !root_find(&root, SA_FOLDER "8P-GFZE-f_zero.dat.gci") || !root_find(&root, NFSU2_FILE) || root.count != 5) {
-        fail("companion removal", "the companion's file its unit lacks, or its stale duplicate, is still there");
-    }
-    sigil_sync_result_free(r);
-    sigil_sync_result_free(smaller);
-    root_free(&root);
-    root_free(&four);
-    free(gci);
 }
 
 /* A new raw card is Dolphin's 2043-block card, Shift-JIS for a Japanese
@@ -729,9 +716,9 @@ static void check_save_bigger_than_card(void) {
 
 /* Dolphin loads the running game's .gci files first, then other games' in
  * name order while each leaves 204 of the card's blocks free
- * (GCMemcardDirectory). A companion counts as another game, so in a folder
- * holding 1830 blocks of other saves its first file wouldn't load: restore
- * refuses naming it, with the blocks it lacks, and writes nothing. */
+ * (GCMemcardDirectory). A carried save counts as another game's, so in a
+ * folder holding 1830 blocks of other saves its first file wouldn't load:
+ * restore refuses naming it, with the blocks it lacks, and writes nothing. */
 static void check_folder_capacity(const sigil_sync_result *nfsu2, const sigil_sync_result *fzero) {
     size_t len = 0;
     uint8_t *gci = sample("nfsu2-gci", NULL, &len);
@@ -748,21 +735,18 @@ static void check_folder_capacity(const sigil_sync_result *nfsu2, const sigil_sy
         snprintf(path, sizeof(path), SA_FOLDER "01-GOT%c-big.gci", 'A' + i);
         root_put(&root, path, big, big_len);
     }
-    const char *ids[] = { FZERO };
-    sigil_sync_companion companion = { ids, 1, fzero->data, fzero->len };
+    size_t carrying_len = 0;
+    uint8_t *carrying = unit_with(nfsu2->data, nfsu2->len, fzero->data, fzero->len, &carrying_len);
     game g;
     make_game(&g, &root, "dolphin_standalone", NFSU2, "GUGE", NFSU2_ISO);
-    g.req.companions = &companion;
-    g.req.companion_count = 1;
     sigil_sync_result *r = NULL;
-    if (sigil_restore(&g.req, nfsu2->data, nfsu2->len, &r) != SIGIL_ERR_NO_SPACE || !r ||
+    if (!carrying || sigil_restore(&g.req, carrying, carrying_len, &r) != SIGIL_ERR_NO_SPACE || !r ||
         strncmp(r->problem, FZERO "-", 9) != 0 || r->blocks_short != 2 || root.writes != 0) {
-        fail("folder capacity", "a companion Dolphin wouldn't load went into the folder");
+        fail("folder capacity", "a carried save Dolphin wouldn't load went into the folder");
     }
+    free(carrying);
     sigil_sync_result_free(r);
     r = NULL;
-    companion.unit = NULL;
-    companion.unit_len = 0;
     if (sigil_restore(&g.req, nfsu2->data, nfsu2->len, &r) != SIGIL_OK || root.writes != 1) {
         fail("folder capacity", "the game's own save, which Dolphin loads first, was refused");
     }
@@ -799,10 +783,10 @@ static void put_gci(mem_root *root, const uint8_t *like, const char *path, const
     free(gci);
 }
 
-/* Restores `unit` as NFSU2 into `root` with `companion` (code, unit) when
+/* Restores `unit` as NFSU2 into `root`, carrying the saves of `carried` when
  * given; returns the code, with the result in `*out`. */
-static int restore_nfsu2(mem_root *root, const uint8_t *unit, size_t len, const char *companion_code,
-                         const uint8_t *companion, size_t companion_len, const char *card_size, sigil_sync_result **out) {
+static int restore_nfsu2(mem_root *root, const uint8_t *unit, size_t len, const uint8_t *carried, size_t carried_len,
+                         const char *card_size, sigil_sync_result **out) {
     game g;
     make_game(&g, root, "dolphin_standalone", NFSU2, "GUGE", NFSU2_ISO);
     if (card_size) {
@@ -811,13 +795,12 @@ static int restore_nfsu2(mem_root *root, const uint8_t *unit, size_t len, const 
         g.req.save.options = g.options;
         g.req.save.option_count = 1;
     }
-    const char *ids[] = { companion_code };
-    sigil_sync_companion c = { ids, 1, companion, companion_len };
-    if (companion_code) {
-        g.req.companions = &c;
-        g.req.companion_count = 1;
-    }
-    return sigil_restore(&g.req, unit, len, out);
+    size_t with_len = 0;
+    uint8_t *with = carried ? unit_with(unit, len, carried, carried_len, &with_len) : NULL;
+    if (carried && !with) return SIGIL_ERR_OOM;
+    int rc = sigil_restore(&g.req, with ? with : unit, with ? with_len : len, out);
+    free(with);
+    return rc;
 }
 
 /* Dolphin's GCI folder rules, each against what Dolphin does when it loads
@@ -836,7 +819,7 @@ static void check_dolphin_folder_rules(const sigil_sync_result *nfsu2) {
     size_t big_len = 0;
     uint8_t *big = gci_of(like, "GUGE", "NFSU2", 100, &big_len);
     mem_root root = {0};
-    if (!big || restore_nfsu2(&root, big, big_len, NULL, NULL, 0, "0", &r) != SIGIL_ERR_NO_SPACE || !r ||
+    if (!big || restore_nfsu2(&root, big, big_len, NULL, 0, "0", &r) != SIGIL_ERR_NO_SPACE || !r ||
         r->blocks_short != 100 - 59 || root.writes != 0) {
         fail("dolphin folder", "a save bigger than a 59-block folder card went in");
     }
@@ -863,7 +846,7 @@ static void check_dolphin_folder_rules(const sigil_sync_result *nfsu2) {
         snprintf(path, sizeof(path), SA_FOLDER "%.*s%.*s.gci", stem, nfsu2->artifact, zeros, "0000000000");
         put_gci(&root, like, path, "GOTA", "other", 1);
     }
-    if (restore_nfsu2(&root, nfsu2->data, nfsu2->len, NULL, NULL, 0, NULL, &r) != SIGIL_ERR_EXISTS || !r ||
+    if (restore_nfsu2(&root, nfsu2->data, nfsu2->len, NULL, 0, NULL, &r) != SIGIL_ERR_EXISTS || !r ||
         strncmp(r->problem, NFSU2, 8) != 0 || root.writes != 0) {
         fail("dolphin folder", "the save went over another game's file once every name was taken");
     }
@@ -881,13 +864,12 @@ static void check_dolphin_folder_rules(const sigil_sync_result *nfsu2) {
         put_gci(&root, like, SA_FOLDER "01-GOTB-big.gci", "GOTB", "big", 600);
         put_gci(&root, like, SA_FOLDER "01-GOTC-big.gci", "GOTC", "big", 600);
         put_gci(&root, like, SA_FOLDER "01-GOTB-big0.gci", "GOTB", "big", 600);
-        int rc = restore_nfsu2(&root, nfsu2->data, nfsu2->len, "474F5445", which ? over : fit, which ? over_len : fit_len,
-                               NULL, &r);
+        int rc = restore_nfsu2(&root, nfsu2->data, nfsu2->len, which ? over : fit, which ? over_len : fit_len, NULL, &r);
         if (which == 0 && rc != SIGIL_OK) {
-            fail("dolphin folder", "a companion leaving exactly the reserve free, past a duplicate identity, was refused");
+            fail("dolphin folder", "a carried save leaving exactly the reserve free, past a duplicate identity, was refused");
         }
         if (which == 1 && (rc != SIGIL_ERR_NO_SPACE || !r || r->blocks_short != 1)) {
-            fail("dolphin folder", "a companion one block into the reserve went in");
+            fail("dolphin folder", "a carried save one block into the reserve went in");
         }
         sigil_sync_result_free(r);
         r = NULL;
@@ -900,7 +882,7 @@ static void check_dolphin_folder_rules(const sigil_sync_result *nfsu2) {
     memset(&root, 0, sizeof(root));
     put_gci(&root, like, SA_FOLDER "00-AAAA-big.gci", "AAAA", "big", 1800);
     big = gci_of(like, "GUGE", "NFSU2", 300, &big_len);
-    if (!big || restore_nfsu2(&root, big, big_len, NULL, NULL, 0, NULL, &r) != SIGIL_OK) {
+    if (!big || restore_nfsu2(&root, big, big_len, NULL, 0, NULL, &r) != SIGIL_OK) {
         fail("dolphin folder", "the running game's save didn't load ahead of another game's");
     }
     sigil_sync_result_free(r);
@@ -1002,7 +984,7 @@ static void check_dolphin_folder_rules(const sigil_sync_result *nfsu2) {
         memset(&root, 0, sizeof(root));
         bool kept_first = false, kept_copy = false;
         int rc = built && sigil_zip_store(members, gap + 1, &zip, &zip_len) == SIGIL_OK
-                     ? restore_nfsu2(&root, zip, zip_len, NULL, NULL, 0, NULL, &r)
+                     ? restore_nfsu2(&root, zip, zip_len, NULL, 0, NULL, &r)
                      : SIGIL_ERR_INVALID_ARG;
         for (size_t f = 0; f < root.count; f++) {
             const mem_file *file = &root.files[f];
@@ -1031,8 +1013,8 @@ static void check_dolphin_folder_rules(const sigil_sync_result *nfsu2) {
     }
     size_t one_len = 0;
     uint8_t *one = gci_of(like, "GOTE", "comp", 1, &one_len);
-    if (!one || restore_nfsu2(&root, nfsu2->data, nfsu2->len, "474F5445", one, one_len, NULL, &r) != SIGIL_ERR_NO_SPACE) {
-        fail("dolphin folder", "a companion past the 112th save went in");
+    if (!one || restore_nfsu2(&root, nfsu2->data, nfsu2->len, one, one_len, NULL, &r) != SIGIL_ERR_NO_SPACE) {
+        fail("dolphin folder", "a carried save past the 112th save went in");
     }
     sigil_sync_result_free(r);
     r = NULL;
@@ -1185,7 +1167,7 @@ static void check_directory_full(const sigil_sync_result *nfsu2) {
     free(gci);
 }
 
-/* A companion from another region than the game's is refused whichever
+/* A carried save from another region than the game's is refused whichever
  * region each is. */
 static void check_foreign_companions(const sigil_sync_result *fzero) {
     size_t len = 0, jp_len = 0;
@@ -1200,23 +1182,22 @@ static void check_foreign_companions(const sigil_sync_result *fzero) {
         { "Japanese game", &jp_src, "4749474A", "GIGJ", "Bleach GC (Japan).iso" },
         { "European game", &pal_src, "47554750", "GUGP", "NFSU2 (Europe).iso" },
     };
-    const char *ids[] = { FZERO };
     for (size_t i = 0; i < 2; i++) {
         sigil_sync_result *own = unit_from(GAMES[i].src, "dolphin_standalone", GAMES[i].title_id, GAMES[i].serial,
                                            GAMES[i].content, false);
+        size_t carrying_len = 0;
+        uint8_t *carrying = own ? unit_with(own->data, own->len, fzero->data, fzero->len, &carrying_len) : NULL;
         mem_root root = {0};
-        sigil_sync_companion companion = { ids, 1, fzero->data, fzero->len };
         game g;
         make_game(&g, &root, "dolphin_standalone", GAMES[i].title_id, GAMES[i].serial, GAMES[i].content);
-        g.req.companions = &companion;
-        g.req.companion_count = 1;
         sigil_sync_result *r = NULL;
-        if (!own || sigil_restore(&g.req, own->data, own->len, &r) != SIGIL_ERR_REGION || root.writes != 0 ||
+        if (!carrying || sigil_restore(&g.req, carrying, carrying_len, &r) != SIGIL_ERR_REGION || root.writes != 0 ||
             strncmp(r->problem, FZERO "-", 9) != 0) {
             fail("foreign companions", GAMES[i].what);
         }
         sigil_sync_result_free(r);
         sigil_sync_result_free(own);
+        free(carrying);
         root_free(&root);
     }
     root_free(&pal_src);
@@ -1308,9 +1289,9 @@ static void check_maker_code(void) {
     free(gci);
 }
 
-/* A unit collected off a raw card restores into a GCI folder, and a
- * companion's saves go onto a raw card beside the game's and come back as
- * its own unit. */
+/* A unit collected off a raw card restores into a GCI folder, and carried
+ * saves go onto a raw card beside the game's and collect back carried, out
+ * of the game's identity. */
 static void check_raw_and_folder_cross(const sigil_sync_result *raw_unit, const sigil_sync_result *fzero,
                                        const sigil_sync_result *nfsu2) {
     if (!raw_unit || !fzero || !nfsu2) { fail("raw and folder", "setup failed"); return; }
@@ -1326,27 +1307,29 @@ static void check_raw_and_folder_cross(const sigil_sync_result *raw_unit, const 
     r = NULL;
     root_free(&root);
 
+    size_t carrying_len = 0;
+    uint8_t *carrying = unit_with(nfsu2->data, nfsu2->len, fzero->data, fzero->len, &carrying_len);
     const char *ids[] = { FZERO };
-    sigil_sync_companion companion = { ids, 1, fzero->data, fzero->len };
+    sigil_sync_companion companion = { ids, 1 };
     make_game(&g, &root, "dolphin_standalone", NFSU2, "GUGE", NFSU2_ISO);
     raw_mode(&g);
-    g.req.companions = &companion;
-    g.req.companion_count = 1;
     mem_file *f = NULL;
-    if (sigil_restore(&g.req, nfsu2->data, nfsu2->len, &r) != SIGIL_OK || !(f = root_find(&root, "GC/MemoryCardA.USA.raw")) ||
-        card_saves_of(f->data, f->len, NFSU2) != 1 || card_saves_of(f->data, f->len, FZERO) != 5) {
-        fail("raw and folder", "the companion's saves didn't go onto the raw card beside the game's");
+    if (!carrying || sigil_restore(&g.req, carrying, carrying_len, &r) != SIGIL_OK ||
+        !(f = root_find(&root, "GC/MemoryCardA.USA.raw")) || card_saves_of(f->data, f->len, NFSU2) != 1 ||
+        card_saves_of(f->data, f->len, FZERO) != 5) {
+        fail("raw and folder", "the carried saves didn't go onto the raw card beside the game's");
     } else {
         refresh(&g, &root);
         g.req.state = r->state;
         g.req.state_len = r->state_len;
-        companion.unit = NULL;
-        companion.unit_len = 0;
+        g.req.companions = &companion;
+        g.req.companion_count = 1;
         if (sigil_collect(&g.req, &back) != SIGIL_OK || strcmp(back->identity_hash, nfsu2->identity_hash) != 0 ||
-            back->companion_count != 1 || strcmp(back->companions[0].identity_hash, fzero->identity_hash) != 0) {
-            fail("raw and folder", "the raw card's saves didn't split back into the game's and the companion's units");
+            back->changed || zip_count(back->data, back->len) != 6) {
+            fail("raw and folder", "the raw card's saves didn't collect back as the game's with the carried ones");
         }
     }
+    free(carrying);
     sigil_sync_result_free(back);
     sigil_sync_result_free(r);
     root_free(&root);
@@ -1435,7 +1418,7 @@ int main(void) {
     check_raw_card(folder_unit);
     check_regions_and_standalone();
     check_escaped_names();
-    check_folder_companion(folder_unit);
+    check_folder_companion();
 
     size_t card_len = 0;
     uint8_t *card = sample("card-raw-usa", NULL, &card_len);
@@ -1445,7 +1428,6 @@ int main(void) {
     sigil_sync_result *nfsu2 = nfsu2_unit();
     check_argosy_uploads(nfsu2);
     check_digit_suffix(nfsu2);
-    check_companion_removal(nfsu2);
     check_raw_card_forms(raw_unit);
     check_save_bigger_than_card();
     check_directory_full(nfsu2);

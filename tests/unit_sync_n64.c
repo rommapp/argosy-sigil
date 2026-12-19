@@ -2,12 +2,15 @@
 /* N64 units of one save type, synthetic: collect gives the type's neutral
  * member alone, named for it (eeprom, pak1-pak4, sram, flash) as RomM
  * requires of a neutral N64 unit of one file, with RomM's hash of a raw
- * file, and restore reads it back by that name. A unit an earlier sigil
- * stored as the emulator's own file (.eep, .sra, .fla, _Cont_<n>.mpk) still
- * restores by its stored name, RomM's version tag in it or not. A 0x8000-byte
- * file is SRAM or a controller pak and a 0x20000-byte one flash or four
- * paks, so without a name those stay refused; EEPROM reads by its size
- * alone. Two or more types stay a zip. */
+ * file. Restore reads a lone file's kind from its bytes: 0x8000 bytes are a
+ * controller pak when they carry a pak's id block and SRAM when they don't,
+ * 0x20000 bytes four paks or flash the same way. The stored name places a
+ * lone pak and picks SRAM's and flash's byte order: bus order unless it is
+ * an emulator's .sra, .fla or .srm. A name of another kind than the bytes is
+ * refused, and a lone unit touches only its own type's files. Units stored
+ * under the neutral names and
+ * under an earlier sigil's emulator file names keep restoring. Two or more
+ * types stay a zip. */
 #include "mem_root.h"
 #include "n64_save.h"
 #include "sync_internal.h"
@@ -42,7 +45,7 @@ static void make_game(game *g, mem_root *root, const char *layout) {
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", "NXXE");
     snprintf(g->result.n64_header, sizeof(g->result.n64_header), "%s", "GAME");
     g->ids[0] = "NXXE";
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = "n64";
@@ -67,7 +70,6 @@ static void make_game(game *g, mem_root *root, const char *layout) {
 }
 
 static void stored_as(game *g, const char *name) {
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V4;
     g->req.unit_name = name;
 }
 
@@ -198,11 +200,12 @@ static void check_two_types_zip(void) {
     free(blob);
 }
 
-/* Restore by name: each type's neutral member under its neutral name, and
- * an earlier sigil's raw file under its stored name and under that name with
- * RomM's version tag, lands at the type's offset in the .srm and nowhere
- * else. The 32 KiB pair (SRAM and a pak) and flash have no other way to
- * tell; the name read only from a V4 request. */
+/* Restore of units already stored: each type's neutral member under its
+ * neutral name, RomM's version tag in it or not, and with no name but for a
+ * pak past pak 1 (check_pak_or_sram), and an
+ * earlier sigil's raw emulator file under its stored name with and without
+ * the tag, lands at the type's offset in the .srm and nowhere else. The
+ * request's unit_name is read only from a V5 request. */
 static void check_restore_by_name(void) {
     for (size_t i = 0; i < sizeof(TYPES) / sizeof(TYPES[0]); i++) {
         const one_type *t = &TYPES[i];
@@ -211,11 +214,12 @@ static void check_restore_by_name(void) {
         memcpy(want_neutral + t->at, file, t->len);
         char neutral_tagged[64];
         snprintf(neutral_tagged, sizeof(neutral_tagged), "%s [2026-12-16_10-00-00-123]", t->where);
-        const char *neutral_names[] = { t->where, neutral_tagged };
-        for (size_t n = 0; n < 2; n++) {
+        const char *neutral_names[] = { t->where, neutral_tagged, NULL };
+        size_t named_only = t->region > N64_PAK1 && t->region <= N64_PAK4;
+        for (size_t n = 0; n < 3 - named_only; n++) {
             int neutral_rc = restore_srm(neutral, t->len, neutral_names[n], 0, &by_neutral);
             if (neutral_rc != SIGIL_OK || !by_neutral || memcmp(by_neutral, want_neutral, N64_BLOB_SIZE) != 0) {
-                fprintf(stderr, "  %s: rc %d\n", neutral_names[n], neutral_rc);
+                fprintf(stderr, "  %s: rc %d\n", neutral_names[n] ? neutral_names[n] : "(no name)", neutral_rc);
                 fail(t->where, "the neutral member under its name didn't land at its type's place in the .srm");
             }
             free(by_neutral);
@@ -240,20 +244,195 @@ static void check_restore_by_name(void) {
             free(want);
         }
         uint8_t *srm = NULL;
-        int unnamed = restore_srm(file, t->len, NULL, 0, &srm);
-        bool by_size = t->region == N64_EEPROM;
-        if (by_size ? unnamed != SIGIL_OK : unnamed != SIGIL_ERR_UNSUPPORTED_FORMAT || srm) {
-            fail(t->where, by_size ? "EEPROM restores by its size without a name"
-                                   : "a 0x8000 or 0x20000-byte unit with no name isn't refused");
-        }
-        free(srm);
-        srm = NULL;
-        if (!by_size && restore_srm(file, t->len, plain, SIGIL_SYNC_REQUEST_V3, &srm) != SIGIL_ERR_UNSUPPORTED_FORMAT) {
-            fail(t->where, "a V3 request's unit_name was read");
+        for (uint32_t old = 1; old < SIGIL_SYNC_REQUEST_V5; old++) {
+            if (restore_srm(file, t->len, plain, old, &srm) != SIGIL_ERR_INVALID_ARG || srm) {
+                fail(t->where, "a request laid out as sigil 1.x lays it out wasn't refused");
+            }
+            free(srm);
+            srm = NULL;
         }
         free(srm);
         free(file);
     }
+}
+
+/* Restores `unit` under each of `names` (NULL: no name) and wants the .srm
+ * to hold `want` at `at` and every other region blank. */
+static void expect_lands(const char *where, const uint8_t *unit, size_t len, const char *const *names, size_t count,
+                         size_t at, const uint8_t *want, size_t want_len) {
+    for (size_t n = 0; n < count; n++) {
+        uint8_t *srm = NULL, *expect = blank_srm();
+        memcpy(expect + at, want, want_len);
+        int rc = restore_srm(unit, len, names[n], 0, &srm);
+        if (rc != SIGIL_OK || !srm || memcmp(srm, expect, N64_BLOB_SIZE) != 0) {
+            fprintf(stderr, "  under %s: rc %d\n", names[n] ? names[n] : "(no name)", rc);
+            fail(where, "the lone file didn't land where its bytes and name place it");
+        }
+        free(srm);
+        free(expect);
+    }
+}
+
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+
+/* Restores `unit` under each of `names` into a libretro root holding a .srm
+ * and wants SIGIL_ERR_UNSUPPORTED_FORMAT naming the unit, nothing written. */
+static void expect_refused(const char *where, const uint8_t *unit, size_t len, const char *const *names, size_t count) {
+    for (size_t n = 0; n < count; n++) {
+        mem_root root = {0};
+        uint8_t *blob = blank_srm();
+        root_put(&root, SRM, blob, N64_BLOB_SIZE);
+        game g;
+        make_game(&g, &root, "mupen64plus_next");
+        stored_as(&g, names[n]);
+        sigil_sync_result *r = NULL;
+        int rc = sigil_restore(&g.req, unit, len, &r);
+        if (rc != SIGIL_ERR_UNSUPPORTED_FORMAT || !r || strcmp(r->problem, names[n]) != 0 || root.writes) {
+            fprintf(stderr, "  under %s: rc %d\n", names[n], rc);
+            fail(where, "a name of another kind than the bytes wasn't refused, naming the unit, writing nothing");
+        }
+        sigil_sync_result_free(r);
+        root_free(&root);
+        free(blob);
+    }
+}
+
+/* 0x8000 bytes: a pak when any copy of its id block passes the console's
+ * check, in pak 1 unless the name places it; SRAM otherwise, in bus order
+ * unless the name is an emulator's .sra or .srm. A name of another kind
+ * than the bytes is refused, in either direction. */
+static void check_pak_or_sram(void) {
+    uint8_t pak[N64_PAK_SIZE];
+    used_pak(pak, 0x40);
+    static const char *const TO_PAK1[] = { NULL, "pak1", "Game (USA).srm", "Game (USA).mpk", "save.bin" };
+    expect_lands("pak to pak 1", pak, sizeof(pak), TO_PAK1, COUNT(TO_PAK1), AT_PAK1, pak, sizeof(pak));
+    static const char *const TO_PAK3[] = { "pak3", "pak3 [2026-12-16_10-00-00-123]", "Game (USA)_Cont_3.mpk" };
+    expect_lands("pak to pak 3", pak, sizeof(pak), TO_PAK3, COUNT(TO_PAK3), AT_PAK1 + 2 * N64_PAK_SIZE, pak, sizeof(pak));
+    static const char *const NOT_PAK[] = {
+        "sram", "Game (USA).sra", "Game (USA) [2026-12-16_10-00-00-123].sra", "Game (USA).fla", "eeprom", "flash",
+    };
+    expect_refused("pak under another kind's name", pak, sizeof(pak), NOT_PAK, COUNT(NOT_PAK));
+
+    uint8_t damaged[N64_PAK_SIZE];
+    memcpy(damaged, pak, sizeof(pak));
+    damaged[0xC4] ^= 0x01;
+    static const char *const DAMAGED[] = { NULL, "pak1", "Game (USA).mpk" };
+    expect_lands("pak with its last id copy damaged", damaged, sizeof(damaged), DAMAGED, COUNT(DAMAGED), AT_PAK1,
+                 damaged, sizeof(damaged));
+    static const char *const DAMAGED_AS_SRAM[] = { "sram", "Game (USA).sra" };
+    expect_refused("damaged pak as sram", damaged, sizeof(damaged), DAMAGED_AS_SRAM, COUNT(DAMAGED_AS_SRAM));
+
+    uint8_t blank[N64_PAK_SIZE];
+    n64_pak_formatted(blank);
+    static const char *const BLANK[] = { NULL, "pak1" };
+    expect_lands("blank formatted pak", blank, sizeof(blank), BLANK, COUNT(BLANK), AT_PAK1, blank, sizeof(blank));
+    static const char *const BLANK_AS_SRAM[] = { "sram" };
+    expect_refused("blank pak as sram", blank, sizeof(blank), BLANK_AS_SRAM, COUNT(BLANK_AS_SRAM));
+
+    uint8_t bus[N64_SRAM_SIZE], swapped[N64_SRAM_SIZE];
+    pattern(bus, sizeof(bus), 0x21);
+    memcpy(swapped, bus, sizeof(bus));
+    n64_swap32(swapped, sizeof(swapped));
+    static const char *const BUS[] = { NULL, "sram", "save.bin" };
+    expect_lands("sram in bus order", bus, sizeof(bus), BUS, COUNT(BUS), AT_SRAM, swapped, sizeof(swapped));
+    static const char *const SWAPPED[] = {
+        "Game (USA).sra", "Game (USA).srm", "Game (USA) [2026-12-16_10-00-00-123].sra",
+    };
+    expect_lands("sram swapped", swapped, sizeof(swapped), SWAPPED, COUNT(SWAPPED), AT_SRAM, swapped, sizeof(swapped));
+    static const char *const NOT_SRAM[] = {
+        "pak1", "pak2", "Game (USA)_Cont_2.mpk", "Game (USA).mpk", "Game (USA).eep", "Game (USA).fla",
+    };
+    expect_refused("sram under another kind's name", bus, sizeof(bus), NOT_SRAM, COUNT(NOT_SRAM));
+}
+
+/* 0x20000 bytes: four paks when the first 0x8000 pass as a pak, flash
+ * otherwise; flash in bus order unless the name is an emulator's .fla or
+ * .srm. A name of another kind than the bytes is refused. */
+static void check_paks_or_flash(void) {
+    uint8_t *paks = (uint8_t *)malloc(N64_PAKS * N64_PAK_SIZE);
+    for (size_t p = 0; p < N64_PAKS; p++) used_pak(paks + p * N64_PAK_SIZE, (uint8_t)(0x10 + p));
+    static const char *const PAKS[] = { NULL, "Game (USA).mpk", "pak2", "Game (USA).srm" };
+    expect_lands("four paks", paks, N64_PAKS * N64_PAK_SIZE, PAKS, COUNT(PAKS), AT_PAK1, paks, N64_PAKS * N64_PAK_SIZE);
+    static const char *const NOT_PAKS[] = { "flash", "Game (USA).fla" };
+    expect_refused("four paks under a flash name", paks, N64_PAKS * N64_PAK_SIZE, NOT_PAKS, COUNT(NOT_PAKS));
+    free(paks);
+
+    uint8_t *bus = (uint8_t *)malloc(N64_FLASH_SIZE), *swapped = (uint8_t *)malloc(N64_FLASH_SIZE);
+    pattern(bus, N64_FLASH_SIZE, 0x33);
+    memcpy(swapped, bus, N64_FLASH_SIZE);
+    n64_swap32(swapped, N64_FLASH_SIZE);
+    static const char *const BUS[] = { NULL, "flash" };
+    expect_lands("flash in bus order", bus, N64_FLASH_SIZE, BUS, COUNT(BUS), AT_FLASH, swapped, N64_FLASH_SIZE);
+    static const char *const SWAPPED[] = { "Game (USA).fla", "Game (USA).srm" };
+    expect_lands("flash swapped", swapped, N64_FLASH_SIZE, SWAPPED, COUNT(SWAPPED), AT_FLASH, swapped, N64_FLASH_SIZE);
+    static const char *const NOT_FLASH[] = { "pak1", "Game (USA).mpk", "Game (USA)_Cont_1.mpk", "Game (USA).sra" };
+    expect_refused("flash under a pak or sram name", bus, N64_FLASH_SIZE, NOT_FLASH, COUNT(NOT_FLASH));
+    free(bus);
+    free(swapped);
+}
+
+/* A lone unit touches only the save type it holds: a lone pak restored
+ * into a .srm keeps the EEPROM and SRAM there, and a lone SRAM unit beside
+ * mupen64plus's .mpk leaves the .mpk as it was. A zip unit is the game's
+ * whole save and still removes the types it lacks. */
+static void check_lone_touches_its_type(void) {
+    uint8_t *blob = blank_srm();
+    pattern(blob + AT_EEPROM, N64_EEPROM_4K, 0x11);
+    pattern(blob + AT_SRAM, N64_SRAM_SIZE, 0x22);
+    uint8_t pak[N64_PAK_SIZE];
+    used_pak(pak, 0x40);
+    mem_root root = {0};
+    root_put(&root, SRM, blob, N64_BLOB_SIZE);
+    game g;
+    make_game(&g, &root, "mupen64plus_next");
+    sigil_sync_result *r = NULL;
+    mem_file *f = NULL;
+    if (sigil_restore(&g.req, pak, sizeof(pak), &r) != SIGIL_OK || !(f = root_find(&root, SRM)) ||
+        memcmp(f->data + AT_PAK1, pak, sizeof(pak)) != 0 || memcmp(f->data, blob, AT_PAK1) != 0 ||
+        memcmp(f->data + AT_SRAM, blob + AT_SRAM, N64_BLOB_SIZE - AT_SRAM) != 0) {
+        fail("lone pak into a .srm", "the EEPROM or SRAM there changed");
+    }
+    sigil_sync_result_free(r);
+    root_free(&root);
+
+    uint8_t *mpk = (uint8_t *)malloc(N64_PAKS * N64_PAK_SIZE);
+    for (size_t p = 0; p < N64_PAKS; p++) used_pak(mpk + p * N64_PAK_SIZE, (uint8_t)(0x10 + p));
+    uint8_t sram[N64_SRAM_SIZE];
+    pattern(sram, sizeof(sram), 0x21);
+    mem_root split = {0};
+    root_put(&split, "GAME-ABCDEF01.mpk", mpk, N64_PAKS * N64_PAK_SIZE);
+    make_game(&g, &split, "mupen64plus_standalone");
+    snprintf(g.result.n64_md5, sizeof(g.result.n64_md5), "%s", "ABCDEF0123456789ABCDEF0123456789");
+    stored_as(&g, "sram");
+    r = NULL;
+    if (sigil_restore(&g.req, sram, sizeof(sram), &r) != SIGIL_OK || !(f = root_find(&split, "GAME-ABCDEF01.mpk")) ||
+        f->len != N64_PAKS * N64_PAK_SIZE || memcmp(f->data, mpk, N64_PAKS * N64_PAK_SIZE) != 0 ||
+        !root_find(&split, "GAME-ABCDEF01.sra") || split.removes) {
+        fail("lone sram beside a .mpk", "the .mpk didn't stay as it was");
+    }
+    sigil_sync_result_free(r);
+    root_free(&split);
+    free(mpk);
+    free(blob);
+}
+
+/* A lone file of no save type's size is refused, whatever its name. */
+static void check_other_sizes(void) {
+    static const size_t SIZES[] = { 0x100, 0x4000, 0x8001, 0x10000, 0x1FFFF, 0x20001 };
+    static const char *const NAMES[] = { NULL, "sram", "Game (USA).sra", "Game (USA).mpk" };
+    uint8_t *data = (uint8_t *)malloc(0x20001);
+    pattern(data, 0x20001, 0x44);
+    for (size_t i = 0; i < COUNT(SIZES); i++) {
+        for (size_t n = 0; n < COUNT(NAMES); n++) {
+            uint8_t *srm = NULL;
+            if (restore_srm(data, SIZES[i], NAMES[n], 0, &srm) != SIGIL_ERR_UNSUPPORTED_FORMAT || srm) {
+                fprintf(stderr, "  0x%zx under %s\n", SIZES[i], NAMES[n] ? NAMES[n] : "(no name)");
+                fail("other sizes", "a lone file of no save type's size wasn't refused");
+            }
+            free(srm);
+        }
+    }
+    free(data);
 }
 
 /* A server name with text before the extension that isn't RomM's tag still
@@ -319,6 +498,10 @@ int main(void) {
     check_collect_lone();
     check_two_types_zip();
     check_restore_by_name();
+    check_pak_or_sram();
+    check_paks_or_flash();
+    check_lone_touches_its_type();
+    check_other_sizes();
     check_other_decoration();
     check_project64_files();
     printf("n64 sync: %d failures\n", g_fails);

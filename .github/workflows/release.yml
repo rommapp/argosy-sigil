@@ -3,10 +3,65 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Builds every package from a branch without drafting a release.
+  workflow_dispatch:
+
+env:
+  # Names the packages: the tag, or the commit when the run has no tag.
+  RELEASE_NAME: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
 
 jobs:
+  version:
+    # Every package, and the CLI, spells the tag's version (scripts/check_version.py).
+    name: Version check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build the CLI
+        run: |
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DSIGIL_BUILD_TESTS=OFF
+          cmake --build build --target sigil_cli
+
+      - name: Check the versions
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            python3 scripts/check_version.py "$GITHUB_REF_NAME" --cli build/sigil
+          else
+            python3 scripts/check_version.py --cli build/sigil
+          fi
+
+      - name: Check THIRD_PARTY_LICENSES against the sources
+        run: python3 scripts/third_party_licenses.py --check
+
+  source:
+    # GitHub's generated source archives leave the submodules out; this one holds them.
+    name: Source tarball
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Pack the checkout
+        run: |
+          name="sigil-${RELEASE_NAME}-source"
+          tar czf "$RUNNER_TEMP/$name.tar.gz" --exclude-vcs --sort=name --owner=0 --group=0 --numeric-owner \
+            --transform "s,^\.,$name," .
+          mv "$RUNNER_TEMP/$name.tar.gz" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sigil-${{ env.RELEASE_NAME }}-source
+          path: sigil-*-source.tar.gz
+          if-no-files-found: error
+
   build:
     name: ${{ matrix.slug }}
+    needs: version
     runs-on: ${{ matrix.os }}
     env:
       # The runner's SDK otherwise stamps its own macOS version as the minimum.
@@ -41,43 +96,133 @@ jobs:
       - name: Stage and package (Unix)
         if: runner.os != 'Windows'
         run: |
-          stage="sigil-${GITHUB_REF_NAME}-${{ matrix.slug }}"
+          stage="sigil-${RELEASE_NAME}-${{ matrix.slug }}"
           mkdir -p "$stage/include" "$stage/static" "$stage/shared"
           cp build-static/sigil "$stage/"
           cp build-static/libsigil*.a "$stage/static/"
           cp build-shared/libsigil.* "$stage/shared/"
           cp include/sigil.h "$stage/include/"
-          cp LICENSE README.md "$stage/"
+          cp LICENSE THIRD_PARTY_LICENSES README.md "$stage/"
           tar czf "$stage.tar.gz" "$stage"
 
       - name: Stage and package (Windows)
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          stage="sigil-${GITHUB_REF_NAME}-${{ matrix.slug }}"
+          stage="sigil-${RELEASE_NAME}-${{ matrix.slug }}"
           mkdir -p "$stage/include" "$stage/static" "$stage/shared"
           cp build-static/Release/sigil.exe "$stage/"
           cp build-static/Release/sigil*.lib "$stage/static/"
           cp build-shared/Release/sigil.dll build-shared/Release/sigil.lib "$stage/shared/"
           cp include/sigil.h "$stage/include/"
-          cp LICENSE README.md "$stage/"
+          cp LICENSE THIRD_PARTY_LICENSES README.md "$stage/"
           7z a "$stage.zip" "$stage"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sigil-${{ github.ref_name }}-${{ matrix.slug }}
+          name: sigil-${{ env.RELEASE_NAME }}-${{ matrix.slug }}
           path: |
             sigil-*.tar.gz
             sigil-*.zip
           if-no-files-found: error
 
+  wheels:
+    # One abi3 wheel per platform and C library; [tool.cibuildwheel] in
+    # bindings/python/pyproject.toml builds the static libraries and tests each wheel.
+    name: Python wheels (${{ matrix.slug }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            slug: linux-x86_64
+          - os: ubuntu-24.04-arm
+            slug: linux-aarch64
+          - os: macos-latest
+            slug: macos-arm64
+          - os: windows-latest
+            slug: windows-x86_64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: pypa/cibuildwheel@v4.3.5
+        with:
+          package-dir: bindings/python
+          output-dir: wheelhouse
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.slug }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
+  aar:
+    name: Kotlin AAR
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build the AAR for every ABI
+        run: gradle -p tests/kotlin :sigil:assembleRelease -PallAbis
+
+      - name: Every ABI is in the AAR, aligned for 16 KiB pages
+        run: |
+          aar=bindings/android/build/outputs/aar/sigil-release.aar
+          unzip -q "$aar" 'jni/*' -d aar
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            lib="aar/jni/$abi/libsigil-jni.so"
+            test -f "$lib" || { echo "no libsigil-jni.so for $abi"; exit 1; }
+            for align in $(readelf -lW "$lib" | awk '$1 == "LOAD" { print $NF }'); do
+              [ $((align)) -ge 16384 ] || { echo "$abi has a LOAD segment aligned to $align"; exit 1; }
+            done
+          done
+          cp "$aar" "sigil-${RELEASE_NAME}-android.aar"
+          zip -j "sigil-${RELEASE_NAME}-android.aar" LICENSE THIRD_PARTY_LICENSES
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sigil-${{ env.RELEASE_NAME }}-android
+          path: sigil-*-android.aar
+          if-no-files-found: error
+
   release:
     name: Draft GitHub release
-    needs: build
+    needs: [build, source, wheels, aar]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
+      # The Go module lives in bindings/go, so Go resolves its versions from
+      # tags named bindings/go/vX.Y.Z.
+      - name: Tag the Go module
+        run: |
+          go_tag="bindings/go/$GITHUB_REF_NAME"
+          if git ls-remote --exit-code --tags origin "refs/tags/$go_tag" >/dev/null; then
+            echo "$go_tag already exists"
+          else
+            git tag "$go_tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$go_tag"
+          fi
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -86,4 +231,5 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: dist/*

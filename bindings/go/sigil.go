@@ -8,164 +8,10 @@ package sigil
 #cgo CFLAGS: -I${SRCDIR}/../../include -D_FILE_OFFSET_BITS=64
 #cgo LDFLAGS: -L${SRCDIR}/../../build -lsigil -lsigil_chdr -lsigil_zstd -lsigil_zlib -lsigil_lzma -lsigil_aes
 
-#include <errno.h>
-#include <fcntl.h>
-#include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <time.h>
-#ifdef _WIN32
-#include <direct.h>
-#include <io.h>
-#include <process.h>
-#include <windows.h>
-#else
-#include <unistd.h>
-#endif
 #include "sigil.h"
 
-static sigil_io *sigil_go_open_member(void *ctx, const char *relative_path) {
-    char path[SIGIL_SAVE_PATH_MAX * 2];
-    int n = snprintf(path, sizeof(path), "%s/%s", (const char *)ctx, relative_path);
-    if (n <= 0 || (size_t)n >= sizeof(path)) return NULL;
-    return sigil_io_open_file(path);
-}
-
-static void sigil_go_set_open(sigil_save_request *req, char *root) {
-    req->open = root ? sigil_go_open_member : NULL;
-    req->open_ctx = root;
-}
-
-static int sigil_go_hash(sigil_save_unit *unit, char *root) {
-    return sigil_save_hash(unit, sigil_go_open_member, root);
-}
-
-// Creates the folders above path that aren't there. A folder that already
-// exists is left alone before mkdir runs, so a drive ("C:") or a parent the
-// caller can't write to doesn't fail the write.
-static int sigil_go_make_parents(char *path) {
-    for (char *p = path + 1; *p; p++) {
-        if (*p != '/') continue;
-        *p = '\0';
-        struct stat st;
-        int rc = 0;
-        if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) {
-#ifdef _WIN32
-            rc = _mkdir(path);
-#else
-            rc = mkdir(path, 0755);
-#endif
-        }
-        *p = '/';
-        if (rc != 0 && errno != EEXIST) return -1;
-    }
-    return 0;
-}
-
-// Creates a new file beside path for the bytes that replace it, named in temp.
-static int sigil_go_open_temp(const char *path, char *temp, size_t cap) {
-    const char *slash = strrchr(path, '/');
-    int dir = slash ? (int)(slash - path) + 1 : 0;
-#ifdef _WIN32
-    unsigned long seed = (unsigned long)_getpid() ^ (unsigned long)time(NULL) ^ (unsigned long)(uintptr_t)temp;
-#else
-    unsigned long seed = (unsigned long)getpid() ^ (unsigned long)time(NULL) ^ (unsigned long)(uintptr_t)temp;
-#endif
-    for (unsigned long i = 0; i < 64; i++) {
-        int n = snprintf(temp, cap, "%.*s.sigil-%08lx.tmp", dir, path, (seed + i * 2654435761ul) & 0xFFFFFFFFul);
-        if (n <= 0 || (size_t)n >= cap) return -1;
-#ifdef _WIN32
-        int fd = _open(temp, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-        int fd = open(temp, O_WRONLY | O_CREAT | O_EXCL, 0666);
-#endif
-        if (fd >= 0 || errno != EEXIST) return fd;
-    }
-    return -1;
-}
-
-// Writes data as the file at path, whole: the bytes go to a temporary file
-// beside it, which is renamed over the file, so a write that fails leaves the
-// file as it was. The file keeps its permissions.
-static int sigil_go_replace_file(const char *path, const uint8_t *data, size_t len) {
-    char temp[SIGIL_SAVE_PATH_MAX * 2 + 32];
-    int fd = sigil_go_open_temp(path, temp, sizeof(temp));
-    if (fd < 0) return -1;
-    FILE *f = fdopen(fd, "wb");
-    if (!f) {
-        close(fd);
-        remove(temp);
-        return -1;
-    }
-    int ok = fwrite(data, 1, len, f) == len && fflush(f) == 0;
-#ifdef _WIN32
-    ok = ok && _commit(_fileno(f)) == 0;
-#else
-    ok = ok && fsync(fileno(f)) == 0;
-#endif
-    ok = fclose(f) == 0 && ok;
-#ifdef _WIN32
-    ok = ok && MoveFileExA(temp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-#else
-    struct stat st;
-    if (ok && stat(path, &st) == 0) ok = chmod(temp, st.st_mode & 07777) == 0;
-    ok = ok && rename(temp, path) == 0;
-#endif
-    if (!ok) remove(temp);
-    return ok ? 0 : -1;
-}
-
-static int sigil_go_write_member(void *ctx, const char *relative_path, const uint8_t *data, size_t len) {
-    char path[SIGIL_SAVE_PATH_MAX * 2];
-    int n = snprintf(path, sizeof(path), "%s/%s", (const char *)ctx, relative_path);
-    if (n <= 0 || (size_t)n >= sizeof(path) || sigil_go_make_parents(path) != 0) return -1;
-    return sigil_go_replace_file(path, data, len);
-}
-
-// Writes part of a file that is there, stored before it returns: an Xbox drive
-// image gets only what changed.
-static int sigil_go_write_member_at(void *ctx, const char *relative_path, uint64_t offset, const uint8_t *data,
-                                    size_t len) {
-    char path[SIGIL_SAVE_PATH_MAX * 2];
-    int n = snprintf(path, sizeof(path), "%s/%s", (const char *)ctx, relative_path);
-    if (n <= 0 || (size_t)n >= sizeof(path)) return -1;
-    FILE *f = fopen(path, "r+b");
-    if (!f) return -1;
-#ifdef _WIN32
-    int ok = _fseeki64(f, (long long)offset, SEEK_SET) == 0;
-#else
-    int ok = fseeko(f, (off_t)offset, SEEK_SET) == 0;
-#endif
-    ok = ok && fwrite(data, 1, len, f) == len && fflush(f) == 0;
-#ifdef _WIN32
-    ok = ok && _commit(_fileno(f)) == 0;
-#else
-    ok = ok && fsync(fileno(f)) == 0;
-#endif
-    ok = fclose(f) == 0 && ok;
-    return ok ? 0 : -1;
-}
-
-static int sigil_go_remove_member(void *ctx, const char *relative_path) {
-    char path[SIGIL_SAVE_PATH_MAX * 2];
-    int n = snprintf(path, sizeof(path), "%s/%s", (const char *)ctx, relative_path);
-    if (n <= 0 || (size_t)n >= sizeof(path)) return -1;
-#ifdef _WIN32
-    if (path[n - 1] == '/') return _rmdir(path) == 0 ? 0 : -1;
-#endif
-    return remove(path) == 0 ? 0 : -1;
-}
-
-static void sigil_go_set_sync_io(sigil_sync_request *req, char *root, int writes_parts) {
-    req->save.open = sigil_go_open_member;
-    req->save.open_ctx = root;
-    req->write = sigil_go_write_member;
-    req->write_at = writes_parts ? sigil_go_write_member_at : NULL;
-    req->remove = sigil_go_remove_member;
-    req->write_ctx = root;
-}
+extern int sigilGoUnitFileWriteAt(void *ctx, uint64_t offset, void *data, size_t len);
 */
 import "C"
 
@@ -173,7 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
+	"runtime/cgo"
 	"sort"
 	"unsafe"
 )
@@ -229,6 +75,16 @@ const (
 	FeatureGBScratchGen1       uint32 = C.SIGIL_FEATURE_GB_SCRATCH_GEN1
 	FeatureGBScratchGoldSilver uint32 = C.SIGIL_FEATURE_GB_SCRATCH_GOLD_SILVER
 	FeatureGBScratchCrystal    uint32 = C.SIGIL_FEATURE_GB_SCRATCH_CRYSTAL
+)
+
+// The saves a Switch game's control data declares, read with prod.keys.
+// FeatureSavesDeclared says it was read; without it nothing is known.
+// FeatureAccountSave is a save per user, FeatureDeviceSave one every user of
+// the console shares; a game can declare both.
+const (
+	FeatureSavesDeclared uint32 = C.SIGIL_FEATURE_SAVES_DECLARED
+	FeatureAccountSave   uint32 = C.SIGIL_FEATURE_ACCOUNT_SAVE
+	FeatureDeviceSave    uint32 = C.SIGIL_FEATURE_DEVICE_SAVE
 )
 
 // Slug returns the canonical string slug for this platform.
@@ -455,15 +311,59 @@ func LoadHeaderKeyFromProdKeys(path string) ([]byte, error) {
 }
 
 // Extract reads the title ID from path. Pass PlatformAuto to sniff from
-// the file extension. opts may be nil. docs/quickstart-guides/go.md defines every input.
+// the file extension. opts may be nil. An .m3u playlist of a disc platform
+// gives its first disc's result. docs/quickstart-guides/go.md defines every input.
 func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 	cpath := C.CString(path)
 	defer C.free(unsafe.Pointer(cpath))
+	coptions, release, err := cOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 
-	// Allocate options + support on the C heap. cgo forbids passing a Go
-	// struct that contains a Go pointer to another Go-allocated struct.
+	var cresult C.sigil_result
+	cresult.struct_version = C.SIGIL_RESULT_V4
+	rc := C.sigil_extract_from_path(cpath, C.sigil_platform(platform), coptions, &cresult)
+	if err := errFromCode(rc); err != nil {
+		return nil, err
+	}
+	return resultOf(&cresult), nil
+}
+
+// ExtractDiscs gives one result per disc an .m3u playlist lists, in its
+// order, and one result for any other path. The first is what Extract gives,
+// and its error is returned. A later disc that can't be read gives a result
+// with PlatformAuto and every id empty. Pass every non-empty TitleID in
+// GameIDs.
+func ExtractDiscs(path string, platform Platform, opts *Options) ([]*Result, error) {
+	cpath := C.CString(path)
+	defer C.free(unsafe.Pointer(cpath))
+	coptions, release, err := cOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	var cdiscs *C.sigil_result
+	var count C.size_t
+	if err := errFromCode(C.sigil_extract_discs(cpath, C.sigil_platform(platform), coptions, &cdiscs, &count)); err != nil {
+		return nil, err
+	}
+	defer C.sigil_discs_free(cdiscs)
+	discs := unsafe.Slice(cdiscs, int(count))
+	out := make([]*Result, len(discs))
+	for i := range discs {
+		out[i] = resultOf(&discs[i])
+	}
+	return out, nil
+}
+
+// cOptions builds opts on the C heap, since cgo forbids passing a Go struct
+// that holds a Go pointer to another Go-allocated struct. Call release once
+// the call that reads them returns.
+func cOptions(opts *Options) (*C.sigil_options, func(), error) {
 	coptions := (*C.sigil_options)(C.calloc(1, C.sizeof_sigil_options))
-	defer C.free(unsafe.Pointer(coptions))
 	coptions.struct_version = C.SIGIL_OPTIONS_V1
 
 	var (
@@ -472,7 +372,8 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 		ckeysPath *C.char
 		ckeysBlob unsafe.Pointer
 	)
-	defer func() {
+	release := func() {
+		C.free(unsafe.Pointer(coptions))
 		if csupport != nil {
 			C.free(unsafe.Pointer(csupport))
 		}
@@ -485,7 +386,7 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 		if ckeysBlob != nil {
 			C.free(ckeysBlob)
 		}
-	}()
+	}
 
 	if opts != nil {
 		if !opts.DisableFilenameFallback {
@@ -504,7 +405,8 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 
 			if len(opts.SwitchHeaderKey) > 0 {
 				if len(opts.SwitchHeaderKey) != 32 {
-					return nil, fmt.Errorf("sigil: SwitchHeaderKey must be 32 bytes, got %d", len(opts.SwitchHeaderKey))
+					release()
+					return nil, nil, fmt.Errorf("sigil: SwitchHeaderKey must be 32 bytes, got %d", len(opts.SwitchHeaderKey))
 				}
 				ckeyBytes = C.CBytes(opts.SwitchHeaderKey)
 				csupport.switch_header_key = (*C.uchar)(ckeyBytes)
@@ -523,19 +425,14 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 	} else {
 		coptions.flags = C.SIGIL_FLAG_FILENAME_FALLBACK
 	}
-
-	var cresult C.sigil_result
-	cresult.struct_version = C.SIGIL_RESULT_V4
-	rc := C.sigil_extract_from_path(cpath, C.sigil_platform(platform), coptions, &cresult)
-	if err := errFromCode(rc); err != nil {
-		return nil, err
-	}
-	return resultOf(&cresult), nil
+	return coptions, release, nil
 }
 
 // ResultFromID gives the result for a game whose id is already known, such
 // as a library's stored serial. gameID is the whole id in the form a file
-// name carries it (SLUS-20152, ULUS10064, a 16-hex title id). The result's
+// name carries it (SLUS-20152, ULUS10064, a 16-hex title id), or for Saturn
+// and Sega CD the TitleID their disc gives, as written (T-17701G,
+// G-6005-00). The result's
 // Source is SourceID. ErrNotFound for an id the platform's pattern doesn't
 // read in full, ErrUnknownPlatform for PlatformAuto.
 func ResultFromID(platform Platform, gameID string) (*Result, error) {
@@ -806,11 +703,7 @@ func Layouts(platform string) ([]Layout, error) {
 	return out, nil
 }
 
-const (
-	subdirListDepth = 12
-	baseSearchDepth = 5
-	pathCap         = 4096
-)
+const pathCap = 4096
 
 // SaveBase returns, on a layout with profiles, the emulator's base folder for
 // path and the profile folder path lies in ("" for none); Collect, Restore
@@ -841,72 +734,51 @@ func layoutTop(layout string) string {
 	return ""
 }
 
-// basesBelow returns the root-relative folders under root that hold the
-// layout's top folder.
-func basesBelow(root, top string) []string {
-	var found []string
-	var walk func(dir, relative string, depth int)
-	walk = func(dir, relative string, depth int) {
-		if depth == 0 {
-			return
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return
-		}
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			if e.Name() == top {
-				if relative != "" {
-					found = append(found, relative)
-				}
-				continue
-			}
-			next := e.Name()
-			if relative != "" {
-				next = relative + "/" + e.Name()
-			}
-			walk(filepath.Join(dir, e.Name()), next, depth-1)
-		}
-	}
-	walk(root, "", baseSearchDepth)
-	return found
+// saveFolder is a folder opened as a save root by sigil_save_folder_open or
+// sigil_sync_folder_open: they list it into a request that holds no listing
+// and fill the callbacks that read and write it. The listing and callbacks
+// stay valid until close.
+type saveFolder struct {
+	folder *C.sigil_save_folder
+}
+
+func openSaveFolder(root string, creq *C.sigil_save_request) (saveFolder, error) {
+	croot := C.CString(root)
+	defer C.free(unsafe.Pointer(croot))
+	var f saveFolder
+	return f, errFromCode(C.sigil_save_folder_open(croot, creq, &f.folder))
+}
+
+func openSyncFolder(root string, creq *C.sigil_sync_request) (saveFolder, error) {
+	croot := C.CString(root)
+	defer C.free(unsafe.Pointer(croot))
+	var f saveFolder
+	return f, errFromCode(C.sigil_sync_folder_open(croot, creq, &f.folder))
+}
+
+func (f saveFolder) close() {
+	C.sigil_save_folder_free(f.folder)
 }
 
 // ListSaveRoot returns the root-relative paths of the files directly in root
 // plus those under the layout's subfolders. On a layout with profiles whose
-// base sits below root, it lists the subfolders under each such base.
+// base sits below root, it lists the subfolders under each such base. A
+// symbolic link leading outside root is left out; sigil.h, "Save folders",
+// has the rules.
 func ListSaveRoot(root, layout string) ([]string, error) {
-	var out []string
-	entries, err := os.ReadDir(root)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	var a cAllocs
+	defer a.free()
+	creq := (*C.sigil_save_request)(a.alloc(C.sizeof_sigil_save_request))
+	creq.struct_version = C.SIGIL_SAVE_REQUEST_V1
+	creq.layout = a.str(layout)
+	folder, err := openSaveFolder(root, creq)
+	if err != nil {
 		return nil, err
 	}
-	for _, e := range entries {
-		if _, isFile := entryKind(root, e); isFile {
-			out = append(out, e.Name())
-		}
-	}
-	bases := []string{""}
-	if top := layoutTop(layout); top != "" {
-		if info, err := os.Stat(filepath.Join(root, top)); err != nil || !info.IsDir() {
-			if found := basesBelow(root, top); len(found) > 0 {
-				bases = found
-			}
-		}
-	}
-	for _, base := range bases {
-		for _, subdir := range LayoutSubdirs(layout) {
-			relative := subdir
-			if base != "" {
-				relative = base + "/" + subdir
-			}
-			if err := listRecursive(filepath.Join(root, relative), relative, subdirListDepth, &out); err != nil {
-				return nil, err
-			}
-		}
+	defer folder.close()
+	var out []string
+	for _, p := range unsafe.Slice(creq.listing, int(creq.listing_count)) {
+		out = append(out, C.GoString(p))
 	}
 	return out, nil
 }
@@ -920,19 +792,16 @@ func ListProfiles(core, saveRoot string) ([]Profile, error) {
 	if err != nil {
 		return nil, err
 	}
-	listing, err := ListSaveRoot(root, core)
-	if err != nil {
-		return nil, err
-	}
 	var a cAllocs
 	defer a.free()
 	creq := (*C.sigil_save_request)(a.alloc(C.sizeof_sigil_save_request))
 	creq.struct_version = C.SIGIL_SAVE_REQUEST_V1
 	creq.layout = a.str(core)
-	creq.listing = a.strings(listing)
-	creq.listing_count = C.size_t(len(listing))
-	creq.root_path = a.str(root)
-	C.sigil_go_set_open(creq, a.str(root))
+	folder, err := openSaveFolder(root, creq)
+	if err != nil {
+		return nil, err
+	}
+	defer folder.close()
 	var cprofiles *C.sigil_save_profile
 	var count C.size_t
 	if err := errFromCode(C.sigil_save_profiles(creq, &cprofiles, &count)); err != nil {
@@ -957,45 +826,6 @@ func rooted(core, saveRoot, profile string) (string, string, error) {
 		profile = implied
 	}
 	return base, profile, nil
-}
-
-func listRecursive(dir, relative string, depth int, out *[]string) error {
-	if depth == 0 {
-		return nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	for _, e := range entries {
-		rel := relative + "/" + e.Name()
-		isDir, isFile := entryKind(dir, e)
-		if isDir {
-			if err := listRecursive(filepath.Join(dir, e.Name()), rel, depth-1, out); err != nil {
-				return err
-			}
-		} else if isFile {
-			*out = append(*out, rel)
-		}
-	}
-	return nil
-}
-
-// entryKind says whether e is a folder or a regular file, following a
-// symbolic link to what it points at, as the Python and Kotlin listings do.
-// A link that points nowhere is neither.
-func entryKind(dir string, e os.DirEntry) (isDir, isFile bool) {
-	if e.Type()&os.ModeSymlink == 0 {
-		return e.IsDir(), e.Type().IsRegular()
-	}
-	info, err := os.Stat(filepath.Join(dir, e.Name()))
-	if err != nil {
-		return false, false
-	}
-	return info.IsDir(), info.Mode().IsRegular()
 }
 
 // cAllocs tracks C memory a call hands to sigil, freed together afterwards.
@@ -1031,7 +861,8 @@ func (a *cAllocs) free() {
 }
 
 // fillSaveRequest fills creq for game running under core; every buffer it
-// points at is owned by a.
+// points at is owned by a. A nil listing leaves the listing to the save
+// folder that opens root.
 func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core, contentPath string,
 	listing []string, options map[string]string, root, profile string) {
 	if root != "" {
@@ -1076,8 +907,10 @@ func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core,
 	}
 	creq.options = coptions
 	creq.option_count = C.size_t(len(keys))
-	creq.listing = a.strings(listing)
-	creq.listing_count = C.size_t(len(listing))
+	if listing != nil {
+		creq.listing = a.strings(listing)
+		creq.listing_count = C.size_t(len(listing))
+	}
 }
 
 // LocateSaves returns the files under a save root that belong to game when
@@ -1099,21 +932,23 @@ func LocateSaves(game *Result, core, contentPath string, opts *LocateOptions) (*
 		}
 	}
 	listing := opts.Listing
-	if listing == nil && root != "" {
-		var err error
-		if listing, err = ListSaveRoot(root, core); err != nil {
-			return nil, err
-		}
+	if listing == nil && root == "" {
+		listing = []string{}
 	}
 
 	var a cAllocs
 	defer a.free()
 	creq := (*C.sigil_save_request)(a.alloc(C.sizeof_sigil_save_request))
 	fillSaveRequest(&a, creq, game, core, contentPath, listing, opts.Options, root, profile)
-	if root != "" && layoutTop(core) != "" {
-		C.sigil_go_set_open(creq, a.str(root))
-	} else {
-		C.sigil_go_set_open(creq, nil)
+	if root != "" {
+		folder, err := openSaveFolder(root, creq)
+		if err != nil {
+			return nil, err
+		}
+		defer folder.close()
+		if layoutTop(core) == "" {
+			creq.open = nil
+		}
 	}
 
 	var cunit *C.sigil_save_unit
@@ -1168,9 +1003,17 @@ func HashSaves(unit *SaveUnit, saveRoot string) error {
 	cunit.members = cmembers
 	cunit.member_count = C.size_t(len(unit.Members))
 
-	croot := C.CString(saveRoot)
-	defer C.free(unsafe.Pointer(croot))
-	if err := errFromCode(C.sigil_go_hash(cunit, croot)); err != nil {
+	var a cAllocs
+	defer a.free()
+	creq := (*C.sigil_save_request)(a.alloc(C.sizeof_sigil_save_request))
+	creq.struct_version = C.SIGIL_SAVE_REQUEST_V1
+	creq.listing = a.strings(nil)
+	folder, err := openSaveFolder(saveRoot, creq)
+	if err != nil {
+		return err
+	}
+	defer folder.close()
+	if err := errFromCode(C.sigil_save_hash(cunit, creq.open, creq.open_ctx)); err != nil {
 		return err
 	}
 	unit.ContentHash = C.GoString(&cunit.content_hash[0])
@@ -1408,10 +1251,9 @@ type SyncOptions struct {
 	Options        map[string]string
 	GameIDs        []string
 	State          []byte
-	Unmanaged      bool
 	OverwriteLocal bool
-	Claimed        []string    // Saturn, Sega CD, Dreamcast: names from Unowned the user said belong to this game.
-	Companions     []Companion // Games whose saves this game reads, in the order they go on.
+	Claimed        []string    // Saturn, Sega CD, Dreamcast: names from Unowned, or ErrExists's Problem, the user said belong to this game.
+	Companions     []Companion // Collect: games whose saves this game reads, carried in its unit on a card.
 	Repair         bool        // Rebuild what ErrDamaged named, where sigil can.
 	Profile        string      // Layouts with profiles: the profile whose saves to take, by Profile.ID.
 	// Restore: write only the parts that change of a file every game's saves
@@ -1420,48 +1262,52 @@ type SyncOptions struct {
 	// removing", says what a restore stopped part way leaves.
 	WritesParts bool
 	// Restore: the file name the unit was stored under, as RomM reports it
-	// (its file_name). A unit of one raw file says by its name what it holds
-	// where its bytes can't: an N64 SRAM or controller pak file, a Saturn,
-	// Sega CD or Dreamcast volume other than the main one. "" has restore
-	// read the unit by its bytes alone.
+	// (its file_name). The name is a hint: it places a save (a lone N64 pak,
+	// a Saturn, Sega CD or Dreamcast volume off the main device) or picks
+	// N64 SRAM's and flash's byte order, and never decides what kind of save
+	// the unit holds. "" places a lone pak in pak 1 and a raw volume on the
+	// main device.
 	UnitName string
 }
 
 // Companion is a game whose saves this game reads, as a sequel reads its
-// prequel's. Unit is its unit from RomM for Restore, or nil to leave its
-// saves as they are.
+// prequel's. On a card platform Collect carries its saves in the game's unit;
+// on a volume platform the save-name table tells its saves on a shared volume
+// from unclaimed ones.
 type Companion struct {
 	GameIDs []string
-	Unit    []byte
 }
 
-// CompanionResult is what Collect found of a companion's saves with the
-// game's, as the companion's unit. Data is nil when none are there.
-type CompanionResult struct {
-	Data         []byte
-	ContentHash  string
-	IdentityHash string
-	Changed      bool
+// OtherID is an id on the game's own card that is neither the game's nor a
+// companion's, with the count of saves that carry it.
+type OtherID struct {
+	ID    string
+	Saves int
 }
 
 // ProblemError is an error of Collect or Restore that names what is at fault:
 // the save that didn't fit (ErrNoSpace, with BlocksShort the blocks it lacked,
 // 0 when the free blocks were there but a directory slot or a Dreamcast game
-// file's starting blocks weren't), the companion's save from another region
-// (ErrRegion), the damaged file (ErrDamaged), the unit member with no file to
+// file's starting blocks weren't), the carried save from another region
+// (ErrRegion), the volume that changed since the last collect or restore
+// (ErrUncollected), the damaged file (ErrDamaged), the unit member with no file to
 // go in (ErrNoTarget), the files that could each be the emulator's card or the
 // profiles that could each take the saves, one per line (ErrAmbiguous), the
-// save Dolphin's GCI folder has no free name for (ErrExists), or the key of an
-// option the emulator has no default for that SyncOptions.Options lacks or
-// gives empty (ErrInvalidArg; any other bad call is a bare ErrInvalidArg).
+// save Dolphin's GCI folder has no free name for or the saves on a shared volume
+// in the way of a unit save of the same name, one per line (ErrExists), the file a
+// Restore's write, read-back, rename or removal failed on (ErrIO), or the key
+// of an option the emulator has no default for that SyncOptions.Options lacks
+// or gives empty (ErrInvalidArg; any other bad call is a bare ErrInvalidArg).
 // Profiles lists every profile the emulator lists: when you don't know which
 // one the user plays as, ask them from it (or ListProfiles) and pass
-// SyncOptions.Profile. It matches its error with errors.Is.
+// SyncOptions.Profile. With ErrIO, State is the state to store, as after a
+// Restore that succeeded. It matches its error with errors.Is.
 type ProblemError struct {
 	Err         error
 	Problem     string
 	BlocksShort uint32
 	Profiles    []Profile
+	State       []byte
 }
 
 func (e *ProblemError) Error() string {
@@ -1474,7 +1320,8 @@ func (e *ProblemError) Error() string {
 func (e *ProblemError) Unwrap() error { return e.Err }
 
 // SyncResult is what Collect or Restore produced. Store State and pass it to
-// the next call for this game.
+// the next call for this game. Restore describes the unit as received: its
+// ContentHash and Shape, with Artifact empty.
 type SyncResult struct {
 	Artifact     string
 	Shape        SaveShape
@@ -1483,13 +1330,12 @@ type SyncResult struct {
 	IdentityHash string
 	Changed      bool
 	State        []byte
-	Holding      []byte            // Saturn, Sega CD, Dreamcast: zip of the saves on a shared volume with no known owner.
-	Unowned      []string          // The names of the saves in Holding.
-	RestoreAgain bool              // Unmanaged: the saves the last Restore wrote were overwritten.
-	Companions   []CompanionResult // Collect: one per SyncOptions.Companions, in order.
-	Profiles     []Profile         // Layouts with profiles: every profile the emulator lists.
-	Profile      string            // The profile whose saves were taken or written.
-	Alternates   []SaveAlternate   // Files other option values would take.
+	Unowned      []string        // Saturn, Sega CD, Dreamcast: the saves on a shared volume no owner rule gives a game.
+	RestoreAgain bool            // The saves the last Restore wrote were overwritten, or it stopped with some files written.
+	OtherIDs     []OtherID       // Collect, card platforms: ids on the game's own card no companion carries.
+	Profiles     []Profile       // Layouts with profiles: every profile the emulator lists.
+	Profile      string          // The profile whose saves were taken or written.
+	Alternates   []SaveAlternate // Files other option values would take.
 	// Restore: the unit ended in the hardcore marker Argosy appended to
 	// uploads before it used sigil. Restore left it out of the saves.
 	HardcoreMarker bool
@@ -1501,7 +1347,14 @@ type SyncResult struct {
 	// header. Collect reads the saves, Restore the unit. "" when the records
 	// name none, or name different ones.
 	MakerProfile string
+	// Collect: the unit's length in bytes, Data's or the file CollectTo
+	// wrote; for a CollectTo that hashes only, its length with every file
+	// stored uncompressed. 0 when the game has no saves.
+	UnitSize uint64
 }
+
+// syncCall runs one collect or restore on a filled request.
+type syncCall func(a *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int
 
 func goProfiles(cres *C.sigil_sync_result) []Profile {
 	var out []Profile
@@ -1511,7 +1364,7 @@ func goProfiles(cres *C.sigil_sync_result) []Profile {
 	return out
 }
 
-func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
+func runSync(call syncCall, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
 	if game == nil || saveRoot == "" {
 		return nil, ErrInvalidArg
 	}
@@ -1522,20 +1375,13 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 	if err != nil {
 		return nil, err
 	}
-	listing := opts.Listing
-	if listing == nil {
-		if listing, err = ListSaveRoot(root, core); err != nil {
-			return nil, err
-		}
-	}
 
 	var a cAllocs
 	defer a.free()
 	creq := (*C.sigil_sync_request)(a.alloc(C.sizeof_sigil_sync_request))
-	creq.struct_version = C.SIGIL_SYNC_REQUEST_V2
-	fillSaveRequest(&a, &creq.save, game, core, contentPath, listing, opts.Options, root, profile)
+	creq.struct_version = C.SIGIL_SYNC_REQUEST_V5
+	fillSaveRequest(&a, &creq.save, game, core, contentPath, opts.Listing, opts.Options, root, profile)
 	if opts.UnitName != "" {
-		creq.struct_version = C.SIGIL_SYNC_REQUEST_V4
 		creq.unit_name = a.str(opts.UnitName)
 	}
 	creq.game_ids = a.strings(opts.GameIDs)
@@ -1549,18 +1395,9 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 			k := &slots[i]
 			k.game_ids = a.strings(opts.Companions[i].GameIDs)
 			k.game_id_count = C.size_t(len(opts.Companions[i].GameIDs))
-			if unit := opts.Companions[i].Unit; unit != nil {
-				buf := a.alloc(C.size_t(len(unit) + 1))
-				copy(unsafe.Slice((*byte)(buf), len(unit)), unit)
-				k.unit = (*C.uint8_t)(buf)
-				k.unit_len = C.size_t(len(unit))
-			}
 		}
 		creq.companions = companions
 		creq.companion_count = C.size_t(n)
-	}
-	if opts.Unmanaged {
-		creq.mode = C.SIGIL_SYNC_UNMANAGED
 	}
 	if opts.OverwriteLocal {
 		creq.overwrite_local = 1
@@ -1574,28 +1411,28 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 		creq.state = (*C.uint8_t)(state)
 		creq.state_len = C.size_t(len(opts.State))
 	}
-	writesParts := C.int(0)
-	if opts.WritesParts {
-		writesParts = 1
+	folder, err := openSyncFolder(root, creq)
+	if err != nil {
+		return nil, err
 	}
-	C.sigil_go_set_sync_io(creq, a.str(root), writesParts)
+	defer folder.close()
+	if !opts.WritesParts {
+		creq.write_at = nil
+	}
 
 	var cres *C.sigil_sync_result
-	var rc C.int
-	if unit == nil {
-		rc = C.sigil_collect(creq, &cres)
-	} else {
-		cunit := a.alloc(C.size_t(len(unit) + 1))
-		copy(unsafe.Slice((*byte)(cunit), len(unit)), unit)
-		rc = C.sigil_restore(creq, (*C.uint8_t)(cunit), C.size_t(len(unit)), &cres)
-	}
+	rc := call(&a, creq, &cres)
 	if cres != nil {
 		defer C.sigil_sync_result_free(cres)
 	}
 	if err := errFromCode(rc); err != nil {
 		if cres != nil && cres.problem[0] != 0 {
-			return nil, &ProblemError{Err: err, Problem: C.GoString(&cres.problem[0]),
+			pe := &ProblemError{Err: err, Problem: C.GoString(&cres.problem[0]),
 				BlocksShort: uint32(cres.blocks_short), Profiles: goProfiles(cres)}
+			if cres.state != nil {
+				pe.State = C.GoBytes(unsafe.Pointer(cres.state), C.int(cres.state_len))
+			}
+			return nil, pe
 		}
 		return nil, err
 	}
@@ -1612,6 +1449,7 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 		HardcoreMarker: cres.hardcore_marker != 0,
 		UnownedChanged: int(cres.unowned_changed),
 		MakerProfile:   C.GoString(&cres.maker_profile[0]),
+		UnitSize:       uint64(cres.unit_size),
 	}
 	if cres.data != nil {
 		out.Data = C.GoBytes(unsafe.Pointer(cres.data), C.int(cres.len))
@@ -1619,46 +1457,121 @@ func runSync(unit []byte, game *Result, core, contentPath, saveRoot string, opts
 	if cres.state != nil {
 		out.State = C.GoBytes(unsafe.Pointer(cres.state), C.int(cres.state_len))
 	}
-	if cres.holding != nil {
-		out.Holding = C.GoBytes(unsafe.Pointer(cres.holding), C.int(cres.holding_len))
-	}
 	for _, name := range unsafe.Slice(cres.unowned, cres.unowned_count) {
 		out.Unowned = append(out.Unowned, C.GoString(&name[0]))
 	}
-	for _, c := range unsafe.Slice(cres.companions, cres.companion_count) {
-		result := CompanionResult{
-			ContentHash:  C.GoString(&c.content_hash[0]),
-			IdentityHash: C.GoString(&c.identity_hash[0]),
-			Changed:      c.changed != 0,
-		}
-		if c.data != nil {
-			result.Data = C.GoBytes(unsafe.Pointer(c.data), C.int(c.len))
-		}
-		out.Companions = append(out.Companions, result)
+	for _, o := range unsafe.Slice(cres.other_ids, cres.other_id_count) {
+		out.OtherIDs = append(out.OtherIDs, OtherID{ID: C.GoString(&o.id[0]), Saves: int(o.saves)})
 	}
 	return out, nil
 }
 
 // Collect gathers game's saves under saveRoot into the unit that travels to
-// RomM. Store the returned State once the unit reached RomM. docs/quickstart-guides/go.md
+// RomM, each companion's saves on a card carried beside them. Store the
+// returned State once the unit reached RomM. docs/quickstart-guides/go.md
 // defines every input.
 func Collect(game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
-	return runSync(nil, game, core, contentPath, saveRoot, opts)
+	return runSync(func(_ *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int {
+		return C.sigil_collect(creq, cres)
+	}, game, core, contentPath, saveRoot, opts)
 }
 
-// Restore puts unit back under saveRoot and reads it back. Each of these
-// writes nothing: ErrConflict when the saves there changed since the last sync
-// and opts.OverwriteLocal is false; ErrUncollected when a shared volume holds
-// saves no collect has passed on yet; and, as a *ProblemError naming what is at
-// fault, ErrNoSpace, ErrRegion, ErrNoTarget, ErrAmbiguous, ErrDamaged unless
+//export sigilGoUnitFileWriteAt
+func sigilGoUnitFileWriteAt(ctx unsafe.Pointer, offset C.uint64_t, data unsafe.Pointer, n C.size_t) C.int {
+	file := cgo.Handle(*(*C.uintptr_t)(ctx)).Value().(*os.File)
+	if _, err := file.WriteAt(unsafe.Slice((*byte)(data), int(n)), int64(offset)); err != nil {
+		return -1
+	}
+	return 0
+}
+
+// CollectTo is Collect with the unit written to the file into instead of
+// returned: the file is created or emptied, and holds the unit, synced to
+// storage, once CollectTo returns; on an error into is removed. An empty into
+// reads and hashes the saves and writes nothing. The result's Data is nil
+// either way, and UnitSize is the unit's length. On a layout with profiles no
+// save file and no unit is held whole in memory. Errors are Collect's, ErrIO
+// when into won't open or a write to it fails, and ErrUnsupportedFormat for a
+// unit that would reach 4 GiB or hold more than 65535 files.
+func CollectTo(into string, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
+	if into == "" {
+		return runSync(func(_ *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int {
+			return C.sigil_collect_to(creq, nil, cres)
+		}, game, core, contentPath, saveRoot, opts)
+	}
+	file, err := os.OpenFile(into, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
+	if err != nil {
+		return nil, ErrIO
+	}
+	handle := cgo.NewHandle(file)
+	defer handle.Delete()
+	out, err := runSync(func(a *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int {
+		ctx := (*C.uintptr_t)(a.alloc(C.sizeof_uintptr_t))
+		*ctx = C.uintptr_t(handle)
+		sink := (*C.sigil_unit_sink)(a.alloc(C.sizeof_sigil_unit_sink))
+		sink.struct_version = C.SIGIL_UNIT_SINK_V1
+		sink.write_at = (*[0]byte)(C.sigilGoUnitFileWriteAt)
+		sink.ctx = unsafe.Pointer(ctx)
+		return C.sigil_collect_to(creq, sink, cres)
+	}, game, core, contentPath, saveRoot, opts)
+	if err == nil && file.Sync() != nil {
+		err = ErrIO
+	}
+	if closeErr := file.Close(); err == nil && closeErr != nil {
+		err = ErrIO
+	}
+	if err != nil {
+		os.Remove(into)
+		return nil, err
+	}
+	return out, nil
+}
+
+// Restore puts unit back under saveRoot and reads it back. On a card platform
+// a save in the unit carrying another game's id is carried: written only where
+// no save of that id is there, and left out of the conflict check, whatever
+// opts.Companions lists. Each of these writes nothing: ErrConflict when the
+// saves there changed since the last sync and opts.OverwriteLocal is false;
+// and, as a *ProblemError naming what is at fault, ErrUncollected when a shared
+// volume changed since the last collect or restore saw it (one with no record in
+// opts.State is taken as it stands), ErrExists when a save on a shared volume that
+// isn't the game's has a unit save's name (pass it in opts.Claimed once the user
+// says it is the game's), ErrNoSpace, ErrRegion,
+// ErrNoTarget, ErrAmbiguous, ErrDamaged unless
 // opts.Repair rebuilt it (a card sigil can't read stays ErrDamaged), and
 // ErrInvalidArg naming an option the emulator needs that opts lacks, which
-// Collect returns the same way.
+// Collect returns the same way. Files are written to temporary files beside
+// them and read back, then renamed over them once every one is written, so a
+// failed write changes none of them; a rename that fails is a *ProblemError
+// with ErrIO naming the file, whose State to store has the next Collect set
+// RestoreAgain.
 func Restore(unit []byte, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
 	if unit == nil {
 		return nil, ErrInvalidArg
 	}
-	return runSync(unit, game, core, contentPath, saveRoot, opts)
+	return runSync(func(a *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int {
+		cunit := a.alloc(C.size_t(len(unit) + 1))
+		copy(unsafe.Slice((*byte)(cunit), len(unit)), unit)
+		return C.sigil_restore(creq, (*C.uint8_t)(cunit), C.size_t(len(unit)), cres)
+	}, game, core, contentPath, saveRoot, opts)
+}
+
+// RestoreFrom is Restore with the unit read from the file unitFile instead of
+// memory. On a layout with profiles each member is read from the file in
+// pieces, so no member and no unit is held whole; other units are read whole,
+// as Restore reads them. Errors are Restore's, and ErrIO when unitFile won't
+// open or read.
+func RestoreFrom(unitFile string, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error) {
+	cpath := C.CString(unitFile)
+	defer C.free(unsafe.Pointer(cpath))
+	io := C.sigil_io_open_file(cpath)
+	if io == nil {
+		return nil, ErrIO
+	}
+	defer C.sigil_io_close(io)
+	return runSync(func(_ *cAllocs, creq *C.sigil_sync_request, cres **C.sigil_sync_result) C.int {
+		return C.sigil_restore_from(creq, io, cres)
+	}, game, core, contentPath, saveRoot, opts)
 }
 
 // Version returns the sigil C library version.

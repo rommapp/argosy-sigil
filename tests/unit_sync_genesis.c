@@ -3,7 +3,8 @@
  * restore: Genesis Plus GX's file, which stops at the last byte that isn't
  * 0xFF, and the file restore pads with 0xFF to PicoDrive's size give one
  * identity, PicoDrive's own 0x00 fill crosses as it is, and restore writes
- * each core's own form. */
+ * each core's own form. Also a Sega CD content name that makes one file two
+ * volumes. */
 #include "legacy_units.h"
 #include <stdio.h>
 
@@ -24,7 +25,7 @@ static void make_game(game *g, mem_root *root, const char *platform, const char 
     memset(g, 0, sizeof(*g));
     g->result.struct_version = SIGIL_RESULT_V4;
     g->ids[0] = "Game";
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = platform;
@@ -381,6 +382,40 @@ static void check_edges(void) {
     root_free(&none);
 }
 
+/* A RAM of 0xFF alone is no save: collect gives no unit, and restore writes
+ * over it unasked. A RAM of 0x00, as PicoDrive fills one, is a save. */
+static void check_erased(void) {
+    static const struct { const char *platform; const char *layout; } CASES[] = {
+        { "genesis", "genesis_plus_gx" }, { "32x", "picodrive" }, { "sms", "picodrive" }, { "gamegear", "libretro" },
+    };
+    uint8_t *window = window_of(0x2000, 0x100, false, 0xFF);
+    uint8_t *blank = window_of(0x2000, 0, false, 0xFF), *zeros = window_of(0x2000, 0, false, 0x00);
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        mem_root root = {0};
+        root_put(&root, "Game.srm", blank, 0x2000);
+        sigil_sync_result *r = collect(&root, CASES[i].platform, CASES[i].layout);
+        if (!r || r->data || r->identity_hash[0] || r->artifact[0] || r->changed) {
+            fail(CASES[i].platform, "an erased RAM is collected as a save");
+        }
+        sigil_sync_result_free(r);
+        mem_file *f = NULL;
+        if (restore(&root, CASES[i].platform, CASES[i].layout, window, 0x2000, false) != SIGIL_OK ||
+            !(f = root_find(&root, "Game.srm")) || f->len < 0x100 || memcmp(f->data, window, 0x100) != 0) {
+            fail(CASES[i].platform, "an erased RAM blocks a restore");
+        }
+        root_free(&root);
+
+        root_put(&root, "Game.srm", zeros, 0x2000);
+        r = collect(&root, CASES[i].platform, CASES[i].layout);
+        if (!r || r->len != 0x2000 || !r->identity_hash[0]) fail(CASES[i].platform, "a RAM of 0x00 isn't collected");
+        sigil_sync_result_free(r);
+        root_free(&root);
+    }
+    free(window);
+    free(blank);
+    free(zeros);
+}
+
 /* A round trip through the other core comes back the same size and bytes
  * whenever restore knows PicoDrive's size: its file is there, or the cart is a
  * Master System or Game Gear one. Each leg is restore, then collect of the file
@@ -490,7 +525,115 @@ static void check_conflict(void) {
     free(theirs);
 }
 
+/* A game synced while it had no id, keyed by its content stem, restores
+ * once the id appears without reading the save it last synced as a
+ * conflict, and the state that restore returns keys it by the id alone. */
+static void check_synced_before_id(void) {
+    uint8_t *ours = window_of(0x4000, 0x200, true, 0x00), *theirs = window_of(0x4000, 0x200, true, 0x00);
+    theirs[1] ^= 0x55;
+    mem_root root = {0};
+    root_put(&root, "Game.srm", ours, 0x4000);
+    game g;
+    make_game(&g, &root, "genesis", "picodrive");
+    g.req.game_ids = NULL;
+    g.req.game_id_count = 0;
+    g.req.overwrite_local = 0;
+    sigil_sync_result *stem = NULL, *r = NULL, *again = NULL;
+    if (sigil_collect(&g.req, &stem) != SIGIL_OK) { fail("synced before id", "collect failed"); goto done; }
+    g.req.state = stem->state;
+    g.req.state_len = stem->state_len;
+    static const char *const ID[] = { "G-1" };
+    g.req.game_ids = ID;
+    g.req.game_id_count = 1;
+    if (sigil_restore(&g.req, theirs, 0x4000, &r) != SIGIL_OK) {
+        fail("synced before id", "the save last synced under the stem read as a conflict under the id");
+        goto done;
+    }
+    root_put(&root, "Game.srm", ours, 0x4000);
+    g.req.game_ids = NULL;
+    g.req.game_id_count = 0;
+    g.req.state = r->state;
+    g.req.state_len = r->state_len;
+    if (sigil_restore(&g.req, theirs, 0x4000, &again) != SIGIL_ERR_CONFLICT) {
+        fail("synced before id", "the stem kept its records after the id took them");
+    }
+done:
+    sigil_sync_result_free(again);
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(stem);
+    root_free(&root);
+    free(ours);
+    free(theirs);
+}
+
+/* Once the id holds records the stem's stay where they are: the id's last
+ * sync decides a collect under the id, and the stem's a restore under the
+ * stem. */
+static void check_id_keeps_its_records(void) {
+    uint8_t *ours = window_of(0x4000, 0x200, true, 0x00), *theirs = window_of(0x4000, 0x200, true, 0x00);
+    uint8_t *third = window_of(0x4000, 0x200, true, 0x00);
+    theirs[1] ^= 0x55;
+    third[3] ^= 0x55;
+    static const char *const ID[] = { "G-1" };
+    mem_root root = {0};
+    root_put(&root, "Game.srm", theirs, 0x4000);
+    game g;
+    make_game(&g, &root, "genesis", "picodrive");
+    g.req.game_ids = ID;
+    g.req.overwrite_local = 0;
+    sigil_sync_result *by_id = NULL, *by_stem = NULL, *again = NULL, *r = NULL;
+    if (sigil_collect(&g.req, &by_id) != SIGIL_OK) { fail("id keeps its records", "collect under the id failed"); goto done; }
+    root_put(&root, "Game.srm", ours, 0x4000);
+    g.req.game_ids = NULL;
+    g.req.game_id_count = 0;
+    g.req.state = by_id->state;
+    g.req.state_len = by_id->state_len;
+    if (sigil_collect(&g.req, &by_stem) != SIGIL_OK) { fail("id keeps its records", "collect under the stem failed"); goto done; }
+    g.req.state = by_stem->state;
+    g.req.state_len = by_stem->state_len;
+    g.req.game_ids = ID;
+    g.req.game_id_count = 1;
+    if (sigil_collect(&g.req, &again) != SIGIL_OK || !again->changed) {
+        fail("id keeps its records", "the stem's last sync replaced the id's");
+        goto done;
+    }
+    g.req.state = again->state;
+    g.req.state_len = again->state_len;
+    g.req.game_ids = NULL;
+    g.req.game_id_count = 0;
+    if (sigil_restore(&g.req, third, 0x4000, &r) != SIGIL_OK) fail("id keeps its records", "the stem lost its records");
+done:
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(again);
+    sigil_sync_result_free(by_stem);
+    sigil_sync_result_free(by_id);
+    root_free(&root);
+    free(ours);
+    free(theirs);
+    free(third);
+}
+
+/* Sega CD content named 4Mbit_cart, with system_bram per game, makes
+ * Genesis Plus GX's internal volume and its shared cart one file: collect
+ * refuses naming it. integration_sync_volumes covers restore. */
+static void check_segacd_one_file_two_volumes(void) {
+    mem_root root = {0};
+    game g;
+    make_game(&g, &root, "segacd", "genesis_plus_gx");
+    g.req.save.content_path = "4Mbit_cart.cue";
+    sigil_save_option per_game = { "genesis_plus_gx_system_bram", "per game" };
+    g.req.save.options = &per_game;
+    g.req.save.option_count = 1;
+    sigil_sync_result *r = NULL;
+    if (sigil_collect(&g.req, &r) != SIGIL_ERR_AMBIGUOUS || !r || strcmp(r->problem, "4Mbit_cart.brm") != 0) {
+        fail("segacd one file two volumes", "collect didn't refuse naming 4Mbit_cart.brm");
+    }
+    sigil_sync_result_free(r);
+    root_free(&root);
+}
+
 int main(void) {
+    check_segacd_one_file_two_volumes();
     check_gpgx_to_picodrive();
     check_picodrive_to_gpgx();
     check_8bit_size();
@@ -501,9 +644,12 @@ int main(void) {
     check_already_there();
     check_other_cores();
     check_edges();
+    check_erased();
     check_zips();
     check_round_trips();
     check_conflict();
+    check_synced_before_id();
+    check_id_keeps_its_records();
     printf("genesis sync: %d failures\n", g_fails);
     return g_fails ? 1 : 0;
 }

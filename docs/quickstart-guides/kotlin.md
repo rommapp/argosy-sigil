@@ -5,6 +5,29 @@ I/O; run it on `Dispatchers.IO`. Failures raise
 `SigilException(code: Int, message: String)`, the C error code and
 `sigil_strerror` for it. `extract` alone returns null instead.
 
+## 0. Install
+
+Each GitHub release carries `sigil-<tag>-android.aar`, built for
+arm64-v8a, armeabi-v7a, x86_64 and x86. Put it in your app module's
+`libs/` and depend on the file:
+
+```kotlin
+// app/build.gradle.kts
+dependencies {
+    implementation(files("libs/sigil-v2.0.0-android.aar"))
+}
+```
+
+To build sigil with your app instead, add the repository as a submodule
+checked out at the release tag and include `bindings/android` as a module
+([bindings/android/README.md](../../bindings/android/README.md#integrating-into-a-gradle-build)):
+
+```kotlin
+// settings.gradle.kts
+include(":sigil")
+project(":sigil").projectDir = file("sigil/bindings/android")
+```
+
 ## 1. Identify the game
 
 Once, at import. Skip when the result is already stored.
@@ -36,7 +59,7 @@ SigilResult(
     experimental: Boolean,
     switchContentType: SwitchContentType, // Unknown, Application, Patch, Addon.
     titleVersion: Long,                   // Switch only.
-    features: Int,                        // Bit set. FEATURE_RTC: cart has a clock. hasRtc reads it. FEATURE_GBA_*: a GBA cart's save chip.
+    features: Int,                        // Bit set. FEATURE_RTC: cart has a clock. hasRtc reads it. FEATURE_GBA_*: a GBA cart's save chip. FEATURE_SAVES_DECLARED, _ACCOUNT_SAVE, _DEVICE_SAVE: a Switch game's saves.
     n64Header: String,                    // N64 only. The cart's name; "" when not plain ASCII.
     n64Md5: String,                       // N64 only. The ROM's MD5 in .z64 byte order, uppercase.
     n64Md5N64: String,                    // N64 only. The same in .n64 byte order, as Project64 hashes it.
@@ -45,6 +68,19 @@ SigilResult(
 
 For an N64 ROM, `extract` reads the whole file to fill the two MD5s; the
 standalone N64 emulators name saves from them.
+
+An `.m3u` of a disc platform gives its first disc's result. Every disc's
+id goes in `gameIds` at sync time
+([playlists](../identification.md#playlists)):
+
+```kotlin
+Sigil.extractDiscs(
+    path: String,                       // required. An .m3u, or any rom extract takes.
+    platformSlug: String? = null,       // as for extract; the rest of extract's options follow.
+): List<SigilResult>                    // One per disc, in the playlist's order. Raises what extractOrThrow
+                                        //   raises for the first disc; a later disc that can't be read
+                                        //   gives platform "auto" and every id "".
+```
 
 A Switch XCI or NSP needs keys unless it carries a ticket: without them
 `extractOrThrow` gives the game its tickets name, or raises
@@ -78,7 +114,8 @@ When the file can't be read but the game's serial is known (RomM's
 ```kotlin
 Sigil.resultFromId(
     platformSlug: String,  // required. Slug from identification.md; not "auto".
-    gameId: String,        // required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id.
+    gameId: String,        // required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id;
+                           //   for saturn and segacd the stored titleId, as written.
 ): SigilResult             // throws SigilException(NOT_FOUND) when the pattern doesn't read all of it
 ```
 
@@ -217,8 +254,7 @@ val collected = Sigil.collect(game, core, content, root, state = store.state(gam
 val data = collected.data
 if (collected.changed && data != null) {
     romm.uploadSave(game, collected.artifact, data, collected.contentHash)
-    collected.holding?.let { romm.uploadSave(game, "holding.zip", it, null) }
-    store.setState(game, collected.state)     // only once every upload succeeded
+    store.setState(game, collected.state)     // only once the upload succeeded
 }
 
 // Before the next launch: put the server's save back.
@@ -275,7 +311,8 @@ cards, GameCube cards and Dolphin's GCI folder, Saturn and Sega CD backup RAM,
 Dreamcast VMUs, the save folders the yuzu forks, Cemu, Vita3K and RPCS3
 keep per user profile, and PSP save folders work today. `restore` raises `SigilException`
 with code `SigilException.NOT_FOUND` for a unit holding none of the game's
-saves, and ignores other games' saves inside a unit. The rules every system
+saves, and carries other games' saves inside a card unit onto a card holding
+none of their id. The rules every system
 shares are in [sync.md](../sync.md); what a unit holds, how Saturn and Sega CD
 saves find their owner, and how genesis_plus_gx's region file is picked are
 on each system's page under [platforms/](../platforms/README.md). For Saturn and Sega CD, build the
@@ -286,11 +323,11 @@ Sigil.collect(
     game: SigilResult, core: String, contentPath: String, saveRoot: String,
     listing: List<String>? = null,          // Root-relative paths; null lists saveRoot.
     options: Map<String, String> = emptyMap(),
-    gameIds: List<String> = emptyList(),    // Every id the game's saves may carry: all discs of a set.
+    gameIds: List<String> = emptyList(),    // Every id the game's saves may carry: all discs of a set,
+                                            //   which Sigil.extractDiscs reads from the playlist.
     state: ByteArray? = null,               // What the last call returned for this platform and emulator.
-    unmanaged: Boolean = false,             // The game runs outside the caller.
     claimed: List<String> = emptyList(),    // Saturn, Sega CD, Dreamcast: names from `unowned` the user gave this game.
-    companions: List<SigilCompanion> = emptyList(),   // Games whose saves this game reads, in the order they go on.
+    companions: List<SigilCompanion> = emptyList(),   // Games whose saves this game reads, carried in its unit on a card.
     repair: Boolean = false,                // Rebuild what SigilException.DAMAGED named, where sigil can.
     profile: String? = null,                // Layouts with profiles: the profile whose saves to take.
     fileAccess: SigilFileAccess = PosixFileAccess,   // How sigil reads, writes and removes the files.
@@ -300,8 +337,10 @@ Sigil.restore(unit: ByteArray, /* same inputs */, overwriteLocal: Boolean = fals
               writesParts: Boolean = false,                    // writesParts: an Xbox drive image's changed
                                                                //   parts alone, through a SigilPartFileAccess.
               unitName: String?): SigilSyncResult              // unitName: the file name RomM stored the unit
-                                                               //   under (sync.md); the overloads without it
-                                                               //   read the unit by its bytes alone.
+                                                               //   under, a placement and byte-order hint
+                                                               //   (sync.md); the overloads without it put a
+                                                               //   lone pak in pak 1, a raw volume on the
+                                                               //   main device.
 
 Sigil.collectTo(into: File?, /* collect's inputs */): SigilSyncResult
                                 // The unit goes to `into`, created or emptied, and is synced to storage
@@ -315,33 +354,31 @@ Sigil.restoreFrom(unitFile: File, /* restore's inputs */): SigilSyncResult
 
 class SigilCompanion(
     gameIds: List<String>,      // The companion's ids, as for gameIds.
-    unit: ByteArray? = null,    // restore: its unit from RomM, or null to leave its saves as they are.
 )
 
-class SigilCompanionResult(     // collect: one per companion, in request order.
-    data: ByteArray?,           // The companion's unit. null when none of its saves are there.
-    contentHash: String,
-    identityHash: String,
-    changed: Boolean,           // identityHash differs from the companion's last sync.
+class SigilOtherId(
+    id: String,                 // An id on the game's own card, neither the game's nor a companion's.
+    saves: Int,                 // The saves on the card that carry it.
 )
 
 class SigilSyncResult(
-    artifact: String,           // File name the unit travels under.
-    shape: SigilSaveUnit.Shape,
+    artifact: String,           // collect: file name the unit travels under; "" from restore.
+    shape: SigilSaveUnit.Shape, // Of the unit collect built, or restore received.
     data: ByteArray?,           // collect: the unit. null when the game has no saves.
-    contentHash: String,        // RomM content_hash of the unit.
-    identityHash: String,       // Over the saves themselves; placement and timestamps don't move it.
+    contentHash: String,        // RomM content_hash of the unit collect built, or restore received.
+    identityHash: String,       // Over the game's saves themselves; placement, timestamps and carried
+                                //   saves don't move it.
     changed: Boolean,           // identityHash differs from the last sync.
-    state: ByteArray,           // Store it once every upload succeeded; pass it back next time.
-    holding: ByteArray?,        // Saturn, Sega CD, Dreamcast: zip of the unclaimed saves on a shared volume.
-                                //   Managed: keep it until they're claimed (sync.md, "Unclaimed saves").
-    unowned: List<String>,      // The names of the saves in holding, escaped as SigilCardEntry.name
-                                //   is. Pass them to `claimed` as they are.
+    state: ByteArray,           // Store it once the upload succeeded; pass it back next time.
+    unowned: List<String>,      // Saturn, Sega CD, Dreamcast: the saves on a shared volume no owner rule
+                                //   gives a game, escaped as SigilCardEntry.name is. They stay on the
+                                //   volume; pass them to `claimed` as they are.
     unownedChanged: Int,        // How many names at the front of unowned are new or rewritten since
                                 //   the last collect.
-    restoreAgain: Boolean,      // Unmanaged: the saves the last restore wrote were overwritten.
-                                //   Restore again instead of uploading.
-    companions: List<SigilCompanionResult>,
+    restoreAgain: Boolean,      // The saves the last restore wrote were overwritten, or it
+                                //   stopped with some files written. Restore again instead of
+                                //   uploading.
+    otherIds: List<SigilOtherId>, // collect, card platforms: other ids on the game's own card.
     profiles: List<SigilProfile>,   // Layouts with profiles: every profile the emulator lists.
     profile: String,            // The profile whose saves were taken or written; "" for none.
     alternates: List<SigilSaveAlternate>, // Listed files other option values would take, as on SigilSaveUnit.
@@ -357,8 +394,9 @@ data class SigilProfile(
 )
 ```
 
-A companion's saves go on the game's card beside the game's own and stay
-out of the game's unit; [sync.md](../sync.md#companions) has the rules.
+A companion's saves on a card travel in the game's unit beside the game's
+own, outside its identity, and go back only where no save of their id is
+there; [sync.md](../sync.md#companions) has the rules.
 
 A save too large to hold in memory (a folder of a gigabyte) syncs through
 files: `collectTo(null, ...)` to compare hashes, `collectTo(file, ...)` to
@@ -380,13 +418,13 @@ line escaped as `SigilCardEntry.name` is.
 | Code | Meaning |
 |---|---|
 | `CONFLICT` | the saves under `saveRoot` changed since the last sync; pass `overwriteLocal = true` once the user agrees |
-| `UNCOLLECTED` | a shared volume holds saves no collect has passed on yet; collect for the game that ran last first |
+| `UNCOLLECTED` | the shared volume `problem` names changed since the last collect or restore; collect for the game that ran last first. A volume with no record in `state` never refuses this way |
 | `NO_SPACE` | the saves don't fit; `blocksShort` says by how much |
-| `REGION` | a companion's save is from another region |
+| `REGION` | a carried save is from another region |
 | `NO_TARGET` | the unit holds a volume or member with no file to go in |
 | `AMBIGUOUS` | more than one card file or profile could take the saves; `profiles` lists the profiles, so ask the user and pass the choice |
 | `DAMAGED` | a file the saves are in is damaged; pass `repair = true` once the user agrees |
-| `EXISTS` | Dolphin's GCI folder has no free name for a new save |
+| `EXISTS` | Dolphin's GCI folder has no free name for a new save, or saves on a shared volume that aren't the game's have a unit save's name; `problem` lists them, one per line. Ask the user and pass the game's in `claimed` |
 | `IO` | a file the listing holds won't open, or a member's path would leave the root |
 | `INVALID_ARG` | with `problem` set, the emulator needs a setting the call didn't pass and has no default for (`xemu`'s `hdd_path`); ask the user and pass it in `options` |
 
@@ -494,6 +532,19 @@ interface SigilStreamFileAccess : SigilFileAccess {
                                                                   //   after this returns.
 }
 
+interface SigilRenameFileAccess : SigilFileAccess {
+    fun rename(root: String, from: String, to: String): Boolean   // Moves from over to, both in one folder,
+                                                                  //   in one step; a move that fails leaves
+                                                                  //   both as they were.
+}
+
+interface SigilFolderFileAccess : SigilFileAccess {
+    fun makeFolder(root: String, path: String): Boolean           // Makes the folder and those above it;
+                                                                  //   true when it is there already. Without
+                                                                  //   this interface a restore leaves out
+                                                                  //   the empty folders a save carries.
+}
+
 interface SigilReadable : Closeable {
     val size: Long
     fun read(position: Long, buffer: ByteArray, offset: Int,      // Up to length bytes at position; how many
@@ -506,6 +557,25 @@ data class SigilFileEntry(name: String, isDirectory: Boolean)
 `PosixFileAccess` implements `SigilStreamFileAccess`; `writeFrom` writes a
 temporary file beside the target and renames it over, so a source that
 fails part way leaves the file as it was.
+
+A call given `PosixFileAccess`, the default, doesn't call its methods: the
+C library opens the save root as a save folder, which lists it, reads it,
+writes each file through a temporary file renamed over it, and refuses a
+path or link that leads outside the root
+([sync.md, Save folders](../sync.md#save-folders)). Any other
+`SigilFileAccess` is walked and called from Kotlin as described here,
+since Android's storage access framework names files by URI, not path.
+
+A restore through a `SigilRenameFileAccess`, as `PosixFileAccess` is,
+changes every file or none: it writes each to `.sigil-stage-<n>.tmp`
+beside it, reads it back, and renames them all only once every one is
+written. Without `rename` it writes each file in place, so a failure part
+way leaves some new and some old. Either way a write that fails raises
+`SigilException.IO` with `problem` naming the file and `state` to store as
+after a restore that succeeded; when files had changed, the next collect
+sets `restoreAgain` ([sync](../sync.md#writing-and-removing)). The
+listing leaves out files named `.sigil-<...>.tmp`, so a write a killed
+process never finished isn't collected.
 
 A restore writes whole files. `restore(..., writesParts = true)` with an
 access that implements `SigilPartFileAccess`, as `PosixFileAccess` does,

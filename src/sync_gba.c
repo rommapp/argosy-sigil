@@ -27,7 +27,11 @@
  * The unit is the chip's bytes at the chip's size: one file when no emulator
  * kept a clock, else a zip of save.sram and clock.rtc in standalone mGBA's
  * 16-byte layout. Its identity covers the chip only, so a clock that ticked
- * isn't a new save. */
+ * isn't a new save. A chip with every byte 0xFF holds no save: it is how each
+ * of these emulators fills a chip no game has written (mGBA libretro.c
+ * retro_load_game and savedata.c GBASavedataInitFlash; VBA-M gbaFlash.cpp
+ * flashInit and gbaEeprom.cpp eepromInit; gpSP retro_load_game; VBA Next
+ * retro_init), and what erasing the whole flash leaves. */
 #include "sync_internal.h"
 
 #define GBA_EEPROM_4K   512u              /* 4 Kbit EEPROM */
@@ -183,11 +187,16 @@ static int read_local(const sigil_sync_request *req, const sigil_sync_cart_file 
     return rc;
 }
 
+static bool holds_save(const gba_save *s) {
+    return s->chip && !sigil_sync_cart_erased(s->chip, s->chip_len);
+}
+
 /* The save's identity: the chip's md5, which is RomM's identity of a clock
- * cart's zip too, as save.sram is its one member besides the clock. */
+ * cart's zip too, as save.sram is its one member besides the clock. Empty
+ * for an erased chip, so one never blocks a restore. */
 static void identity_of(const gba_save *s, char out[33]) {
     out[0] = '\0';
-    if (s->chip) sigil_md5_of(s->chip, s->chip_len, out);
+    if (holds_save(s)) sigil_md5_of(s->chip, s->chip_len, out);
 }
 
 int sigil_sync_collect_gba(sigil_sync_ctx *x, sigil_sync_result *r) {
@@ -196,7 +205,7 @@ int sigil_sync_collect_gba(sigil_sync_ctx *x, sigil_sync_result *r) {
     memset(&s, 0, sizeof(s));
     int rc = sigil_sync_cart_file_of(x->req, &f);
     if (rc == SIGIL_OK) rc = read_local(x->req, &f, &s);
-    if (rc == SIGIL_OK && s.chip) {
+    if (rc == SIGIL_OK && holds_save(&s)) {
         identity_of(&s, r->identity_hash);
         if (!s.has_clock) {
             r->data = s.chip;
@@ -217,7 +226,8 @@ int sigil_sync_collect_gba(sigil_sync_ctx *x, sigil_sync_result *r) {
             rc = sigil_zip_store(members, n, &r->data, &r->len);
             r->shape = SIGIL_SAVE_SHAPE_MULTI;
         }
-        sigil_sync_cart_artifact(x->req, r->shape == SIGIL_SAVE_SHAPE_MULTI ? ".zip" : ".srm", r);
+        sigil_sync_cart_name(x->req, r->shape == SIGIL_SAVE_SHAPE_MULTI ? ".zip" : ".srm", r->artifact,
+                             sizeof(r->artifact));
     }
     gba_free(&s);
     return rc;
@@ -314,10 +324,7 @@ int sigil_sync_restore_gba(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
     memset(&local, 0, sizeof(local));
     memset(&f, 0, sizeof(f));
     int rc = read_unit(features_of(x->req), unit, len, &in, r);
-    if (rc == SIGIL_OK) {
-        sigil_sync_cart_artifact(x->req, r->shape == SIGIL_SAVE_SHAPE_MULTI ? ".zip" : ".srm", r);
-        rc = sigil_sync_cart_file_of(x->req, &f);
-    }
+    if (rc == SIGIL_OK) rc = sigil_sync_cart_file_of(x->req, &f);
     if (rc == SIGIL_OK) rc = read_local(x->req, &f, &local);
     if (rc == SIGIL_OK) {
         identity_of(&in, r->identity_hash);

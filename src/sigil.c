@@ -78,7 +78,7 @@ const char *sigil_strerror(int code) {
     case SIGIL_ERR_CONFLICT:             return "the saves changed locally since the last sync";
     case SIGIL_ERR_EXISTS:               return "a save with that name already exists";
     case SIGIL_ERR_NO_SPACE:             return "not enough free space";
-    case SIGIL_ERR_UNCOLLECTED:          return "the volume holds saves not collected yet";
+    case SIGIL_ERR_UNCOLLECTED:          return "the shared volume changed since the last collect or restore saw it";
     case SIGIL_ERR_DAMAGED:              return "a save structure is damaged";
     case SIGIL_ERR_REGION:               return "the save is from another region";
     case SIGIL_ERR_NO_TARGET:            return "a save in the unit has no file to go in";
@@ -429,9 +429,38 @@ int sigil_extract_from_io(const sigil_io *io,
     return rc;
 }
 
+/* A playlist the disc consoles' emulators load: an .m3u, read when nothing
+ * names the platform or the named one reads CD tracks. */
+static bool reads_playlist(const char *path, sigil_platform hint) {
+    char ext[16];
+    sigil_lower_ext(path_basename(path), ext);
+    return strcmp(ext, "m3u") == 0 && (hint == SIGIL_PLATFORM_AUTO || reads_cd_tracks(hint));
+}
+
+/* The disc at `index` of a playlist. An entry that is itself a playlist is
+ * refused: only Beetle follows one (ReadM3U in disc.c,
+ * libretro/beetle-saturn-libretro at 0094b49); the other readers open it as
+ * a disc image and fail. */
+static int playlist_disc(const char *path, size_t index, char *out, size_t cap, size_t *count) {
+    int rc = sigil_playlist_disc(path, index, out, cap, count);
+    if (rc != SIGIL_OK) return rc;
+    char ext[16];
+    sigil_lower_ext(path_basename(out), ext);
+    return strcmp(ext, "m3u") == 0 ? SIGIL_ERR_UNSUPPORTED_FORMAT : SIGIL_OK;
+}
+
 int sigil_extract_from_path(const char *path, sigil_platform hint,
                             const sigil_options *opts, sigil_result *out) {
     if (!path || !out) return SIGIL_ERR_INVALID_ARG;
+
+    /* Every reader boots a playlist's first disc, so that disc is the game. */
+    if (reads_playlist(path, hint)) {
+        char disc[1024];
+        size_t count = 0;
+        int prc = playlist_disc(path, 0, disc, sizeof(disc), &count);
+        if (prc != SIGIL_OK) return prc;
+        return sigil_extract_from_path(disc, hint, opts, out);
+    }
 
     sigil_platform resolved = hint;
     if (resolved == SIGIL_PLATFORM_AUTO) {
@@ -542,3 +571,37 @@ int sigil_extract_from_path(const char *path, sigil_platform hint,
     sigil_io_close(io);
     return rc;
 }
+
+int sigil_extract_discs(const char *path, sigil_platform hint, const sigil_options *opts,
+                        sigil_result **out, size_t *count) {
+    if (!path || !out || !count) return SIGIL_ERR_INVALID_ARG;
+    *out = NULL;
+    *count = 0;
+
+    size_t n = 1;
+    if (reads_playlist(path, hint)) {
+        int rc = sigil_playlist_disc(path, 0, NULL, 0, &n);
+        if (rc != SIGIL_OK) return rc;
+    }
+    sigil_result *discs = (sigil_result *)calloc(n, sizeof(*discs));
+    if (!discs) return SIGIL_ERR_OOM;
+
+    int rc = sigil_extract_from_path(path, hint, opts, &discs[0]);
+    for (size_t i = 1; rc == SIGIL_OK && i < n; i++) {
+        char disc[1024];
+        size_t listed = 0;
+        if (playlist_disc(path, i, disc, sizeof(disc), &listed) != SIGIL_OK
+            || sigil_extract_from_path(disc, hint, opts, &discs[i]) != SIGIL_OK) {
+            sigil_result_init(&discs[i]);
+        }
+    }
+    if (rc != SIGIL_OK) {
+        free(discs);
+        return rc;
+    }
+    *out = discs;
+    *count = n;
+    return SIGIL_OK;
+}
+
+void sigil_discs_free(sigil_result *discs) { free(discs); }

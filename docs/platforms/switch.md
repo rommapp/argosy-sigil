@@ -75,11 +75,41 @@ content (see [Tickets](#tickets)). When keys are given but don't
 open the content, because the key file lacks the key for the dump's key
 generation or its header key is wrong, it returns
 `SIGIL_ERR_KEYS_INCOMPATIBLE`; a newer `prod.keys` fixes that. With keys
-the keys decide and the tickets aren't read, so a caller whose keys don't
+the keys decide the id and the tickets don't, so a caller whose keys don't
 fit a dump can call again without them for its tickets' id. Either
 error falls through to the file-name source when the caller sets
 `SIGIL_FLAG_FILENAME_FALLBACK`, and the result then says
 `source = filename`.
+
+### Declared saves
+
+A Switch game can keep a save per user (an account save), one every user
+of the console shares (a device save), or both. Its control data,
+`control.nacp` in the Control NCA, declares a size for each, and 0 for a
+kind it doesn't keep. With a `prod.keys` text or path sigil reads it and
+sets these `features`:
+
+| Feature | Meaning |
+|---|---|
+| `SIGIL_FEATURE_SAVES_DECLARED` | the control data was read; without this bit the other two say nothing |
+| `SIGIL_FEATURE_ACCOUNT_SAVE` | the game declares an account save |
+| `SIGIL_FEATURE_DEVICE_SAVE` | the game declares a device save |
+
+Animal Crossing: New Horizons declares a device save alone. Mario Kart 8
+Deluxe, Nintendo Switch Sports and Ring Fit Adventure declare both. The
+bits say what to expect before a save exists, such as whether a game needs
+a user picked. What collect carries still comes from the files on disk.
+
+An update's control data counts for its game, and a dump holding both sets
+what either declares. A DLC has none. `key_area_key_application_XX` opens
+the Control NCA, or, for a game that uses a title key, `titlekek_XX` and
+its [ticket](#tickets). When a key is missing, or the ticket is
+personalized to one console, the bits stay unset and the rest of the result
+is the same. A raw `switch_header_key` alone reads no control data.
+
+The layouts are hactool's (`nca.h`, `ivfc.h` at `1d64a83`) and libnx's
+(`nacp.h` at `846b36e`). All 281 games and updates read in a library of 357
+dumps set `SIGIL_FEATURE_SAVES_DECLARED`.
 
 ### Tickets
 
@@ -96,9 +126,10 @@ Without keys sigil reads them as Eden does (at `56e628a`:
 `Ticket::Read` and `KeyManager::ParseTicketTitleKey`), from an NSP's or
 NSZ's file table and an XCI's or XCZ's secure partition: every file whose
 extension is exactly `tik`, skipping a ticket whose signature type Eden
-doesn't read or whose issuer or rights ID is all zero. It reads the
-signature type, the issuer and the rights ID, never the title key block,
-the device ID or the account ID. The id comes from the ticket's content,
+doesn't read or whose issuer or rights ID is all zero. For the id it reads
+the signature type, the issuer and the rights ID. With keys it also reads
+the title key, to open the game's [control data](#declared-saves). It never
+reads the device ID or the account ID. The id comes from the ticket's content,
 never its file name, so `source` is `binary`.
 
 Every ticket must name the same game, by the rule above for an id read
@@ -178,10 +209,10 @@ the profile's folder.
 
 ## Open items
 
-sigil has no layout for the yuzu forks' newer layout, and reads no NACP.
+sigil has no layout for the yuzu forks' newer layout.
 
 - Tickets: read without keys from 78 real NSPs, every ticket RSA-2048 with SHA-256 from one issuer. That a rights ID starts with its content's title id rests on those dumps (the 31 that also hold a plain `.cnmt.xml` name the same ids) and is the rule sigil applies to an NCA header's rights ID. With keys on real XCIs, every card read by its tickets gave the same `title_id` and `raw_serial` as its CNMT, the four that hold only a bundled update's ticket included. Snipperclips Plus gives no id with keys ([#32](https://github.com/rommapp/argosy-sigil/issues/32)), and three cards needed newer keys than the run had, so none of those was compared. The XCIs' signature types weren't recorded, and no real NSZ or XCZ was checked.
 - Ryujinx: the index entries restore adds for a game never run follow Ryujinx.LibHac 0.20.0. They are unchecked against a device running the emulators' 0.21 builds, as are a size of 0 in the entry's value, the extra data Ryujinx writes on its next start, and whether Kenji-NX wants its `TITLEID.txt` in the new folder. When `0/` is missing Ryujinx loads `1/`, which sigil doesn't read. Cache storage on the emulated SD card has its own index, which sigil doesn't read. The rows follow LibHac copies vendored in other projects, since the pinned Ryujinx.LibHac builds weren't reachable.
 - Lemon moves to the newer layout (`user/save/account/<uuid>/<TITLEID>/0`) when that folder exists, and lets the user move its NAND folder; the `lemon` row knows the default yuzu tree only.
 - Skyline's source is no longer published; its row follows the last version visible in Strato's history (May 2023).
-- Whether Mario Kart 8 Deluxe keeps a real device save, or only a copy of account data in the device folder, is not shown. The game's control data (NACP) declares its device save size and would settle it; reading the NACP needs more of the user's keys than sigil uses today.
+- Mario Kart 8 Deluxe declares a device save of its own beside its account save; what it keeps in each isn't shown.

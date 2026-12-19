@@ -1,11 +1,42 @@
 # Go
 
-`import sigil "github.com/rommforge/argosy-sigil/bindings/go"` (cgo;
-`make build` compiles the static libs it links). On Windows cgo links
-with MinGW gcc, so build sigil with MinGW too; it can't link the `.lib`
-archives MSVC makes ([building.md](../building.md#windows)). Failures return a sentinel per C code
+`import sigil "github.com/rommapp/argosy-sigil/bindings/go/v2"` (cgo).
+On Windows cgo links with MinGW gcc, so build sigil with MinGW too; it
+can't link the `.lib` archives MSVC makes
+([building.md](../building.md#windows)). Failures return a sentinel per C code
 (`sigil.ErrNotFound`, `sigil.ErrNeedsKey`, `sigil.ErrIO`, ...) for
 `errors.Is`.
+
+## 0. Add the module
+
+No prebuilt package exists for Go. The binding links sigil's static
+libraries from the checkout it sits in, so `go get` alone can't build it. Check out a release tag beside your
+module and build the libraries there:
+
+```sh
+git clone --branch v2.0.0 --recurse-submodules https://github.com/rommapp/argosy-sigil.git
+cmake -B argosy-sigil/build -S argosy-sigil -DSIGIL_BUILD_CLI=OFF -DSIGIL_BUILD_TESTS=OFF
+cmake --build argosy-sigil/build --target sigil
+```
+
+The "Source code" zip and tarball GitHub generates for a release lack the
+submodules sigil builds from (libchdr and tiny-AES-c). Use a recursive
+clone, or the release's `sigil-<tag>-source.tar.gz`, which holds them;
+unpacked, it stands in for the `argosy-sigil` folder above.
+
+`sigil.go` looks for the libraries in `build/` at the checkout's root
+(`make build` in `bindings/go` runs the same two cmake commands). Then
+point your `go.mod` at the checkout:
+
+```
+require github.com/rommapp/argosy-sigil/bindings/go/v2 v2.0.0
+
+replace github.com/rommapp/argosy-sigil/bindings/go/v2 => ../argosy-sigil/bindings/go
+```
+
+The `replace` path is relative to your `go.mod`. To move to a new
+release, check out its tag, rebuild the libraries and update the
+`require` line.
 
 ## 1. Identify the game
 
@@ -53,6 +84,19 @@ type Result struct {
 For an N64 ROM, `Extract` reads the whole file to fill the two MD5s; the
 standalone N64 emulators name saves from them.
 
+An `.m3u` of a disc platform gives its first disc's result. Every disc's
+id goes in `GameIDs` at sync time
+([playlists](../identification.md#playlists)):
+
+```go
+sigil.ExtractDiscs(
+    path string,          // required. An .m3u, or any rom Extract takes.
+    platform Platform,    // as for Extract.
+    opts *Options,        // as for Extract.
+) ([]*Result, error)      // One per disc, in the playlist's order. Extract's error for the first disc;
+                          //   a later disc that can't be read gives PlatformAuto and every id "".
+```
+
 A Switch XCI or NSP needs keys unless it carries a ticket: without them
 `Extract` gives the game its tickets name, or `sigil.ErrNeedsKey` when they
 name none, and with keys that don't open the content (a key
@@ -85,7 +129,8 @@ When the file can't be read but the game's serial is known (RomM's
 ```go
 sigil.ResultFromID(
     platform Platform,  // required. Not PlatformAuto.
-    gameID string,      // required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id.
+    gameID string,      // required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id;
+                        //   for Saturn and Sega CD the stored TitleID, as written.
 ) (*Result, error)      // ErrNotFound when the platform's pattern doesn't read all of it
 ```
 
@@ -224,12 +269,7 @@ if res.Changed && res.Data != nil {
     if err := romm.UploadSave(game, res.Artifact, res.Data, res.ContentHash); err != nil {
         return err
     }
-    if res.Holding != nil {
-        if err := romm.UploadSave(game, "holding.zip", res.Holding, ""); err != nil {
-            return err
-        }
-    }
-    store.SetState(game, res.State) // only once every upload succeeded
+    store.SetState(game, res.State) // only once the upload succeeded
 }
 
 // Before the next launch: put the server's save back.
@@ -259,6 +299,13 @@ store.SetState(game, res.State)
 Upload `Data` under the name `Artifact`; RomM computes the same
 `ContentHash`. Pass back the `State` the last call returned every time,
 so sigil can tell a local change from its own last restore.
+
+Pass the save folder's path as `saveRoot`; that is the way to sync a
+folder. The C library opens it as a save folder: it lists the root,
+writes each file through a temporary file renamed over it, and refuses a
+path or link that leads outside the root
+([sync.md, Save folders](../sync.md#save-folders)). `ListSaveRoot`
+returns the same listing.
 
 ### Without collect and restore
 
@@ -291,7 +338,8 @@ cards, GameCube cards and Dolphin's GCI folder, Saturn and Sega CD backup RAM,
 Dreamcast VMUs, the save folders the yuzu forks, Cemu, Vita3K and RPCS3
 keep per user profile, and PSP save folders work today. `Restore` returns
 `sigil.ErrNotFound` for a unit holding none of the game's saves, and
-ignores other games' saves inside a unit. The rules every system shares are
+carries other games' saves inside a card unit onto a card holding none of
+their id. The rules every system shares are
 in [sync.md](../sync.md); what a unit holds, how Saturn and Sega CD saves find
 their owner, and how genesis_plus_gx's region file is picked are on each
 system's page under [platforms/](../platforms/README.md). For Saturn and Sega CD, build the game with
@@ -301,10 +349,18 @@ system's page under [platforms/](../platforms/README.md). For Saturn and Sega CD
 sigil.Collect(game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error)
 sigil.Restore(unit []byte, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error)
 
+// The unit goes to into, created or emptied, and is synced to storage before CollectTo returns;
+// into is removed on an error. "": hash alone, writing nothing. Data is nil either way; UnitSize
+// is the unit's length, or hash-only its length with every file stored. ErrIO when into won't
+// open; ErrUnsupportedFormat for a unit that would reach 4 GiB.
+sigil.CollectTo(into string, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error)
+// Restore, reading the unit from a file. ErrIO when it won't open.
+sigil.RestoreFrom(unitFile string, game *Result, core, contentPath, saveRoot string, opts *SyncOptions) (*SyncResult, error)
+
 type ProblemError struct {
-    Err         error   // sigil.ErrNoSpace, ErrRegion, ErrNoTarget, ErrAmbiguous, ErrDamaged, ErrExists
-                        // or ErrInvalidArg.
-    Problem     string  // The save, unit member or file at fault; for ErrAmbiguous the files, or the
+    Err         error   // sigil.ErrUncollected, ErrNoSpace, ErrRegion, ErrNoTarget, ErrAmbiguous, ErrDamaged,
+                        // ErrExists or ErrInvalidArg.
+    Problem     string  // The volume, save, unit member or file at fault; for ErrAmbiguous the files, or the
                         // profiles as "id name", one per line; for ErrInvalidArg the option's key.
     BlocksShort uint32  // ErrNoSpace: blocks the save lacked; 0 when the free blocks were there but a
                         // directory slot or a Dreamcast game file's starting blocks weren't.
@@ -318,57 +374,64 @@ type Profile struct {
 
 type Companion struct {
     GameIDs []string // The companion's ids, as for GameIDs.
-    Unit    []byte   // Restore: its unit from RomM, or nil to leave its saves as they are.
 }
 
-type CompanionResult struct {
-    Data         []byte // The companion's unit. nil when none of its saves are there.
-    ContentHash  string
-    IdentityHash string
-    Changed      bool   // IdentityHash differs from the companion's last sync.
+type OtherID struct {
+    ID    string // An id on the game's own card, neither the game's nor a companion's.
+    Saves int    // The saves on the card that carry it.
 }
 
 type SyncOptions struct {
     Listing        []string          // Root-relative paths; nil lists saveRoot.
     Options        map[string]string // The core's current option values.
-    GameIDs        []string          // Every id the game's saves may carry: all discs of a set.
+    GameIDs        []string          // Every id the game's saves may carry: all discs of a set,
+                                     //   which sigil.ExtractDiscs reads from the playlist.
     State          []byte            // What the last call returned for this platform and emulator.
-    Unmanaged      bool              // The game runs outside the caller.
     OverwriteLocal bool              // Restore: the user chose to replace saves that changed locally.
     Repair         bool              // Rebuild what ErrDamaged named, where sigil can.
     Claimed        []string          // Saturn, Sega CD, Dreamcast: names from Unowned the user gave this game.
-    Companions     []Companion       // Games whose saves this game reads, in the order they go on.
+    Companions     []Companion       // Collect: games whose saves this game reads, carried in its unit on a card.
     Profile        string            // Layouts with profiles: the profile whose saves to take.
     WritesParts    bool              // Restore: an Xbox drive image's changed parts alone, in place (sync.md).
     UnitName       string            // Restore: the file name RomM stored the unit under (sync.md).
 }
 
 type SyncResult struct {
-    Artifact     string    // File name the unit travels under.
-    Shape        SaveShape
+    Artifact     string    // Collect: file name the unit travels under; "" from Restore.
+    Shape        SaveShape // Of the unit Collect built, or Restore received.
     Data         []byte    // Collect: the unit. nil when the game has no saves.
-    ContentHash  string    // RomM content_hash of the unit.
-    IdentityHash string    // Over the saves themselves; placement and timestamps don't move it.
+    ContentHash  string    // RomM content_hash of the unit Collect built, or Restore received.
+    IdentityHash string    // Over the game's saves themselves; placement, timestamps and carried saves
+                           //   don't move it.
     Changed      bool      // IdentityHash differs from the last sync.
-    State        []byte    // Store it once every upload succeeded; pass it back next time.
-    Holding      []byte    // Saturn, Sega CD, Dreamcast: zip of the unclaimed saves on a shared volume.
-                           //   Managed: keep it until they're claimed (sync.md, "Unclaimed saves").
-    Unowned      []string  // The names of the saves in Holding, for the user to claim.
+    State        []byte    // Store it once the upload succeeded; pass it back next time.
+    Unowned      []string  // Saturn, Sega CD, Dreamcast: the saves on a shared volume no owner rule gives
+                           //   a game, for the user to claim. They stay on the volume.
     UnownedChanged int     // How many names at the front of Unowned are new or rewritten since the last collect.
-    RestoreAgain bool      // Unmanaged: the saves the last Restore wrote were overwritten.
-                           //   Restore again instead of uploading.
-    Companions   []CompanionResult // Collect: one per SyncOptions.Companions, in order.
+    RestoreAgain bool      // The saves the last Restore wrote were overwritten, or it
+                           //   stopped with some files written. Restore again instead of
+                           //   uploading.
+    OtherIDs     []OtherID         // Collect, card platforms: other ids on the game's own card.
     Profiles     []Profile         // Layouts with profiles: every profile the emulator lists.
     Profile      string            // The profile whose saves were taken or written; "" for none.
     MakerProfile string            // The profile the account saves' own records name as their maker
                                    //   (a Xenia Canary save's header); "" when they name none or differ.
     Alternates   []SaveAlternate   // Listed files other option values would take, as on SaveUnit.
     HardcoreMarker bool            // Restore: the unit ended in Argosy's legacy hardcore marker.
+    UnitSize     uint64            // Collect: the unit's length, written or not; 0 when the game has no saves.
 }
 ```
 
-A companion's saves go on the game's card beside the game's own and stay
-out of the game's unit; [sync.md](../sync.md#companions) has the rules.
+A companion's saves on a card travel in the game's unit beside the game's
+own, outside its identity, and go back only where no save of their id is
+there; [sync.md](../sync.md#companions) has the rules.
+
+A save too large to hold in memory (a folder of a gigabyte) syncs through
+files: `CollectTo("", ...)` to compare hashes, `CollectTo(path, ...)` to
+write the unit for upload, and `RestoreFrom(path, ...)` for a unit
+downloaded to a file. On a layout with profiles sigil then reads and
+writes each save file in pieces and never holds a file or the unit whole.
+[sync.md](../sync.md#large-saves) has the rules.
 
 ### Refusals
 
@@ -382,13 +445,13 @@ what is at fault in `Problem`.
 | Error | Meaning | ProblemError |
 |---|---|---|
 | `ErrConflict` | the saves under `saveRoot` changed since the last sync; pass `OverwriteLocal` once the user agrees | |
-| `ErrUncollected` | a shared volume holds saves no collect has passed on yet; collect for the game that ran last first | |
+| `ErrUncollected` | the shared volume `Problem` names changed since the last collect or restore; collect for the game that ran last first. A volume with no record in `State` never refuses this way | yes |
 | `ErrNoSpace` | the saves don't fit; `BlocksShort` says by how much | yes |
-| `ErrRegion` | a companion's save is from another region | yes |
+| `ErrRegion` | a carried save is from another region | yes |
 | `ErrNoTarget` | the unit holds a volume or member with no file to go in | yes |
 | `ErrAmbiguous` | more than one card file or profile could take the saves; ask the user, then pass the choice | yes |
 | `ErrDamaged` | a file the saves are in is damaged; pass `Repair` once the user agrees | yes |
-| `ErrExists` | Dolphin's GCI folder has no free name for a new save | yes |
+| `ErrExists` | Dolphin's GCI folder has no free name for a new save, or saves on a shared volume that aren't the game's have a unit save's name; `Problem` lists them, one per line. Ask the user and pass the game's in `Claimed` | yes |
 | `ErrIO` | a file the listing holds won't open, or a member's path would leave the root | |
 | `ErrInvalidArg` | as a ProblemError, the emulator needs a setting `opts` didn't pass and has no default for (`xemu`'s `hdd_path`); ask the user and pass it in `Options` | when it names one |
 

@@ -94,6 +94,16 @@ int sigil_io_read_exact(const sigil_io *io, uint64_t off, void *buf, size_t len)
 int sigil_sheet_data_track(const char *sheet_path, bool prefer_high_density,
                            char *out, size_t cap);
 
+/** The widest product number each Sega disc header holds: Saturn's 16 bytes
+ *  at 0x20 of IP.BIN, Sega CD's 12 at 0x182 (src/saturn.c, src/segacd.c). */
+#define SIGIL_SATURN_PRODUCT_LEN 16
+#define SIGIL_SEGACD_PRODUCT_LEN 12
+
+/** The path of the disc at `index` in an .m3u playlist, joined to the
+ *  playlist's folder, and in `count` how many discs it lists. `out` may be
+ *  NULL to count only. SIGIL_ERR_NOT_FOUND when `index` is past the last. */
+int sigil_playlist_disc(const char *playlist_path, size_t index, char *out, size_t cap, size_t *count);
+
 /**
  * Reads up to `len` bytes at `off`, stopping early at the end of the stream,
  * and sets `*got` to the count read. SIGIL_ERR_IO only when a read fails.
@@ -191,8 +201,53 @@ typedef struct {
     char     application_id[17];   /* the game it belongs to, whose id the save folder carries */
     int      content_type;   /* enum sigil_switch_content_type */
     uint32_t version;
+    uint32_t features;       /* SIGIL_FEATURE_SAVES_DECLARED and the saves declared; 0 when unread */
     bool     from_cnmt;
 } sigil_switch_title;
+
+/* A PFS0 or HFS0 file table, `data_start` the container offset its entries'
+ * data offsets count from. `entry_size` is 24 for PFS0 and 64 for HFS0; both
+ * start an entry with the data offset, the size and the name offset. */
+typedef struct {
+    uint64_t       data_start;
+    const uint8_t *entries;
+    uint32_t       count;
+    size_t         entry_size;
+    const uint8_t *names;
+    uint32_t       names_size;
+} sigil_switch_files;
+
+/* File `i`: its container offset, size and name, which isn't terminated.
+ * False when the name lies outside the table. */
+bool sigil_switch_file(const sigil_switch_files *t, uint32_t i, uint64_t *off, uint64_t *size, const char **name,
+                       size_t *name_len);
+bool sigil_switch_name_is_nca(const char *name, size_t len);
+
+/* The AES-CTR key of an NCA's sections: from its key area, or from the title
+ * key its ticket carries. Both come wrapped by a key of prod.keys:
+ * SIGIL_ERR_NEEDS_KEY without one, SIGIL_ERR_KEYS_INCOMPATIBLE when it lacks
+ * the NCA's generation. */
+int sigil_nca_section_key(const uint8_t header[SIGIL_NCA_HEADER_SIZE], const sigil_support *sup,
+                          const uint8_t *title_key_or_null, uint8_t out[16]);
+/* Section 0's size; 0 when the NCA has none. */
+uint64_t sigil_nca_section_size(const uint8_t header[SIGIL_NCA_HEADER_SIZE]);
+/* `len` bytes at `off` of section 0, decrypted. SIGIL_ERR_NOT_FOUND for a
+ * range outside it. */
+int sigil_nca_read_section(const sigil_io *io, uint64_t nca_offset, const uint8_t header[SIGIL_NCA_HEADER_SIZE],
+                           const uint8_t key[16], uint64_t off, uint8_t *buf, size_t len);
+
+/* The wrapped title key of the ticket naming `rights_id`. False for an
+ * all-zero rights id, with no such ticket, and for a ticket made for one
+ * console, whose key only that console unwraps. */
+bool sigil_switch_ticket_key(const sigil_io *io, const sigil_switch_files *files, const uint8_t rights_id[16],
+                             uint8_t out[16]);
+
+/* The saves game `application_id` declares in the Control NCAs among `files`,
+ * its own and a bundled update's together: SIGIL_FEATURE_SAVES_DECLARED with
+ * SIGIL_FEATURE_ACCOUNT_SAVE and SIGIL_FEATURE_DEVICE_SAVE. 0 when none of
+ * them reads. */
+uint32_t sigil_switch_declared_saves(const sigil_io *io, const sigil_switch_files *files, const uint8_t header_key[32],
+                                     const sigil_support *sup, const char application_id[17]);
 
 /* The game a Switch content id belongs to, read from the id alone (a file
  * name's, a NUP record's or a ticket's): an id ending in 800 is an update of
@@ -439,7 +494,7 @@ size_t sigil_gpgx_cart_values(const char **out, size_t cap);
 /** A layout region option's values, the default first, at most `cap`; returns how many. */
 size_t sigil_region_option_values(const char **out, size_t cap);
 
-/** `path` is in the request's listing. */
+/** File `path` is in the request's listing; false for a folder path, one ending in '/'. */
 bool sigil_save_listed(const sigil_save_request *req, const char *path);
 
 /**
@@ -615,13 +670,20 @@ int sigil_zip_writer_open(sigil_zip_writer *w, const sigil_unit_sink *sink, uint
  * more or fewer bytes than its size states, a read fails, or the sink refuses.
  */
 int sigil_zip_writer_add(sigil_zip_writer *w, const char *name, const sigil_io *src, char md5[33]);
+/** Writes a folder entry: `name` ends in '/', and the entry holds no bytes. Errors as sigil_zip_writer_add. */
+int sigil_zip_writer_add_folder(sigil_zip_writer *w, const char *name);
 /** Writes the central directory and its end; w->at is then the zip's length. */
 int sigil_zip_writer_finish(sigil_zip_writer *w);
 void sigil_zip_writer_close(sigil_zip_writer *w);
 
-/** One file of a zip read through a sigil_io. */
+/** The DOS date, 1980-01-01, on every entry sigil writes, since 1.0.0. */
+#define SIGIL_ZIP_DATE 0x0021u
+
+/** One file, or folder entry, of a zip read through a sigil_io. */
 typedef struct {
     char     name[SIGIL_SAVE_ENTRY_MAX];
+    uint16_t date;       /* as the zip's directory has it, in DOS form */
+    bool     folder;     /* a folder entry: the name ends in '/' and the fields below are 0 */
     uint16_t method;     /* 0 stored, 8 deflated */
     uint32_t crc;
     uint64_t comp;       /* bytes in the zip */
@@ -638,6 +700,8 @@ typedef struct {
  * won't read.
  */
 int sigil_zip_index(const sigil_io *io, uint64_t max_member, sigil_zip_entry **out, size_t *count);
+/** As sigil_zip_index, the folder entries with the files left out. */
+int sigil_zip_index_folders(const sigil_io *io, uint64_t max_member, sigil_zip_entry **out, size_t *count);
 /**
  * Reads entry `e` of `zip` through in chunks into `md5`.
  * SIGIL_ERR_UNSUPPORTED_FORMAT when it doesn't inflate to exactly its size or

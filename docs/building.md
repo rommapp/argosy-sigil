@@ -110,12 +110,73 @@ library shares with the system zlib.
 
 ## Release packages
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`. It builds Linux
-x86_64, Linux arm64, macOS arm64 (11.0 and later) and Windows x86_64 (MSVC) and drafts a
-GitHub release with one archive per platform. Each archive holds the
-`sigil` CLI, `include/sigil.h`, `shared/` and `static/`. The version
-comes from `project()` in `CMakeLists.txt`; `bindings/python/pyproject.toml`
-carries the same number, and the contract tests fail when they differ.
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which drafts a
+GitHub release holding:
+
+- one C archive each for Linux x86_64, Linux arm64, macOS arm64 (11.0
+  and later) and Windows x86_64 (MSVC), with the `sigil` CLI,
+  `include/sigil.h`, `shared/` and `static/`;
+- Python wheels for Linux x86_64 and aarch64 (manylinux and musllinux),
+  macOS arm64 and Windows x86_64, one abi3 wheel each for CPython 3.10
+  and later, built by `cibuildwheel` from `[tool.cibuildwheel]` in
+  `bindings/python/pyproject.toml`;
+- `sigil-<tag>-android.aar`, the Kotlin binding built for arm64-v8a,
+  armeabi-v7a, x86_64 and x86;
+- `sigil-<tag>-source.tar.gz`, the source with its submodules. The
+  "Source code" archives GitHub generates for every release lack the
+  submodules (libchdr and tiny-AES-c), so they don't build; use this
+  tarball or `git clone --recurse-submodules`.
+
+The draft stays unpublished until a maintainer publishes it. A tag with a
+pre-release suffix drafts a pre-release. The same job pushes
+`bindings/go/<tag>` at the tagged commit, the tag Go reads the nested
+module's versions from.
+
+Running the workflow by hand (`gh workflow run release.yml --ref <branch>`)
+builds and tests every package from that branch, named after the commit,
+and drafts no release.
+
+Every package carries `LICENSE` and `THIRD_PARTY_LICENSES`: the C
+archives and the AAR at their root, the wheels in their `.dist-info`.
+`THIRD_PARTY_LICENSES` holds the license of each third-party source
+linked into libsigil, read from the license file that source ships with.
+`scripts/third_party_licenses.py` writes it; after updating a submodule
+or adding to `licenses/`, run it and commit the result. The contract
+tests and the release's first job fail when it is out of date.
+
+### Versions
+
+A tag is `vMAJOR.MINOR.PATCH`, optionally followed by `-alpha.N`,
+`-beta.N` or `-rc.N`. Each package spells it its own way:
+
+| Tag | `CMakeLists.txt` | `pyproject.toml` | `pubspec.yaml` | `bindings/android/build.gradle.kts` |
+|---|---|---|---|---|
+| `v2.0.0` | `2.0.0` | `2.0.0` | `2.0.0` | `2.0.0` |
+| `v2.0.0-rc.1` | `2.0.0` | `2.0.0rc1` | `2.0.0-rc.1` | `2.0.0-rc.1` |
+
+CMake's `project()` takes numbers only, so a pre-release carries the
+version it leads to: `sigil_version()` and the CLI report `2.0.0` for
+`v2.0.0-rc.1`. The Dart plugin's podspec and Android build read their
+version from `pubspec.yaml`. `bindings/python/uv.lock` records the
+Python spelling too. `python3 scripts/set_version.py <tag>` writes the
+tag's spelling into all of these at once, and
+`python3 scripts/check_version.py <tag>` confirms them; the release's
+first job runs the check with `--cli` against the CLI it builds and stops
+the release on any mismatch. Without a tag the check confirms that the
+packages agree with `pubspec.yaml`, as the contract tests do.
+
+Integrator-facing changes go in [CHANGELOG.md](../CHANGELOG.md) before
+the tag. A pre-release and the release that follows it go out in this
+order:
+
+1. `python3 scripts/set_version.py v2.0.0-rc.1`, then
+   `python3 scripts/check_version.py v2.0.0-rc.1`.
+2. Commit the version change and tag that commit `v2.0.0-rc.1`. Pushing
+   the tag drafts the pre-release.
+3. `python3 scripts/set_version.py v2.0.0` and commit, so the branch
+   carries the release's own spelling again.
+4. Tag the commit that ships as `v2.0.0` once it passes
+   `python3 scripts/check_version.py v2.0.0`.
 
 The shared library has its dependencies built in. The static library
 doesn't: link every archive in `static/`, sigil first.
@@ -161,6 +222,28 @@ and runs one collect and restore through it: `flutter create
 --platforms=<platform> .` there adds the app's runner, then `flutter run`
 or `flutter build`. CI builds and runs it on Linux, macOS and Windows,
 and builds it for Android.
+
+### Dart prebuilt libraries
+
+The Flutter plugin compiles sigil from source in the app's own build
+(CMake on Linux, Windows and Android, the podspec's script phase on
+macOS), so an app needs no step beyond depending on the plugin. Moving
+the plugin to prebuilt libraries takes four changes:
+
+1. Release assets the plugin can fetch: a shared `libsigil.so` per
+   Android ABI, linked for 16 KiB pages, and a universal macOS
+   `libsigil.dylib`, beside the Linux and Windows shared libraries the
+   C archives hold. Each is built without a versioned SONAME, since Dart
+   opens `libsigil.so` by that name.
+2. A build hook (`hook/build.dart`, with `package:hooks` and
+   `package:code_assets`) that picks the asset for the target OS and
+   architecture, downloads it, checks it against a SHA-256 table in the
+   plugin, and reports it as a code asset.
+3. ffigen regenerated in `@Native` form against that asset's id, so the
+   Dart code no longer opens the library with `DynamicLibrary.open`.
+4. The `android/`, `linux/`, `macos/` and `windows/` builds removed from
+   the plugin, and the Flutter and Dart SDK minimums in `pubspec.yaml`
+   raised to the first release with stable build hooks.
 
 ## Testing
 
@@ -210,7 +293,7 @@ cmake -S . -B build-fuzz -DSIGIL_BUILD_FUZZERS=ON -DSIGIL_BUILD_TESTS=OFF \
 cmake --build build-fuzz --target fuzz_card
 ./build-fuzz/fuzz_card 1000000 1 tests/fixtures/saves/psx/files/*/*
 
-# Fuzz sync. fuzz_sync restores PS1 units with a companion; fuzz_sync_volumes
+# Fuzz sync. fuzz_sync restores PS1 units and collects them with a companion; fuzz_sync_volumes
 # runs each input through Sega CD and Saturn (per-game and shared volumes),
 # flycast, and Dolphin's GCI folder and raw card. Both abort when a unit that restored
 # doesn't collect back to the same saves, unchanged.

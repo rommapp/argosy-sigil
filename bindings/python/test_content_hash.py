@@ -59,8 +59,7 @@ def romm_content_hash(path: Path) -> str | None:
     try:
         if zipfile.is_zipfile(path) and (zip_hash := _zip_archive_hash(path)) is not None:
             return zip_hash
-        with open(path, "rb") as f:
-            return hashlib.file_digest(f, lambda: hashlib.md5(usedforsecurity=False)).hexdigest()
+        return hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
     except Exception:
         return None
 
@@ -230,9 +229,8 @@ def _companion_collect(tmp_path: Path):
     sequel = sigil.SigilResult.persisted("psx", "SLUS-01334", "SLUS-01334", 0)
     result = sigil.collect(sequel, "pcsx_rearmed", "Sequel.cue", root,
                            companions=[sigil.SigilCompanion(game_ids=(prequel.title_id,))])
-    (companion,) = result.companions
-    assert companion.data is not None
-    return companion.data, companion.content_hash
+    assert result.data is not None
+    return result.data, result.content_hash
 
 
 _GCI_ONE = {_GCI_FOLDER + "01-GALE-SuperSmashBros0110290334.gci": _gci(b"SuperSmashBros0110290334", 0x11)}
@@ -423,7 +421,7 @@ def test_a_lone_vmu_off_a1_travels_raw_and_restores_to_its_port_by_name(tmp_path
     named = _folder(tmp_path, "named")
     restored = sigil.restore(unit.data, _GUNDAM, "flycast", "Gundam.gdi", named, options=_VMU_ALL,
                              unit_name="vmu_B1 [2026-12-16_10-00-00-123].bin")
-    assert restored.artifact == "vmu_B1.bin"
+    assert restored.artifact == "" and restored.shape == "single" and restored.content_hash == unit.content_hash
     assert (named / "T13301N.B1.bin").exists() and not (named / "T13301N.A1.bin").exists()
     unnamed = _folder(tmp_path, "unnamed")
     sigil.restore(unit.data, _GUNDAM, "flycast", "Gundam.gdi", unnamed, options=_VMU_ALL)

@@ -19,24 +19,28 @@ import (
 	"testing"
 )
 
-func TestListSaveRootFollowsLinks(t *testing.T) {
-	elsewhere := t.TempDir()
-	if err := os.WriteFile(filepath.Join(elsewhere, "mslug.fs"), []byte("fs"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(elsewhere, "game.srm"), []byte("srm"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	deeper := t.TempDir()
-	if err := os.WriteFile(filepath.Join(deeper, "kof98.fs"), []byte("fs"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+func TestListSaveRootFollowsLinksInsideTheRootOnly(t *testing.T) {
 	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "mslug.fs"), []byte("fs"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "game.srm"), []byte("srm"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "kof98.fs"), []byte("fs"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	links := map[string]string{
-		filepath.Join(root, "fbneo"):      elsewhere,
-		filepath.Join(root, "linked.srm"): filepath.Join(elsewhere, "game.srm"),
-		filepath.Join(root, "gone.srm"):   filepath.Join(elsewhere, "missing.srm"),
-		filepath.Join(elsewhere, "more"):  deeper,
+		filepath.Join(root, "fbneo"):       real,
+		filepath.Join(root, "linked.srm"):  filepath.Join(real, "game.srm"),
+		filepath.Join(root, "gone.srm"):    filepath.Join(real, "missing.srm"),
+		filepath.Join(root, "outside.srm"): filepath.Join(outside, "kof98.fs"),
+		filepath.Join(real, "more"):        outside,
 	}
 	for link, target := range links {
 		if err := os.Symlink(target, link); err != nil {
@@ -48,7 +52,7 @@ func TestListSaveRootFollowsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Strings(listed)
-	want := []string{"fbneo/game.srm", "fbneo/more/kof98.fs", "fbneo/mslug.fs", "linked.srm"}
+	want := []string{"fbneo/game.srm", "fbneo/mslug.fs", "linked.srm"}
 	if !reflect.DeepEqual(listed, want) {
 		t.Errorf("listed = %v, want %v", listed, want)
 	}
@@ -356,6 +360,123 @@ func TestRestoreWritesTheUnitAndRefusesOverUnsyncedChanges(t *testing.T) {
 	}
 }
 
+func TestARestoreThatCantWriteOneFolderChangesNeither(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("write permission doesn't bind here")
+	}
+	game, err := ResultFromID(PlatformPSP, "ULUS10064")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, target := t.TempDir(), t.TempDir()
+	for root, text := range map[string]string{source: "new", target: "old"} {
+		for _, folder := range []string{"ULUS10064DATA00", "ULUS10064SETTINGS"} {
+			dir := filepath.Join(root, "PSP", "SAVEDATA", folder)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "DATA.BIN"), []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	unit, err := Collect(game, "ppsspp", "game.iso", source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := Collect(game, "ppsspp", "game.iso", target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(target, "PSP", "SAVEDATA", "ULUS10064SETTINGS")
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Restore(unit.Data, game, "ppsspp", "game.iso", target, &SyncOptions{State: local.State})
+	os.Chmod(locked, 0o755)
+	var pe *ProblemError
+	if !errors.As(err, &pe) || !errors.Is(err, ErrIO) || pe.Problem != "PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN" || len(pe.State) == 0 {
+		t.Fatalf("err = %v, want ErrIO naming the file with a state", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(target, "PSP", "SAVEDATA", "ULUS10064DATA00", "DATA.BIN")); string(data) != "old" {
+		t.Fatalf("a failed restore wrote %q", data)
+	}
+	restored, err := Restore(unit.Data, game, "ppsspp", "game.iso", target, &SyncOptions{State: pe.State})
+	if err != nil || restored.IdentityHash != unit.IdentityHash {
+		t.Fatalf("restore again = %+v, %v", restored, err)
+	}
+}
+
+func TestAUnitStreamsThroughAFileFromCollectToToRestoreFrom(t *testing.T) {
+	source, target, work := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(source, "Chrono Cross.srm"), ps1Card([]cardSave{{"BASLUSP01041CROSS", 2}}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inMemory, err := Collect(chronoCross, "pcsx_rearmed", "Chrono Cross.cue", source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unitFile := filepath.Join(work, "unit.srm")
+	if err := os.WriteFile(unitFile, []byte("left over from before"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	streamed, err := CollectTo(unitFile, chronoCross, "pcsx_rearmed", "Chrono Cross.cue", source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashed, err := CollectTo("", chronoCross, "pcsx_rearmed", "Chrono Cross.cue", source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.ReadFile(unitFile)
+	if err != nil || !bytes.Equal(written, inMemory.Data) || streamed.Data != nil || hashed.Data != nil {
+		t.Fatalf("unit file = %d bytes, %v; want the %d bytes Collect returns", len(written), err, len(inMemory.Data))
+	}
+	size := uint64(len(inMemory.Data))
+	if streamed.UnitSize != size || inMemory.UnitSize != size || hashed.UnitSize != size {
+		t.Fatalf("unit sizes %d, %d, %d; want %d", streamed.UnitSize, inMemory.UnitSize, hashed.UnitSize, size)
+	}
+	if streamed.ContentHash != inMemory.ContentHash || hashed.ContentHash != inMemory.ContentHash {
+		t.Fatalf("content hashes %s, %s; want %s", streamed.ContentHash, hashed.ContentHash, inMemory.ContentHash)
+	}
+	restored, err := RestoreFrom(unitFile, chronoCross, "pcsx_rearmed", "Chrono Cross.cue", target, nil)
+	if err != nil || restored.IdentityHash != inMemory.IdentityHash {
+		t.Fatalf("restore from = %+v, %v", restored, err)
+	}
+	listing, err := ListCard(filepath.Join(target, "Chrono Cross.srm"))
+	if err != nil || len(listing.Entries) != 1 || listing.Entries[0].Name != "BASLUSP01041CROSS" {
+		t.Fatalf("card = %+v, %v", listing, err)
+	}
+	if _, err := CollectTo(filepath.Join(work, "missing", "unit.srm"), chronoCross, "pcsx_rearmed", "Chrono Cross.cue", source, nil); !errors.Is(err, ErrIO) {
+		t.Fatalf("collect to a missing folder: err = %v, want ErrIO", err)
+	}
+	if _, err := RestoreFrom(filepath.Join(work, "missing.srm"), chronoCross, "pcsx_rearmed", "Chrono Cross.cue", target, nil); !errors.Is(err, ErrIO) {
+		t.Fatalf("restore from a missing file: err = %v, want ErrIO", err)
+	}
+}
+
+func TestACollectToThatFailsRemovesItsFile(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("POSIX permissions")
+	}
+	source, work := t.TempDir(), t.TempDir()
+	card := filepath.Join(source, "Chrono Cross.srm")
+	if err := os.WriteFile(card, ps1Card([]cardSave{{"BASLUSP01041CROSS", 2}}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(card, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(card, 0o644)
+	unitFile := filepath.Join(work, "unit.srm")
+	if _, err := CollectTo(unitFile, chronoCross, "pcsx_rearmed", "Chrono Cross.cue", source, nil); !errors.Is(err, ErrIO) {
+		t.Fatalf("err = %v, want ErrIO", err)
+	}
+	if _, err := os.Stat(unitFile); !os.IsNotExist(err) {
+		t.Fatalf("the unit file is still there: %v", err)
+	}
+}
+
 func TestRestoreReplacesAFileWholeAndKeepsItsPermissions(t *testing.T) {
 	source, target := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(source, "Chrono Cross.srm"), ps1Card([]cardSave{{"BASLUSP01041CROSS", 2}}), 0o644); err != nil {
@@ -426,7 +547,7 @@ func TestSegaCDSharedVolumeHoldsUnclaimedSavesBack(t *testing.T) {
 	}
 	lunar := PersistedResult("segacd", "", "", 0)
 	held, err := Collect(lunar, "genesis_plus_gx", "Lunar (USA).cue", root, nil)
-	if err != nil || held.Data != nil || !bytes.HasPrefix(held.Holding, []byte("PK\x03\x04")) {
+	if err != nil || held.Data != nil {
 		t.Fatalf("collect = %+v, %v", held, err)
 	}
 	found := false
@@ -440,8 +561,10 @@ func TestSegaCDSharedVolumeHoldsUnclaimedSavesBack(t *testing.T) {
 	if err != nil || claimed.Data == nil || claimed.Artifact != "backup.ram" || len(claimed.Unowned) != len(held.Unowned)-1 {
 		t.Fatalf("claimed collect = %+v, %v", claimed, err)
 	}
-	if _, err := Restore(claimed.Data, lunar, "genesis_plus_gx", "Lunar (USA).cue", root, nil); !errors.Is(err, ErrUncollected) {
-		t.Fatalf("err = %v, want ErrUncollected", err)
+	_, err = Restore(claimed.Data, lunar, "genesis_plus_gx", "Lunar (USA).cue", root, nil)
+	var refused *ProblemError
+	if !errors.Is(err, ErrExists) || !errors.As(err, &refused) || refused.Problem != "SFCD_DAT_09" {
+		t.Fatalf("err = %v, want ErrExists naming SFCD_DAT_09", err)
 	}
 	if held.UnownedChanged != 0 {
 		t.Fatalf("UnownedChanged = %d on a volume no collect had seen", held.UnownedChanged)
@@ -462,18 +585,18 @@ func TestUnownedChangedCountsSavesNewSinceTheLastCollect(t *testing.T) {
 	if err != nil || claimed.Data == nil {
 		t.Fatalf("claimed collect = %+v, %v", claimed, err)
 	}
-	alone, err := Restore(claimed.Data, lunar, "genesis_plus_gx", "Lunar (USA).cue", target, &SyncOptions{Unmanaged: true})
+	alone, err := Restore(claimed.Data, lunar, "genesis_plus_gx", "Lunar (USA).cue", target, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen, err := Collect(lunar, "genesis_plus_gx", "Lunar (USA).cue", target, &SyncOptions{Unmanaged: true, State: alone.State})
+	seen, err := Collect(lunar, "genesis_plus_gx", "Lunar (USA).cue", target, &SyncOptions{State: alone.State})
 	if err != nil || len(seen.Unowned) != 0 {
 		t.Fatalf("seen = %+v, %v", seen, err)
 	}
 	if err := os.WriteFile(filepath.Join(target, "scd_U.brm"), sample, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	later, err := Collect(lunar, "genesis_plus_gx", "Lunar (USA).cue", target, &SyncOptions{Unmanaged: true, State: seen.State})
+	later, err := Collect(lunar, "genesis_plus_gx", "Lunar (USA).cue", target, &SyncOptions{State: seen.State})
 	if err != nil || len(later.Unowned) == 0 || later.UnownedChanged != len(later.Unowned) {
 		t.Fatalf("later = %d unowned, %d changed, %v", len(later.Unowned), later.UnownedChanged, err)
 	}
@@ -687,8 +810,7 @@ func TestPCSX2FolderCardSyncsThroughTheDefaultListing(t *testing.T) {
 	}
 }
 
-func TestCompanionSavesGoOnTheCardAndComeBackAsTheirUnit(t *testing.T) {
-	prequel := PersistedResult("psx", "SLUS-00453", "SLUS-00453", 0)
+func TestCompanionSavesTravelInTheGamesUnit(t *testing.T) {
 	sequel := PersistedResult("psx", "SLUS-01334", "SLUS-01334", 0)
 	src, target, full := t.TempDir(), t.TempDir(), t.TempDir()
 	write := func(dir, name string, data []byte) {
@@ -696,28 +818,27 @@ func TestCompanionSavesGoOnTheCardAndComeBackAsTheirUnit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(src, "Prequel.srm", ps1Card([]cardSave{{"BASLUS-00453LEGENDS", 1}}))
-	write(src, "Sequel.srm", ps1Card([]cardSave{{"BASLUS-01334LEGENDS2", 1}}))
-	first, err := Collect(prequel, "pcsx_rearmed", "Prequel.cue", src, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	write(src, "Sequel.srm", ps1Card([]cardSave{{"BASLUS-00453LEGENDS", 1}, {"BASLUS-01334LEGENDS2", 1}}))
 	second, err := Collect(sequel, "pcsx_rearmed", "Sequel.cue", src, nil)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !reflect.DeepEqual(second.OtherIDs, []OtherID{{ID: "SLUS-00453", Saves: 1}}) {
+		t.Fatalf("collect = %+v, %v", second, err)
 	}
-	restored, err := Restore(second.Data, sequel, "pcsx_rearmed", "Sequel.cue", target, &SyncOptions{
-		Companions: []Companion{{GameIDs: []string{"SLUS-00453"}, Unit: first.Data}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	back, err := Collect(sequel, "pcsx_rearmed", "Sequel.cue", target, &SyncOptions{
-		State:      restored.State,
+	carrying, err := Collect(sequel, "pcsx_rearmed", "Sequel.cue", src, &SyncOptions{
 		Companions: []Companion{{GameIDs: []string{"SLUS-00453"}}},
 	})
-	if err != nil || back.IdentityHash != second.IdentityHash || len(back.Companions) != 1 ||
-		back.Companions[0].IdentityHash != first.IdentityHash || back.Companions[0].Changed {
+	if err != nil || carrying.IdentityHash != second.IdentityHash || len(carrying.OtherIDs) != 0 {
+		t.Fatalf("carrying collect = %+v, %v", carrying, err)
+	}
+	restored, err := Restore(carrying.Data, sequel, "pcsx_rearmed", "Sequel.cue", target, nil)
+	if err != nil || restored.Artifact != "" || restored.ContentHash != carrying.ContentHash {
+		t.Fatalf("restore = %+v, %v", restored, err)
+	}
+	listing, err := ListCard(filepath.Join(target, "Sequel.srm"))
+	if err != nil || len(listing.Entries) != 2 {
+		t.Fatalf("restored card = %+v, %v", listing, err)
+	}
+	back, err := Collect(sequel, "pcsx_rearmed", "Sequel.cue", target, &SyncOptions{State: restored.State})
+	if err != nil || back.IdentityHash != second.IdentityHash || back.Changed {
 		t.Fatalf("collect = %+v, %v", back, err)
 	}
 
@@ -930,6 +1051,46 @@ func TestAKnownIDGivesTheResultItsFileNameWould(t *testing.T) {
 	}
 }
 
+func TestAKnownSaturnOrSegaCDIDIsTakenAsWritten(t *testing.T) {
+	if r, err := ResultFromID(PlatformSaturn, "T-17701G"); err != nil || r.SaveID != "T-17701G" {
+		t.Errorf("saturn = %+v, %v", r, err)
+	}
+	if _, err := ResultFromID(PlatformSegaCD, "GM G-6005-00"); err != ErrNotFound {
+		t.Errorf("a sega cd id with its type: err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestAPlaylistGivesItsFirstDiscAndEveryDisc(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"Game (Disc 1) [SLUS-20152].iso", "Game (Disc 2) [SLUS-20153].iso"} {
+		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, 4096), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	playlist := filepath.Join(dir, "Game.m3u")
+	text := "Game (Disc 1) [SLUS-20152].iso\nGame (Disc 2) [SLUS-20153].iso\nGame (Disc 3).iso\n"
+	if err := os.WriteFile(playlist, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Extract(playlist, PlatformPS2, nil); err != nil || r.TitleID != "SLUS-20152" {
+		t.Errorf("extract = %+v, %v", r, err)
+	}
+	discs, err := ExtractDiscs(playlist, PlatformPS2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(discs) != 3 || discs[0].TitleID != "SLUS-20152" || discs[1].TitleID != "SLUS-20153" ||
+		discs[2].TitleID != "" || discs[2].Platform != PlatformAuto {
+		t.Errorf("discs = %+v", discs)
+	}
+	if err := os.WriteFile(playlist, []byte("Game (Disc 3).iso\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ExtractDiscs(playlist, PlatformPS2, nil); err != ErrIO {
+		t.Errorf("a missing first disc: err = %v, want ErrIO", err)
+	}
+}
+
 func TestAStoredN64ResultFindsTheStandaloneSaves(t *testing.T) {
 	game := PersistedResult("n64", "NTEA", "NTEA", 0)
 	game.N64Header = "1080 SNOWBOARDING"
@@ -963,7 +1124,7 @@ func TestAGoodnameNamesTheFirstMupen64plusSave(t *testing.T) {
 	}
 }
 
-func TestTheStoredNameSaysA32KiBN64UnitIsSRAM(t *testing.T) {
+func TestTheStoredNamePicksA32KiBN64SRAMsByteOrder(t *testing.T) {
 	game := PersistedResult("n64", "NTEA", "NTEA", 0)
 	sram := make([]byte, 0x8000)
 	for i := range sram {
@@ -978,8 +1139,17 @@ func TestTheStoredNameSaysA32KiBN64UnitIsSRAM(t *testing.T) {
 	if err != nil || !bytes.Equal(srm[0x20800:0x28800], sram) {
 		t.Fatalf("the SRAM isn't at its place in the .srm: %v", err)
 	}
-	if _, err := Restore(sram, game, "mupen64plus_next", "1080.z64", t.TempDir(), &SyncOptions{OverwriteLocal: true}); !errors.Is(err, ErrUnsupportedFormat) {
-		t.Fatalf("err = %v, want ErrUnsupportedFormat without the name", err)
+	unnamed := t.TempDir()
+	if _, err := Restore(sram, game, "mupen64plus_next", "1080.z64", unnamed, &SyncOptions{OverwriteLocal: true}); err != nil {
+		t.Fatal(err)
+	}
+	swapped := make([]byte, len(sram))
+	for i := 0; i < len(sram); i += 4 {
+		swapped[i], swapped[i+1], swapped[i+2], swapped[i+3] = sram[i+3], sram[i+2], sram[i+1], sram[i]
+	}
+	srm, err = os.ReadFile(filepath.Join(unnamed, "1080.srm"))
+	if err != nil || !bytes.Equal(srm[0x20800:0x28800], swapped) {
+		t.Fatalf("without a name the SRAM isn't read in bus order: %v", err)
 	}
 }
 

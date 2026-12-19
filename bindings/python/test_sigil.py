@@ -10,6 +10,10 @@ import pytest
 
 import sigil
 
+# Taking write permission away makes a write fail only where permissions bind: not on Windows,
+# and not for root.
+_CAN_DENY_WRITES = os.name != "nt" and os.geteuid() != 0
+
 
 def test_dolphin_lists_gamecube_and_wii_saves_from_one_root(tmp_path):
     """`dolphin` serves GameCube and Wii from the libretro save folder's User/: listing
@@ -24,11 +28,9 @@ def test_dolphin_lists_gamecube_and_wii_saves_from_one_root(tmp_path):
     assert "User/Wii/title/00010000/52534245/data/rs_save.dat" in listed
 
 
-def test_version_is_string():
-    v = sigil.version()
-    assert isinstance(v, str)
-    pyproject = (Path(__file__).parent / "pyproject.toml").read_text()
-    assert f'\nversion = "{v}"\n' in pyproject
+def test_version_is_the_cmake_version():
+    cmake = (Path(__file__).resolve().parents[2] / "CMakeLists.txt").read_text()
+    assert f"project(sigil VERSION {sigil.version()} " in cmake
 
 
 def test_platform_slug_roundtrip():
@@ -74,6 +76,27 @@ def test_a_known_id_finds_the_games_saves():
     unit = sigil.locate_saves(game, "ppsspp_standalone", "Patapon.iso",
                               listing=["PSP/SAVEDATA/ULUS10335DATA00/PARAM.SFO", "PSP/SAVEDATA/ULUS10064X/PARAM.SFO"])
     assert [m.path for m in unit.members] == ["PSP/SAVEDATA/ULUS10335DATA00/PARAM.SFO"]
+
+
+def test_a_known_saturn_or_sega_cd_id_is_taken_as_written():
+    assert sigil.result_from_id("saturn", "T-17701G").save_id == "T-17701G"
+    assert sigil.result_from_id("segacd", "G-6005-00").title_id == "G-6005-00"
+    with pytest.raises(sigil.SigilNotFoundError):
+        sigil.result_from_id("segacd", "GM G-6005-00")
+
+
+def test_a_playlist_gives_its_first_disc_and_every_disc(tmp_path):
+    (tmp_path / "Game (Disc 1) [SLUS-20152].iso").write_bytes(bytes(4096))
+    (tmp_path / "Game (Disc 2) [SLUS-20153].iso").write_bytes(bytes(4096))
+    playlist = tmp_path / "Game.m3u"
+    playlist.write_text("Game (Disc 1) [SLUS-20152].iso\nGame (Disc 2) [SLUS-20153].iso\nGame (Disc 3).iso\n")
+    assert sigil.extract(playlist, platform="ps2").title_id == "SLUS-20152"
+    discs = sigil.extract_discs(playlist, platform="ps2")
+    assert [(d.title_id, d.platform) for d in discs] == [
+        ("SLUS-20152", "ps2"), ("SLUS-20153", "ps2"), ("", "auto")]
+    playlist.write_text("Game (Disc 3).iso\n")
+    with pytest.raises(sigil.SigilIOError):
+        sigil.extract_discs(playlist, platform="ps2")
 
 
 def test_an_id_the_platform_cannot_read_is_refused():
@@ -123,7 +146,7 @@ def test_a_goodname_names_the_first_mupen64plus_save():
         "1080 Snowboarding (JU) [!]-FA27089C" + ext for ext in (".eep", ".sra", ".fla", ".mpk")]
 
 
-def test_the_stored_name_says_a_32_kib_n64_unit_is_sram(tmp_path):
+def test_the_stored_name_picks_a_32_kib_n64_srams_byte_order(tmp_path):
     game = sigil.SigilResult.persisted("n64", "NTEA", "NTEA", 0)
     sram = bytes((i * 5 + 1) & 0xFF for i in range(0x8000))
     named = tmp_path / "named"
@@ -133,8 +156,9 @@ def test_the_stored_name_says_a_32_kib_n64_unit_is_sram(tmp_path):
     assert (named / "1080.srm").read_bytes()[0x20800:0x28800] == sram
     unnamed = tmp_path / "unnamed"
     unnamed.mkdir()
-    with pytest.raises(sigil.SigilUnsupportedFormatError):
-        sigil.restore(sram, game, "mupen64plus_next", "1080.z64", unnamed, overwrite_local=True)
+    sigil.restore(sram, game, "mupen64plus_next", "1080.z64", unnamed, overwrite_local=True)
+    swapped = b"".join(sram[i:i + 4][::-1] for i in range(0, len(sram), 4))
+    assert (unnamed / "1080.srm").read_bytes()[0x20800:0x28800] == swapped
 
 
 def test_extract_ignores_the_file_name_when_fallback_is_off(tmp_path):
@@ -317,7 +341,75 @@ def test_restore_writes_the_unit_and_refuses_over_unsynced_changes(tmp_path):
     assert not forced.hardcore_marker
 
 
-def test_a_write_that_fails_leaves_the_file_as_it_was(tmp_path, monkeypatch):
+@pytest.mark.skipif(not _CAN_DENY_WRITES, reason="write permission doesn't bind here")
+def test_a_restore_that_cant_write_one_folder_changes_neither(tmp_path):
+    game = sigil.result_from_id("psp", "ULUS10064")
+    source, target = tmp_path / "source", tmp_path / "target"
+    for root, text in ((source, b"new"), (target, b"old")):
+        for folder in ("ULUS10064DATA00", "ULUS10064SETTINGS"):
+            (root / "PSP/SAVEDATA" / folder).mkdir(parents=True)
+            (root / "PSP/SAVEDATA" / folder / "DATA.BIN").write_bytes(text)
+    unit = sigil.collect(game, "ppsspp", "game.iso", source)
+    local = sigil.collect(game, "ppsspp", "game.iso", target)
+    locked = target / "PSP/SAVEDATA/ULUS10064SETTINGS"
+    locked.chmod(0o555)
+    try:
+        with pytest.raises(sigil.SigilIOError) as failed:
+            sigil.restore(unit.data, game, "ppsspp", "game.iso", target, state=local.state)
+    finally:
+        locked.chmod(0o755)
+    assert failed.value.problem == "PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN"
+    assert failed.value.state
+    assert (target / "PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN").read_bytes() == b"old"
+    assert not [p for p in target.rglob(".sigil-*")]
+    restored = sigil.restore(unit.data, game, "ppsspp", "game.iso", target, state=failed.value.state)
+    assert restored.identity_hash == unit.identity_hash
+
+
+def test_a_unit_streams_through_a_file_from_collect_to_to_restore_from(tmp_path):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "Chrono Cross.srm").write_bytes(_ps1_card([("BASLUSP01041CROSS", 2)]))
+    in_memory = sigil.collect(_CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
+    unit_file = tmp_path / "unit.srm"
+    unit_file.write_bytes(b"left over from before")
+
+    streamed = sigil.collect_to(unit_file, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
+    hashed = sigil.collect_to(None, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
+
+    assert streamed.data is None and hashed.data is None
+    assert unit_file.read_bytes() == in_memory.data
+    assert streamed.unit_size == in_memory.unit_size == hashed.unit_size == len(in_memory.data)
+    assert streamed.content_hash == hashed.content_hash == in_memory.content_hash
+    restored = sigil.restore_from(unit_file, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", target)
+    assert restored.identity_hash == in_memory.identity_hash
+    assert [e.name for e in sigil.list_card(target / "Chrono Cross.srm").entries] == ["BASLUSP01041CROSS"]
+
+    with pytest.raises(sigil.SigilIOError):
+        sigil.collect_to(tmp_path / "missing" / "unit.srm", _CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
+    with pytest.raises(sigil.SigilIOError):
+        sigil.restore_from(tmp_path / "missing.srm", _CROSS, "pcsx_rearmed", "Chrono Cross.cue", target)
+
+
+@pytest.mark.skipif(not _CAN_DENY_WRITES, reason="POSIX permissions")
+def test_a_collect_to_that_fails_deletes_its_file(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    card = source / "Chrono Cross.srm"
+    card.write_bytes(_ps1_card([("BASLUSP01041CROSS", 2)]))
+    card.chmod(0)
+    unit_file = tmp_path / "unit.srm"
+    try:
+        with pytest.raises(sigil.SigilIOError):
+            sigil.collect_to(unit_file, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
+    finally:
+        card.chmod(0o644)
+    assert not unit_file.exists()
+
+
+@pytest.mark.skipif(not _CAN_DENY_WRITES, reason="POSIX permissions")
+def test_a_write_that_fails_leaves_the_file_as_it_was(tmp_path):
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()
     target.mkdir()
@@ -325,13 +417,12 @@ def test_a_write_that_fails_leaves_the_file_as_it_was(tmp_path, monkeypatch):
     unit = sigil.collect(_CROSS, "pcsx_rearmed", "Chrono Cross.cue", source)
     old = _ps1_card([("BASLUSP01041OTHER", 1)])
     (target / "Chrono Cross.srm").write_bytes(old)
-
-    def no_space(_fd):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(sigil.os, "fsync", no_space)
-    with pytest.raises(sigil.SigilIOError):
-        sigil.restore(unit.data, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", target, overwrite_local=True)
+    target.chmod(0o555)
+    try:
+        with pytest.raises(sigil.SigilIOError):
+            sigil.restore(unit.data, _CROSS, "pcsx_rearmed", "Chrono Cross.cue", target, overwrite_local=True)
+    finally:
+        target.chmod(0o755)
     assert (target / "Chrono Cross.srm").read_bytes() == old
     assert sorted(p.name for p in target.iterdir()) == ["Chrono Cross.srm"]
 
@@ -359,13 +450,13 @@ def test_armsx1_shared_card_gives_and_takes_back_one_games_saves(tmp_path):
     (source / "psxlab/cards/card1.mcd").write_bytes(_ps1_card([("BASLUSP01041CROSS", 2), ("BASCUS-94426SLOTS", 1)]))
     (target / "psxlab/cards/card1.mcd").write_bytes(_ps1_card([("BASCUS-94426SLOTS", 1)]))
 
-    unit = sigil.collect(_CROSS, "armsx1", "Chrono Cross.cue", source, mode="unmanaged")
+    unit = sigil.collect(_CROSS, "armsx1", "Chrono Cross.cue", source)
     assert unit.data is not None
     sent = tmp_path / "unit.mcr"
     sent.write_bytes(unit.data)
     assert [e.name for e in sigil.list_card(sent).entries] == ["BASLUSP01041CROSS"]
 
-    sigil.restore(unit.data, _CROSS, "armsx1", "Chrono Cross.cue", target, mode="unmanaged")
+    sigil.restore(unit.data, _CROSS, "armsx1", "Chrono Cross.cue", target)
     names = sorted(e.name for e in sigil.list_card(target / "psxlab/cards/card1.mcd").entries)
     assert names == ["BASCUS-94426SLOTS", "BASLUSP01041CROSS"]
 
@@ -413,11 +504,10 @@ _LUNAR = sigil.SigilResult.persisted("segacd", "", "", 0)
 
 
 @pytest.mark.skipif(not _MULTI_BRM.exists(), reason="Sega CD save samples missing")
-def test_segacd_shared_volume_holds_unclaimed_saves_back(tmp_path):
+def test_segacd_shared_volume_names_unclaimed_saves(tmp_path):
     (tmp_path / "scd_U.brm").write_bytes(_MULTI_BRM.read_bytes())
     held = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", tmp_path)
     assert held.data is None
-    assert held.holding is not None and held.holding[:4] == b"PK\x03\x04"
     assert "SFCD_DAT_09" in held.unowned
 
     claimed = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", tmp_path, claimed=["SFCD_DAT_09"])
@@ -428,8 +518,9 @@ def test_segacd_shared_volume_holds_unclaimed_saves_back(tmp_path):
     unit.write_bytes(claimed.data)
     assert [e.name for e in sigil.list_card(unit).entries] == ["SFCD_DAT_09"]
 
-    with pytest.raises(sigil.SigilUncollectedError):
+    with pytest.raises(sigil.SigilExistsError) as refused:
         sigil.restore(claimed.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", tmp_path)
+    assert refused.value.problem == "SFCD_DAT_09"
     assert held.unowned_changed == 0  # a volume no collect had seen
 
 
@@ -468,9 +559,10 @@ def test_a_server_merges_a_unit_into_a_card_it_was_sent(tmp_path):
 
 @pytest.mark.skipif(not _MULTI_BRM.exists(), reason="Sega CD save samples missing")
 def test_a_server_merges_a_unit_into_a_shared_volume_it_was_sent(tmp_path):
-    """RomM's download for a client without sigil: the client sends its shared volume, the server
-    collects it once for a state, claiming the names the unit's saves carry, restores the unit into
-    it, and returns the volume. The game's save is replaced and every other save stays."""
+    """RomM's download for a client without sigil: the client sends its shared volume, and the
+    server's restore with no state refuses, naming the save the unit's save would collide with. The
+    server restores again claiming it, and returns the volume. The game's save is replaced and every
+    other save stays."""
     source = tmp_path / "source"
     server = tmp_path / "server"
     source.mkdir()
@@ -481,13 +573,11 @@ def test_a_server_merges_a_unit_into_a_shared_volume_it_was_sent(tmp_path):
 
     sent = _MULTI_BRM.read_bytes()
     (server / "scd_U.brm").write_bytes(sent)
-    with pytest.raises((sigil.SigilUncollectedError, sigil.SigilExistsError)):
-        sigil.restore(unit.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server,
-                      mode="unmanaged", overwrite_local=True)
-    seen = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server, mode="unmanaged",
-                         claimed=["SFCD_DAT_09"])
+    with pytest.raises(sigil.SigilExistsError) as refused:
+        sigil.restore(unit.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server, overwrite_local=True)
+    assert refused.value.problem == "SFCD_DAT_09"
     sigil.restore(unit.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", server,
-                  state=seen.state, mode="unmanaged", overwrite_local=True)
+                  claimed=refused.value.problem.split("\n"), overwrite_local=True)
     merged = tmp_path / "merged.brm"
     merged.write_bytes((server / "scd_U.brm").read_bytes())
     original = tmp_path / "original.brm"
@@ -505,11 +595,11 @@ def test_unowned_changed_counts_saves_new_since_the_last_collect(tmp_path):
     (source / "scd_U.brm").write_bytes(_MULTI_BRM.read_bytes())
     claimed = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", source, claimed=["SFCD_DAT_09"])
     assert claimed.data is not None
-    alone = sigil.restore(claimed.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target, mode="unmanaged")
-    seen = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target, state=alone.state, mode="unmanaged")
+    alone = sigil.restore(claimed.data, _LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target)
+    seen = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target, state=alone.state)
     assert seen.unowned == ()
     (target / "scd_U.brm").write_bytes(_MULTI_BRM.read_bytes())
-    later = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target, state=seen.state, mode="unmanaged")
+    later = sigil.collect(_LUNAR, "genesis_plus_gx", "Lunar (USA).cue", target, state=seen.state)
     assert len(later.unowned) > 0
     assert later.unowned_changed == len(later.unowned)
 
@@ -629,29 +719,29 @@ def test_pcsx2_folder_restore_removes_a_dropped_folder_and_its_directory(tmp_pat
     assert not dropped.exists()
 
 
-def test_companion_saves_go_on_the_card_and_come_back_as_their_unit(tmp_path):
-    prequel = sigil.SigilResult.persisted("psx", "SLUS-00453", "SLUS-00453", 0)
+def test_companion_saves_travel_in_the_games_unit(tmp_path):
     sequel = sigil.SigilResult.persisted("psx", "SLUS-01334", "SLUS-01334", 0)
     src = tmp_path / "src"
     src.mkdir()
-    (src / "Prequel.srm").write_bytes(_ps1_card([("BASLUS-00453LEGENDS", 1)]))
-    (src / "Sequel.srm").write_bytes(_ps1_card([("BASLUS-01334LEGENDS2", 1)]))
-    first = sigil.collect(prequel, "pcsx_rearmed", "Prequel.cue", src)
+    (src / "Sequel.srm").write_bytes(_ps1_card([("BASLUS-00453LEGENDS", 1), ("BASLUS-01334LEGENDS2", 1),
+                                                 ("BASLUS-00067OTHER", 1)]))
     second = sigil.collect(sequel, "pcsx_rearmed", "Sequel.cue", src)
+    assert {(o.id, o.saves) for o in second.other_ids} == {("SLUS-00453", 1), ("SLUS-00067", 1)}
+    companion = sigil.SigilCompanion(game_ids=("SLUS-00453",))
+    carrying = sigil.collect(sequel, "pcsx_rearmed", "Sequel.cue", src, companions=[companion])
+    assert carrying.identity_hash == second.identity_hash
+    assert [(o.id, o.saves) for o in carrying.other_ids] == [("SLUS-00067", 1)]
 
     target = tmp_path / "target"
     target.mkdir()
-    companion = sigil.SigilCompanion(game_ids=("SLUS-00453",), unit=first.data)
-    restored = sigil.restore(second.data, sequel, "pcsx_rearmed", "Sequel.cue", target, companions=[companion])
+    restored = sigil.restore(carrying.data, sequel, "pcsx_rearmed", "Sequel.cue", target)
+    assert restored.artifact == "" and restored.content_hash == carrying.content_hash
     names = sorted(e.name for e in sigil.list_card(target / "Sequel.srm").entries)
     assert names == ["BASLUS-00453LEGENDS", "BASLUS-01334LEGENDS2"]
 
-    back = sigil.collect(sequel, "pcsx_rearmed", "Sequel.cue", target, state=restored.state,
-                         companions=[sigil.SigilCompanion(game_ids=("SLUS-00453",))])
+    back = sigil.collect(sequel, "pcsx_rearmed", "Sequel.cue", target, state=restored.state)
     assert back.identity_hash == second.identity_hash
-    assert len(back.companions) == 1
-    assert back.companions[0].identity_hash == first.identity_hash
-    assert not back.companions[0].changed
+    assert not back.changed
 
     full = tmp_path / "full"
     full.mkdir()
@@ -865,7 +955,7 @@ def test_a_game_gear_save_restores_for_picodrive_at_its_32_kib(tmp_path):
     save = b"\x00" * 0x2000 + b"\x01"
     unit = sigil.restore(save, GAME_GEAR, "picodrive", "Game.gg", tmp_path)
     assert (tmp_path / "Game.srm").read_bytes() == save + b"\xff" * (0x8000 - len(save))
-    assert unit.artifact == "Game.srm"
+    assert (unit.artifact, unit.shape) == ("", "single")
 
 
 CDI = sigil.SigilResult.persisted("cdi", "", "", 0)
@@ -1252,18 +1342,17 @@ def test_an_x1_box_export_restores_as_a_unit(tmp_path):
         assert all(entry.date_time == when for entry in archive.infolist())
 
 
-@pytest.mark.skipif(not _XEMU_BLANK.exists(), reason="Xbox drive samples missing")
-def test_an_xbox_restore_whose_write_fails_leaves_the_drive_as_it_was(tmp_path, monkeypatch):
+@pytest.mark.skipif(not _XEMU_BLANK.exists() or not _CAN_DENY_WRITES, reason="needs the Xbox drive sample and POSIX permissions")
+def test_an_xbox_restore_whose_write_fails_leaves_the_drive_as_it_was(tmp_path):
     # The drive holds every game's saves, and restore writes it back whole.
     blank = _XEMU_BLANK.read_bytes()
     (tmp_path / "xbox_hdd.qcow2").write_bytes(blank)
-
-    def no_space(_fd):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(sigil.os, "fsync", no_space)
-    with pytest.raises(sigil.SigilIOError):
-        sigil.restore(_stored_zip(_HALO_SAVE), _HALO, "xemu", "Halo (USA).iso", tmp_path, options=_XEMU_DRIVE)
+    tmp_path.chmod(0o555)
+    try:
+        with pytest.raises(sigil.SigilIOError):
+            sigil.restore(_stored_zip(_HALO_SAVE), _HALO, "xemu", "Halo (USA).iso", tmp_path, options=_XEMU_DRIVE)
+    finally:
+        tmp_path.chmod(0o755)
     assert (tmp_path / "xbox_hdd.qcow2").read_bytes() == blank
     assert [p.name for p in tmp_path.iterdir()] == ["xbox_hdd.qcow2"]
 
@@ -1329,16 +1418,13 @@ def test_an_xbox_drive_is_written_whole_unless_parts_are_asked_for(tmp_path):
     assert (whole / "xbox_hdd.qcow2").read_bytes() == (parts / "xbox_hdd.qcow2").read_bytes()
 
 
-@pytest.mark.skipif(not _XEMU_BLANK.exists(), reason="Xbox drive samples missing")
-def test_an_xbox_part_write_that_cant_be_stored_fails_the_restore(tmp_path, monkeypatch):
-    # Each part is on the disk before the next is written, which is what keeps their order.
-    (tmp_path / "xbox_hdd.qcow2").write_bytes(_XEMU_BLANK.read_bytes())
-
-    def no_space(_fd):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(sigil.os, "fsync", no_space)
+@pytest.mark.skipif(not _XEMU_BLANK.exists() or not _CAN_DENY_WRITES, reason="needs the Xbox drive sample and POSIX permissions")
+def test_an_xbox_part_write_that_fails_fails_the_restore(tmp_path):
+    drive = tmp_path / "xbox_hdd.qcow2"
+    drive.write_bytes(_XEMU_BLANK.read_bytes())
+    drive.chmod(0o444)
     with pytest.raises(sigil.SigilIOError):
         sigil.restore(
             _stored_zip(_HALO_SAVE), _HALO, "xemu", "Halo (USA).iso", tmp_path, options=_XEMU_DRIVE, writes_parts=True
         )
+    assert drive.read_bytes() == _XEMU_BLANK.read_bytes()

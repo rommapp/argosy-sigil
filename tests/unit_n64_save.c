@@ -47,6 +47,55 @@ static void check_formatted_pak(void) {
     free(s);
 }
 
+/* libultra's id check (contpfs.c __osGetId, __osCheckPackId and
+ * __osIdCheckSum at ultralib e24c836): a formatted pak passes; so does one
+ * with any one copy damaged, or with only its last copy whole, and one whose
+ * sums agree only in 16 bits, as the console adds them. A pak with every
+ * copy damaged, a wrong sum at 0x1C or 0x1E in all four, and blank SRAM of
+ * either fill fail. */
+static void check_pak_valid(void) {
+    uint8_t *pak = (uint8_t *)malloc(N64_PAK_SIZE);
+    n64_pak_formatted(pak);
+    if (!n64_pak_valid(pak)) fail("pak valid", "a formatted pak");
+    static const size_t BREAK[] = { 0x20, 0x60, 0x80, 0xC0, 0x3C, 0x7E, 0x9C, 0xDE, 0xC4 };
+    for (size_t i = 0; i < sizeof(BREAK) / sizeof(BREAK[0]); i++) {
+        n64_pak_formatted(pak);
+        pak[BREAK[i]] ^= 0x01;
+        if (!n64_pak_valid(pak)) fail("pak valid", "a pak with one id block copy damaged");
+    }
+    n64_pak_formatted(pak);
+    for (size_t at = 0x20; at < 0xC0; at += 0x20) {
+        if (at != 0x40 && at != 0xA0) pak[at + 4] ^= 0x01;
+    }
+    if (!n64_pak_valid(pak)) fail("pak valid", "a pak whose last copy alone is whole");
+    pak[0xC4] ^= 0x01;
+    if (n64_pak_valid(pak)) fail("pak valid", "a pak with every copy damaged");
+    static const size_t SUMS[] = { 0x3C, 0x3E };
+    for (size_t i = 0; i < 2; i++) {
+        n64_pak_formatted(pak);
+        for (size_t at = 0x20; at < 0x100; at += 0x20) {
+            if (at == 0x40 || at == 0xA0 || at == 0xE0) continue;
+            pak[at - 0x20 + SUMS[i]] ^= 0x01;
+        }
+        if (n64_pak_valid(pak)) fail("pak valid", "a pak whose four copies agree on a wrong sum");
+    }
+    n64_pak_formatted(pak);
+    for (size_t at = 0x20; at < 0x100; at += 0x20) {
+        if (at == 0x40 || at == 0xA0 || at == 0xE0) continue;
+        memset(pak + at, 0, 0x20);
+        pak[at] = pak[at + 1] = 0xFF;
+        pak[at + 0x1C] = pak[at + 0x1D] = 0xFF;
+        pak[at + 0x1E] = 0xFF;
+        pak[at + 0x1F] = 0xF3;
+    }
+    if (!n64_pak_valid(pak)) fail("pak valid", "a sum of 0xFFFF with 0xFFF3 at 0x1E, equal in 16 bits");
+    memset(pak, 0xFF, N64_PAK_SIZE);
+    if (n64_pak_valid(pak)) fail("pak valid", "SRAM of 0xFF");
+    memset(pak, 0x00, N64_PAK_SIZE);
+    if (n64_pak_valid(pak)) fail("pak valid", "SRAM of 0x00");
+    free(pak);
+}
+
 /* SRAM is word-swapped on disk; the neutral form is bus order. */
 static void check_sram_order(void) {
     uint8_t *disk = (uint8_t *)malloc(N64_SRAM_SIZE);
@@ -113,11 +162,14 @@ static void check_blob(void) {
     for (size_t p = 0; p < N64_PAKS; p++) n64_pak_formatted(old + 0x800 + p * N64_PAK_SIZE);
     old[0x800 + 0x30] = 0x99;          /* pak 1's serial: unused, kept */
     old[0x20800 + 4] = 0x77;           /* SRAM in use by an older save: blanked */
-    if (n64_give_blob(s, old, N64_BLOB_SIZE, out) != SIGIL_OK) fail("blob", "give failed");
+    if (n64_give_blob(s, old, N64_BLOB_SIZE, true, out) != SIGIL_OK || out[0] != 0x11 || out[0x20804] != 0x77) {
+        fail("blob", "keeping absent regions dropped a used region already there");
+    }
+    if (n64_give_blob(s, old, N64_BLOB_SIZE, false, out) != SIGIL_OK) fail("blob", "give failed");
     if (out[0] != 0x11 || out[0x1FF] != 0x11 || out[0x200] != 0xFF) fail("blob", "eeprom at 0x0, padded");
     if (out[0x830] != 0x99) fail("blob", "an unused pak already there isn't kept");
     if (out[0x20804] != 0xFF) fail("blob", "a region the unit lacks keeps another save's data");
-    if (n64_give_blob(s, NULL, 0, out) != SIGIL_OK || out[0x830] != 0x00 || out[0x901] != 0x71) {
+    if (n64_give_blob(s, NULL, 0, false, out) != SIGIL_OK || out[0x830] != 0x00 || out[0x901] != 0x71) {
         fail("blob", "a new .srm's paks are formatted");
     }
     n64_save *back = new_save();
@@ -143,6 +195,7 @@ static void check_names(void) {
 int main(void) {
     check_swap32();
     check_formatted_pak();
+    check_pak_valid();
     check_sram_order();
     check_presence();
     check_eeprom_size();

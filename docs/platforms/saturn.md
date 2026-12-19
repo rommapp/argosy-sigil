@@ -19,6 +19,11 @@ printable product number gives no id. `title_id`, `raw_serial` and
 cores name saves after the content file. The save-name table reads
 `title_id` as it is. Layout rows take `saturn` as the platform slug.
 
+An `.m3u` gives its first disc's id, and `sigil_extract_discs` gives every
+disc's ([playlists](../identification.md#playlists)). A library that
+stored `title_id` gets the result back from `sigil_result_from_id`
+([known ids](../identification.md#known-ids)).
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |
@@ -54,26 +59,27 @@ a root holding `{stem}.bkr` and no `{stem}.srm` reports the `.bkr` in
 
 ## Sync
 
-The generic collect and restore rules, holding units, claims and state
+The generic collect and restore rules, unclaimed saves, claims and state
 are in [Sync](../sync.md).
 
 `sigil_card_list` reads Saturn backup RAM (`SIGIL_CARD_FORMAT_SATURN_BACKUP`,
 `.bkr`, `.bcr`, `.srm` or `backup.bin`, internal or cart).
 
 On Saturn and Sega CD it is the one volume holding the game's saves,
-`backup.ram` or `cart.ram`, else a zip named `<stem>.zip` holding both. A
-companion's unit is `backup.ram` alone or a zip. The name, not the size,
-says which device a volume is, since a 4 MiB Saturn volume can be Yaba
-Sanshiro's internal memory or a 32 Mbit cart: a zip's member name, or for
-a lone `cart.ram` the name the unit was stored under, which restore needs
-back ([The unit's stored name](../sync.md#the-units-stored-name)); without
-it a raw volume restores as `backup.ram`. Every
+`backup.ram` or `cart.ram`, else a zip named `<stem>.zip` holding both. The size never
+places a volume, since a 4 MiB Saturn volume can be Yaba Sanshiro's
+internal memory or a 32 Mbit cart. A zip's member name places each volume.
+A raw volume goes to internal memory unless the name it was stored under
+places it on the cart (`cart.ram`, `.bcr`, Kronos's `-ext4M.ram`;
+[The unit's stored name](../sync.md#the-units-stored-name)), and is
+refused with `SIGIL_ERR_NO_SPACE` when its saves don't fit there. Every
 volume in a unit is raw, whatever form the emulator stores it in; restore
 writes each file back in the emulator's form (gzip, byte expansion), and a
 file the emulator hasn't created yet in the form and size its layout row
 names. Every Saturn core but Yaba Sanshiro keeps 32 KiB of internal memory,
 so a unit whose internal saves need more returns `SIGIL_ERR_NO_SPACE` there
-with the blocks they lack.
+with the blocks they lack, and so does a shared internal volume too full for
+the game's saves beside the other games' it keeps.
 
 Saturn, Sega CD and Dreamcast saves carry no game id. Every save on a
 per-game volume (Beetle Saturn's `<stem>.srm` and `.bcr`, genesis_plus_gx
@@ -81,29 +87,23 @@ with `system_bram` = `per game`, flycast's per-game VMUs) is the game's. On
 a shared volume (genesis_plus_gx's default `scd_U.brm`, Beetle's shared
 volumes, Yaba Sanshiro's `backup.bin`, flycast's `vmu_save_A1.bin`) a save
 belongs to the game the user claimed it for, else to the game the state
-learned it belongs to, else, in managed mode, to the game the volume was
-last swapped in for, else to the game the save-name table gives it by one
+learned it belongs to, else to the game the save-name table gives it by one
 of the ids in `title_id` or `game_ids` (`src/save_names.c`; Saturn and
 Sega CD product codes as the disc header spells them, Dreamcast product
-numbers). The rest come back in `holding`, which the client
-keeps where the user can claim them; `holding` and the unit both go up
-before the state is stored.
+numbers). `unowned` names the rest, which stay on the volume until the
+user claims them; `claimed` takes the names from `unowned` the user gave
+this game.
 
-`holding` (collect, Saturn and Sega CD) is a zip of the saves on a shared
-volume with no known owner, and `unowned` names them. `claimed` takes the
-names from `unowned` the user gave this game.
-
-In managed mode, restore swaps each shared volume for one holding only the
-game's saves, keeping the file's form (gzip, byte expansion). It refuses
-with `SIGIL_ERR_UNCOLLECTED` while the volume holds a save that isn't in
-the last holding unit or doesn't match its game's last collect: call
-collect for the game that ran last, upload, then restore again. In
-unmanaged mode, restore never swaps. It replaces only the game's saves,
-and only when the volume is as the last collect saw it; a collect that
-then finds the old saves back sets `restore_again`.
-
-A managed restore also refuses a shared volume holding any
-corrupt save, which the swap would drop; unmanaged keeps it in place.
+Restore injects the game's saves into each volume as it is, keeping every
+other save and the file's form (gzip, byte expansion), and only when a
+shared volume is as the last collect or restore saw it: otherwise it
+refuses with `SIGIL_ERR_UNCOLLECTED`, naming the volume. A volume sigil
+has no record of is taken as it stands. A save on the volume that isn't
+the game's under the owner rules but has the name of a unit save refuses
+with `SIGIL_ERR_EXISTS`, naming it, until the client passes it in
+`claimed` ([sync.md](../sync.md#restoring-into-a-volume)). A collect that
+then finds the old saves back sets `restore_again`. Another game's
+corrupt save on a shared volume stays in place.
 A volume file sigil can't read as what its path holds (no card magic, cut
 short, an internal volume where a cart goes) is damaged. Restore returns
 `SIGIL_ERR_NO_TARGET` for a `cart.ram` when the core's settings keep no
@@ -111,6 +111,5 @@ cart file.
 
 ## Open items
 
-- A `.m3u` isn't read for an id; extract each disc it lists.
-- The save-name table covers some games only: a scan of Saturn discs found the names a game writes for about 44% of them, and Sega CD is unmeasured. A save no name matches comes back in `holding` for the user to claim.
+- The save-name table has rows for 60 of the 282 Saturn discs in the test corpus, 58 of them with a name no other product writes (the Japanese and US boxing releases share `BOXING_____`, which matches only when the request passes both product codes). A save no name matches comes back in `unowned` for the user to claim. The rows come from real saves and from `scripts/scan_save_names.py`, which finds the names a disc's code copies into the BupDir it passes to `BUP_Write`. The scan finds nothing on a disc whose code builds the name somewhere it doesn't follow: in another function, in an overlay whose load address no pointer in it gives away, or behind a function pointer table.
 - ST-V under Kronos (`kronos/stv/{stem}.ram`) is not a Saturn volume and has no row.

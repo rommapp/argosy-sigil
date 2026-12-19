@@ -1,9 +1,29 @@
 # Python
 
-`import sigil` from `bindings/python` (cffi; `make build` compiles the
-extension). Failures raise a `SigilError` subclass per C code
-(`SigilNotFoundError`, `SigilNeedsKeyError`, `SigilIOError`, ...) with
-the code on `.code`.
+`import sigil` from the `argosy-sigil` package. Failures raise a
+`SigilError` subclass per C code (`SigilNotFoundError`,
+`SigilNeedsKeyError`, `SigilIOError`, ...) with the code on `.code`.
+
+## 0. Install
+
+Each GitHub release carries a prebuilt abi3 wheel for CPython 3.10 and
+later on Linux x86_64 and aarch64 (glibc and musl), macOS arm64 and
+Windows x86_64. The release's asset list names each wheel; this one is
+for musl on x86_64, as in an Alpine image:
+
+```sh
+pip install https://github.com/rommapp/argosy-sigil/releases/download/v2.0.0/argosy_sigil-2.0.0-cp310-abi3-musllinux_1_2_x86_64.whl
+```
+
+Elsewhere, build it from a recursive clone of the release tag, with
+CMake, a C compiler and cffi
+([bindings/python/README.md](../../bindings/python/README.md#build)):
+
+```sh
+git clone --branch v2.0.0 --recurse-submodules https://github.com/rommapp/argosy-sigil.git
+make -C argosy-sigil/bindings/python lib
+pip install ./argosy-sigil/bindings/python
+```
 
 ## 1. Identify the game
 
@@ -36,7 +56,7 @@ SigilResult(
     experimental: bool,
     switch_content_type: str,   # "unknown", "application", "patch", "addon".
     title_version: int,         # Switch only.
-    features: int,              # Bit set. FEATURE_RTC: cart has a clock. has_rtc reads it. FEATURE_GBA_*: a GBA cart's save chip.
+    features: int,              # Bit set. FEATURE_RTC: cart has a clock. has_rtc reads it. FEATURE_GBA_*: a GBA cart's save chip. FEATURE_SAVES_DECLARED, _ACCOUNT_SAVE, _DEVICE_SAVE: a Switch game's saves.
     n64_header: str,            # N64 only. The cart's name; "" when not plain ASCII.
     n64_md5: str,               # N64 only. The ROM's MD5 in .z64 byte order, uppercase.
     n64_md5_n64: str,           # N64 only. The same in .n64 byte order, as Project64 hashes it.
@@ -45,6 +65,19 @@ SigilResult(
 
 For an N64 ROM, `extract` reads the whole file to fill the two MD5s; the
 standalone N64 emulators name saves from them.
+
+An `.m3u` of a disc platform gives its first disc's result. Every disc's
+id goes in `game_ids` at sync time
+([playlists](../identification.md#playlists)):
+
+```python
+sigil.extract_discs(
+    path: str | PathLike,       # required. An .m3u, or any rom extract takes.
+    platform: str = "auto",     # optional. As for extract; the rest of extract's options follow.
+) -> tuple[SigilResult, ...]    # One per disc, in the playlist's order. Raises what extract raises
+                                #   for the first disc; a later disc that can't be read gives
+                                #   platform "auto" and every id "".
+```
 
 A Switch XCI or NSP needs keys unless it carries a ticket: without them
 `extract` gives the game its tickets name, or raises `SigilNeedsKeyError`
@@ -78,7 +111,8 @@ When the file can't be read but the game's serial is known (RomM's
 ```python
 sigil.result_from_id(
     platform: str,   # required. Slug from identification.md; not "auto".
-    game_id: str,    # required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id.
+    game_id: str,    # required. The whole serial: "SLUS-20152", "ULUS10064", a 16-hex title id;
+                     #   for saturn and segacd the stored title_id, as written.
 ) -> SigilResult     # raises SigilNotFoundError when the platform's pattern doesn't read all of it
 ```
 
@@ -214,9 +248,7 @@ CORE, CONTENT, ROOT = "pcsx_rearmed", "Chrono Cross (USA).cue", "/saves/psx"
 result = sigil.collect(game, CORE, CONTENT, ROOT, state=store.state(game))
 if result.changed and result.data is not None:
     romm.upload_save(game, result.artifact, result.data, result.content_hash)
-    if result.holding is not None:
-        romm.upload_save(game, "holding.zip", result.holding)
-    store.set_state(game, result.state)      # only once every upload succeeded
+    store.set_state(game, result.state)      # only once the upload succeeded
 
 # Before the next launch: put the server's save back.
 unit = romm.download_save(game)
@@ -238,6 +270,13 @@ Upload `data` under the name `artifact`; RomM computes the same
 `content_hash`. Pass back the `state` the last call returned every time,
 so sigil can tell a local change from its own last restore.
 
+Pass the save folder's path as `save_root`; that is the way to sync a
+folder. The C library opens it as a save folder: it lists the root,
+writes each file through a temporary file renamed over it, and refuses a
+path or link that leads outside the root
+([sync.md, Save folders](../sync.md#save-folders)). `list_save_root`
+returns the same listing.
+
 ### Without collect and restore
 
 `locate_saves` doesn't build an upload. It gives you `members`, the
@@ -255,10 +294,13 @@ files that make up the game's save, and you package them yourself:
    parent. When the emulator hasn't created a primary yet, `expected`
    gives its `path`.
 
-This path writes whole files, so it can't merge a game's saves into a
-shared memory card or a profile folder the way `restore` does. Use
-`collect` and `restore` wherever they cover the system. Hash rules:
-[save-units.md](../save-units.md#hash).
+This path writes whole files. That is safe for a file that holds one
+game's save, such as a cartridge or DS save, but it can't
+merge a game's saves into a shared memory card or a profile folder the way
+`restore` does. For a one-game file, `collect` adds only a conversion, and
+only where emulators store the same save differently
+([the rule](../sync.md#the-rule)). Use `collect` and `restore` wherever
+they cover the system. Hash rules: [save-units.md](../save-units.md#hash).
 
 ## Sync
 
@@ -269,7 +311,8 @@ cards, GameCube cards and Dolphin's GCI folder, Saturn and Sega CD backup RAM,
 Dreamcast VMUs, the save folders the yuzu forks, Cemu, Vita3K and RPCS3
 keep per user profile, and PSP save folders work today. `restore` raises
 `SigilNotFoundError` for a unit holding none of the game's saves, and
-ignores other games' saves inside a unit. The rules every system shares are
+carries other games' saves inside a card unit onto a card holding none of
+their id. The rules every system shares are
 in [sync.md](../sync.md); what a unit holds, how Saturn and Sega CD saves find
 their owner, and how genesis_plus_gx's region file is picked are on each
 system's page under [platforms/](../platforms/README.md). For Saturn and Sega CD, build the game with
@@ -281,11 +324,11 @@ sigil.collect(
     *,
     listing: Iterable[str] | None = None,   # Root-relative paths; None lists save_root.
     options: Mapping[str, str] | None = None,
-    game_ids: Iterable[str] = (),           # Every id the game's saves may carry: all discs of a set.
+    game_ids: Iterable[str] = (),           # Every id the game's saves may carry: all discs of a set,
+                                            #   which sigil.extract_discs reads from the playlist.
     state: bytes | None = None,             # What the last call returned for this platform and emulator.
-    mode: "managed" | "unmanaged" = "managed",
     claimed: Iterable[str] = (),            # Saturn, Sega CD, Dreamcast: names from `unowned` the user gave this game.
-    companions: Iterable[SigilCompanion] = (),   # Games whose saves this game reads, in the order they go on.
+    companions: Iterable[SigilCompanion] = (),   # Games whose saves this game reads, carried in its unit on a card.
     repair: bool = False,                   # Rebuild what SigilDamagedError named, where sigil can.
     profile: str | None = None,             # Layouts with profiles: the profile whose saves to take.
 ) -> SigilSyncResult
@@ -296,41 +339,51 @@ sigil.restore(unit: bytes, ..., overwrite_local: bool = False,
               unit_name: str | None = None) -> SigilSyncResult # unit_name: the file name RomM stored the unit
                                                                #   under (sync.md, "The unit's stored name").
 
+sigil.collect_to(into: str | PathLike | None, ...) -> SigilSyncResult   # collect's inputs after `into`.
+                                # The unit goes to `into`, created or emptied, and is synced to storage
+                                #   before this returns; `into` is deleted when it raises. None: hash
+                                #   alone, writing nothing. data is None either way; unit_size is the
+                                #   unit's length, or hash-only its length with every file stored.
+                                #   SigilIOError when `into` won't open; SigilUnsupportedFormatError
+                                #   for a unit that would reach 4 GiB.
+
+sigil.restore_from(unit_file: str | PathLike, ...) -> SigilSyncResult  # restore's inputs after `unit_file`.
+                                # restore, reading the unit from a file. SigilIOError when it won't open.
+
 SigilCompanion(
     game_ids: tuple[str, ...],  # The companion's ids, as for game_ids.
-    unit: bytes | None = None,  # restore: its unit from RomM, or None to leave its saves as they are.
 )
 
-SigilCompanionResult(           # collect: one per companion, in request order.
-    data: bytes | None,         # The companion's unit. None when none of its saves are there.
-    content_hash: str,
-    identity_hash: str,
-    changed: bool,              # identity_hash differs from the companion's last sync.
+SigilOtherId(
+    id: str,                    # An id on the game's own card, neither the game's nor a companion's.
+    saves: int,                 # The saves on the card that carry it.
 )
 
 SigilSyncResult(
-    artifact: str,              # File name the unit travels under.
-    shape: str,
+    artifact: str,              # collect: file name the unit travels under; "" from restore.
+    shape: str,                 # Of the unit collect built, or restore received.
     data: bytes | None,         # collect: the unit. None when the game has no saves.
-    content_hash: str,          # RomM content_hash of the unit.
-    identity_hash: str,         # Over the saves themselves; placement and timestamps don't move it.
+    content_hash: str,          # RomM content_hash of the unit collect built, or restore received.
+    identity_hash: str,         # Over the game's saves themselves; placement, timestamps and carried
+                                #   saves don't move it.
     changed: bool,              # identity_hash differs from the last sync.
-    state: bytes,               # Store it once every upload succeeded; pass it back next time.
-    holding: bytes | None,      # Saturn, Sega CD, Dreamcast: zip of the unclaimed saves on a shared volume.
-                                #   Managed: keep it until they're claimed (sync.md, "Unclaimed saves").
-    unowned: tuple[str, ...],   # The names of the saves in holding, decoded as SigilCardEntry.name
-                                #   is. Pass them to `claimed` as they are.
+    state: bytes,               # Store it once the upload succeeded; pass it back next time.
+    unowned: tuple[str, ...],   # Saturn, Sega CD, Dreamcast: the saves on a shared volume no owner rule
+                                #   gives a game, decoded as SigilCardEntry.name is. They stay on the
+                                #   volume; pass them to `claimed` as they are.
     unowned_changed: int,       # How many names at the front of unowned are new or rewritten since
                                 #   the last collect.
-    restore_again: bool,        # Unmanaged: the saves the last restore wrote were overwritten.
-                                #   Restore again instead of uploading.
-    companions: tuple[SigilCompanionResult, ...],
+    restore_again: bool,        # The saves the last restore wrote were overwritten, or it
+                                #   stopped with some files written. Restore again instead of
+                                #   uploading.
+    other_ids: tuple[SigilOtherId, ...],  # collect, card platforms: other ids on the game's own card.
     profiles: tuple[SigilProfile, ...],   # Layouts with profiles: every profile the emulator lists.
     profile: str,               # The profile whose saves were taken or written; "" for none.
     alternates: tuple[SigilSaveAlternate, ...],  # Listed files other option values would take, as on SigilSaveUnit.
     hardcore_marker: bool,      # Restore: the unit ended in Argosy's legacy hardcore marker.
     maker_profile: str,         # The profile the account saves' own records name as their maker
                                 #   (a Xenia Canary save's header); "" when they name none or differ.
+    unit_size: int,             # collect: the unit's length, written or not; 0 when the game has no saves.
 )
 
 SigilProfile(
@@ -339,8 +392,16 @@ SigilProfile(
 )
 ```
 
-A companion's saves go on the game's card beside the game's own and stay
-out of the game's unit; [sync.md](../sync.md#companions) has the rules.
+A companion's saves on a card travel in the game's unit beside the game's
+own, outside its identity, and go back only where no save of their id is
+there; [sync.md](../sync.md#companions) has the rules.
+
+A save too large to hold in memory (a folder of a gigabyte) syncs through
+files: `collect_to(None, ...)` to compare hashes, `collect_to(path, ...)`
+to write the unit for upload, and `restore_from(path, ...)` for a unit
+downloaded to a file. On a layout with profiles sigil then reads and
+writes each save file in pieces and never holds a file or the unit whole.
+[sync.md](../sync.md#large-saves) has the rules.
 
 ### Refusals
 
@@ -354,13 +415,13 @@ happens.
 | Error | Meaning |
 |---|---|
 | `SigilConflictError` | the saves under `save_root` changed since the last sync; pass `overwrite_local=True` once the user agrees |
-| `SigilUncollectedError` | a shared volume holds saves no collect has passed on yet; collect for the game that ran last first |
+| `SigilUncollectedError` | the shared volume `problem` names changed since the last collect or restore; collect for the game that ran last first. A volume with no record in `state` never refuses this way |
 | `SigilNoSpaceError` | the saves don't fit; `blocks_short` says by how much |
-| `SigilRegionError` | a companion's save is from another region |
+| `SigilRegionError` | a carried save is from another region |
 | `SigilNoTargetError` | the unit holds a volume or member with no file to go in |
 | `SigilAmbiguousError` | more than one card file or profile could take the saves; `profiles` lists the profiles, so ask the user and pass the choice |
 | `SigilDamagedError` | a file the saves are in is damaged; pass `repair=True` once the user agrees |
-| `SigilExistsError` | Dolphin's GCI folder has no free name for a new save |
+| `SigilExistsError` | Dolphin's GCI folder has no free name for a new save, or saves on a shared volume that aren't the game's have a unit save's name; `problem` lists them, one per line. Ask the user and pass the game's in `claimed` |
 | `SigilIOError` | a file the listing holds won't open, or a member's path would leave the root |
 | `SigilInvalidArgError` | with `problem` set, the emulator needs a setting the call didn't pass and has no default for (`xemu`'s `hdd_path`); ask the user and pass it in `options` |
 

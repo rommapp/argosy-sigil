@@ -36,7 +36,7 @@ static void make_game(game *g, mem_root *root, const char *layout, uint32_t feat
     g->result.platform = SIGIL_PLATFORM_GBA;
     g->result.features = features;
     g->ids[0] = "Game";
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = "gba";
@@ -649,6 +649,78 @@ static void check_conflict(void) {
     root_free(&root);
 }
 
+/* An erased chip, every byte 0xFF, is no save: collect gives no unit from any
+ * emulator's file of it, with a clock or without, and restore writes over it
+ * unasked. A blank unit already on a server restores, and the collect after
+ * it asks for nothing. A chip with one byte written, or of 0x00, is a save. */
+static void check_erased(void) {
+    static chip blank;
+    for (size_t c = 0; c < 5; c++) {
+        const chip *x = &g_chips[c];
+        blank = *x;
+        memset(blank.bytes, 0xFF, sizeof(blank.bytes));
+        for (int f = 0; f < F_COUNT; f++) {
+            char where[96];
+            snprintf(where, sizeof(where), "erased %s, %s", x->name, LAYOUTS[f]);
+            for (int timed = 0; timed < (f == F_MGBA_STANDALONE ? 2 : 1); timed++) {
+                size_t len = form_of(&blank, (form)f, timed != 0, g_file);
+                int rc;
+                sigil_sync_result *r = collect_file(LAYOUTS[f], FILES[f], g_file, len, x->feature, &rc);
+                if (rc != SIGIL_OK || !r || r->data || r->identity_hash[0] || r->artifact[0] || r->changed) {
+                    fail(where, "collected as a save");
+                }
+                sigil_sync_result_free(r);
+            }
+
+            size_t len = form_of(&blank, (form)f, false, g_file);
+            mem_root root = {0};
+            root_put(&root, FILES[f], g_file, len);
+            game g;
+            make_game(&g, &root, LAYOUTS[f], x->feature);
+            g.req.overwrite_local = 0;
+            size_t want = form_of(x, (form)f, false, g_want);
+            sigil_sync_result *w = NULL;
+            mem_file *file = NULL;
+            if (sigil_restore(&g.req, x->bytes, x->len, &w) != SIGIL_OK || !(file = root_find(&root, FILES[f])) ||
+                file->len < want || memcmp(file->data, g_want, want) != 0) {
+                fail(where, "the erased file blocks a restore");
+            }
+            sigil_sync_result_free(w);
+            root_free(&root);
+        }
+
+        mem_root root = {0};
+        game g;
+        make_game(&g, &root, "mgba", x->feature);
+        g.req.overwrite_local = 0;
+        sigil_sync_result *w = NULL, *r = NULL;
+        if (sigil_restore(&g.req, blank.bytes, x->len, &w) != SIGIL_OK || !w || !root_find(&root, "Game.srm")) {
+            fail(x->name, "a blank unit doesn't restore");
+        } else {
+            make_game(&g, &root, "mgba", x->feature);
+            g.req.state = w->state;
+            g.req.state_len = w->state_len;
+            if (sigil_collect(&g.req, &r) != SIGIL_OK || !r || r->data || r->restore_again || r->changed) {
+                fail(x->name, "the collect after a blank unit's restore asks for something");
+            }
+        }
+        sigil_sync_result_free(r);
+        sigil_sync_result_free(w);
+        root_free(&root);
+
+        for (int zero = 0; zero < 2; zero++) {
+            if (zero) memset(blank.bytes, 0x00, x->len);
+            else blank.bytes[x->len - 1] = 0xFE;
+            int rc;
+            r = collect_file("mgba", "Game.srm", blank.bytes, x->len, x->feature, &rc);
+            if (rc != SIGIL_OK || !r || r->len != x->len || memcmp(r->data, blank.bytes, x->len) != 0) {
+                fail(x->name, zero ? "a chip of 0x00 isn't collected" : "a chip with one byte written isn't collected");
+            }
+            sigil_sync_result_free(r);
+        }
+    }
+}
+
 /* No libretro GBA core keeps the clock in a file of its own (mGBA's keeps it
  * in its save RAM), so locate expects no .rtc on GBA. */
 static void check_locate(void) {
@@ -683,6 +755,7 @@ int main(void) {
     check_libretro_clock();
     check_zips();
     check_conflict();
+    check_erased();
     check_locate();
     printf("gba sync: %d failures\n", g_fails);
     return g_fails ? 1 : 0;

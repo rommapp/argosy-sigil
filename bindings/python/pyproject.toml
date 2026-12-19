@@ -6,14 +6,37 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "argosy-sigil"
-version = "1.0.0"
+version = "2.0.0"
 description = "Python bindings for the sigil title ID extraction library"
 license = "MPL-2.0"
+# setup.py copies both from the repository root.
+license-files = ["LICENSE", "THIRD_PARTY_LICENSES"]
 requires-python = ">=3.10"
 dependencies = ["cffi>=1.15"]
 
 [tool.setuptools]
 packages = ["sigil"]
+
+[tool.cibuildwheel]
+# One abi3 wheel per platform, built on the oldest supported CPython. cibuildwheel
+# reuses an abi3 wheel for every later CPython it selects and runs the tests there,
+# so the wheel is tested on the oldest and the newest.
+build = ["cp310-*", "cp315-*"]
+archs = ["native"]
+before-build = [
+    "cmake -B {project}/build-python -S {project} -DCMAKE_BUILD_TYPE=Release -DSIGIL_BUILD_CLI=OFF -DSIGIL_BUILD_TESTS=OFF",
+    "cmake --build {project}/build-python --config Release --target sigil",
+]
+test-requires = ["pytest"]
+# append keeps the installed wheel ahead of the source tree's sigil package on sys.path.
+test-command = "pytest --import-mode=append {package}/test_sigil.py {package}/test_content_hash.py"
+
+[tool.cibuildwheel.macos]
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }
+
+[tool.cibuildwheel.windows]
+# MSVC puts each configuration's libraries in a folder of its own.
+environment = { SIGIL_LIB_DIR = "../../build-python/Release" }
 
 [tool.uv]
 # Only resolve versions published at least 7 days ago.

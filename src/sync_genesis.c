@@ -26,7 +26,9 @@
  * and the file restore pads with 0xFF for PicoDrive share one, as does the
  * file PicoDrive saves after loading one padded to PicoDrive's whole size. A
  * save PicoDrive starts from nothing, or from a shorter file, has 0x00 where
- * Genesis Plus GX has 0xFF, and an identity of its own.
+ * Genesis Plus GX has 0xFF, and an identity of its own. A RAM of 0xFF alone
+ * holds no save: Genesis Plus GX writes no file for one
+ * (retro_get_memory_size gives 0).
  *
  * Restore writes Genesis Plus GX's file without the trailing 0xFF, within its
  * 64 KiB window, and PicoDrive's padded with 0xFF, so the game reads in
@@ -69,8 +71,10 @@ static size_t trimmed_len(const uint8_t *ram, size_t len) {
     return len;
 }
 
+/* The save's identity; empty for an erased RAM, which holds no save. */
 static void identity_of(const uint8_t *ram, size_t len, char out[33]) {
-    sigil_md5_of(ram, trimmed_len(ram, len), out);
+    out[0] = '\0';
+    if (!sigil_sync_cart_erased(ram, len)) sigil_md5_of(ram, trimmed_len(ram, len), out);
 }
 
 /* The length restore pads PicoDrive's file for the save `ram` to; 0 writes
@@ -163,13 +167,13 @@ int sigil_sync_collect_genesis(sigil_sync_ctx *x, sigil_sync_result *r) {
     size_t len = 0;
     int rc = sigil_sync_cart_file_of(x->req, &f);
     if (rc == SIGIL_OK) rc = sigil_sync_cart_read(x->req, &f, SEGA_MAX_RAM, &ram, &len);
-    if (rc == SIGIL_OK && ram) {
+    if (rc == SIGIL_OK && ram && !sigil_sync_cart_erased(ram, len)) {
         identity_of(ram, len, r->identity_hash);
         sigil_md5_of(ram, len, r->content_hash);
         r->data = ram;
         r->len = len;
         r->shape = SIGIL_SAVE_SHAPE_SINGLE;
-        sigil_sync_cart_artifact(x->req, ".srm", r);
+        sigil_sync_cart_name(x->req, ".srm", r->artifact, sizeof(r->artifact));
         ram = NULL;
     }
     free(ram);
@@ -183,7 +187,6 @@ int sigil_sync_restore_genesis(sigil_sync_ctx *x, const uint8_t *unit, size_t le
     int rc = read_unit(unit, len, &ram, &ram_len, r);
     if (rc != SIGIL_OK) return rc;
     identity_of(ram, ram_len, r->identity_hash);
-    sigil_sync_cart_artifact(x->req, ".srm", r);
 
     sigil_sync_cart_file f;
     uint8_t *local = NULL;
@@ -199,7 +202,7 @@ int sigil_sync_restore_genesis(sigil_sync_ctx *x, const uint8_t *unit, size_t le
         rc = SIGIL_ERR_CONFLICT;
     }
     if (rc == SIGIL_OK && !f.path[0]) {
-        snprintf(r->problem, sizeof(r->problem), "%s", r->artifact);
+        sigil_sync_cart_name(x->req, ".srm", r->problem, sizeof(r->problem));
         rc = SIGIL_ERR_NO_TARGET;
     }
     /* The same save in the other core's form is written again, so the file

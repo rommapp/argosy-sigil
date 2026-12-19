@@ -32,6 +32,22 @@ class PosixFileAccessTest {
     }
 
     @Test
+    fun theListingLeavesOutALinkThatLeadsOutsideTheRoot() {
+        // PosixFileAccess lists through the C save folder; walking it through list() would follow the link.
+        val root = root()
+        val outside = root()
+        java.io.File(outside, "secret.srm").writeBytes(byteArrayOf(1))
+        java.io.File(root, "real").mkdir()
+        java.io.File(root, "real/game.srm").writeBytes(byteArrayOf(2))
+        Files.createSymbolicLink(java.io.File(root, "fbneo").toPath(), java.io.File(root, "real").toPath())
+        Files.createSymbolicLink(java.io.File(root, "escape.srm").toPath(), java.io.File(outside, "secret.srm").toPath())
+
+        assertEquals(listOf("fbneo/game.srm"), Sigil.listSaveRoot(root.path, "fbneo").sorted())
+        val walked = Sigil.listSaveRoot(root.path, "fbneo", object : SigilFileAccess by PosixFileAccess {})
+        assertEquals(listOf("escape.srm", "fbneo/game.srm"), walked.sorted())
+    }
+
+    @Test
     fun aWriteMakesTheFoldersAboveTheFile() {
         val root = root()
         assertTrue(PosixFileAccess.write(root.path, "User/Card A/save.gci", byteArrayOf(7)))

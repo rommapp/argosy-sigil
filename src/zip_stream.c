@@ -16,7 +16,6 @@
 #define CENTRAL_SIZE        46u
 #define END_SIZE            22u
 #define LOCAL_CRC_AT        14u
-#define DOS_DATE_1980_01_01 0x0021u
 #define METHOD_STORED       0u
 #define METHOD_DEFLATE      8u
 #define VERSION_20          20u
@@ -168,7 +167,7 @@ static void local_header(uint8_t h[LOCAL_SIZE], uint16_t method, uint16_t name) 
     sigil_write_le32(h, LOCAL_SIG);
     sigil_write_le16(h + 4, VERSION_20);
     sigil_write_le16(h + 8, method);
-    sigil_write_le16(h + 12, DOS_DATE_1980_01_01);
+    sigil_write_le16(h + 12, SIGIL_ZIP_DATE);
     sigil_write_le16(h + 26, name);
 }
 
@@ -297,6 +296,20 @@ int sigil_zip_writer_add(sigil_zip_writer *w, const char *name, const sigil_io *
     return SIGIL_OK;
 }
 
+int sigil_zip_writer_add_folder(sigil_zip_writer *w, const char *name) {
+    size_t name_len = name ? strlen(name) : 0;
+    if (name_len == 0 || name_len >= SIGIL_SAVE_ENTRY_MAX || name[name_len - 1] != '/') return SIGIL_ERR_INVALID_ARG;
+    uint64_t start = w->at, end = start + LOCAL_SIZE + name_len;
+    if (w->count >= SIGIL_ZIP32_FILES || end > SIGIL_ZIP32_MAX) return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    uint8_t h[LOCAL_SIZE];
+    local_header(h, METHOD_STORED, (uint16_t)name_len);
+    int rc = emit(w, start, h, sizeof(h));
+    if (rc == SIGIL_OK) rc = emit(w, start + LOCAL_SIZE, name, name_len);
+    if (rc == SIGIL_OK) rc = note_file(w, name, METHOD_STORED, 0, 0, 0, (uint32_t)start);
+    if (rc == SIGIL_OK) w->at = end;
+    return rc;
+}
+
 int sigil_zip_writer_finish(sigil_zip_writer *w) {
     uint64_t central = w->at, dir = 0;
     for (size_t i = 0; i < w->count; i++) dir += CENTRAL_SIZE + strlen(w->files[i].name);
@@ -311,7 +324,7 @@ int sigil_zip_writer_finish(sigil_zip_writer *w) {
         sigil_write_le16(h + 4, VERSION_20);
         sigil_write_le16(h + 6, VERSION_20);
         sigil_write_le16(h + 10, f->method);
-        sigil_write_le16(h + 14, DOS_DATE_1980_01_01);
+        sigil_write_le16(h + 14, SIGIL_ZIP_DATE);
         sigil_write_le32(h + 16, f->crc);
         sigil_write_le32(h + 20, f->comp);
         sigil_write_le32(h + 24, f->size);

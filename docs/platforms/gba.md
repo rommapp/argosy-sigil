@@ -111,6 +111,16 @@ is exactly 512 bytes or 8 KiB keeps its size. From a padded file an EEPROM
 is 512 bytes unless a byte past them isn't 0xFF; every emulator here reads
 a 512-byte file for either size.
 
+A chip with every byte 0xFF holds no save, whatever file it is in and with
+or without a clock: collect gives no unit, and restore writes over it
+without a conflict. Each emulator fills a chip that no game has written
+with 0xFF (mGBA `src/platform/libretro/libretro.c` `retro_load_game` and
+`src/gba/savedata.c` `GBASavedataInitFlash`; VBA-M
+`src/core/gba/gbaFlash.cpp` `flashInit` and `src/core/gba/gbaEeprom.cpp`
+`eepromInit`; gpSP `libretro/libretro.c` `retro_load_game`; VBA Next
+`libretro/libretro.c` `retro_init`). A chip of 0x00 is a save. A blank unit
+already on a server still restores, with an empty `identity_hash`.
+
 Without the ROM's facts, a file of a chip's own size is that chip, a
 512-byte or 8 KiB file is an EEPROM, VBA Next's EEPROM is found by where it
 sits, and a padded file (gpSP's, mGBA's in RetroArch, VBA Next's SRAM or
@@ -172,6 +182,7 @@ cart's clock from the computer's clock each session and keep nothing.
 
 ## Open items
 
+- A game that erases its whole chip to delete its save leaves the same bytes as a chip never written, so the deletion doesn't sync, and the next restore brings the old save back.
 - Without the ROM's facts a padded save keeps 128 KiB, so gpSP's or VBA Next's save of a game whose ROM sigil hasn't read gets another identity than mGBA's file of the same save.
 - An EEPROM save keeps the size its emulator wrote, so the same save from a 512-byte file and from an exact 8 KiB file (mGBA and VBA-M write 512 bytes until the game addresses past them, then 8 KiB) are two units with two identities.
 - A clock cart whose ROM carries no `SIIRTC_V` id is only known as one when its save ends in standalone mGBA's footer.

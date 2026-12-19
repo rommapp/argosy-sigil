@@ -39,6 +39,10 @@ typedef struct {
     int         open_streams;    /* streams root_open gave that aren't closed yet */
     int         exclusive;       /* 1 to refuse a write while a stream is open, as a client that replaces
                                     the file, or a system that locks an open one, would */
+    int         renames;
+    int         fail_rename;     /* the rename (1-based) that reports failure; 0 for none */
+    int         dirs_made;
+    int         fail_make_dir;   /* the new folder (1-based) that reports failure; 0 for none */
 } mem_root;
 
 static mem_file *root_find(mem_root *r, const char *path) {
@@ -60,8 +64,8 @@ static void root_put(mem_root *r, const char *path, const uint8_t *data, size_t 
     } else {
         free(f->data);
     }
-    f->data = (uint8_t *)malloc(len);
-    memcpy(f->data, data, len);
+    f->data = (uint8_t *)malloc(len ? len : 1);
+    if (len) memcpy(f->data, data, len);
     f->len = len;
     for (size_t i = 0; i < r->count; i++) r->listing[i] = r->files[i].path;
 }
@@ -155,6 +159,39 @@ static int root_write_at(void *ctx, const char *path, uint64_t offset, const uin
     if (r->parts == r->corrupt_part && len > 0) f->data[offset + len - 1] ^= 0xFF;
     r->part_bytes += len;
     return r->parts == r->fail_part ? -1 : 0;
+}
+
+/* Moves `from` over `to`, as rename(2) does; a failed one changes nothing. */
+static int root_rename(void *ctx, const char *from, const char *to) {
+    mem_root *r = (mem_root *)ctx;
+    r->renames++;
+    mem_file *f = root_find(r, from);
+    if (!f || r->renames == r->fail_rename) return -1;
+    root_put(r, to, f->data, f->len);
+    f = root_find(r, from);
+    free(f->data);
+    size_t at = (size_t)(f - r->files);
+    memmove(&r->files[at], &r->files[at + 1], (r->count - at - 1) * sizeof(mem_file));
+    r->count--;
+    memset(&r->files[r->count], 0, sizeof(mem_file));
+    for (size_t i = 0; i < r->count; i++) r->listing[i] = r->files[i].path;
+    return 0;
+}
+
+/* Lists an empty folder as a client does, by a path ending in '/'. */
+static void root_put_dir(mem_root *r, const char *path) {
+    char listed[SIGIL_SAVE_PATH_MAX];
+    snprintf(listed, sizeof(listed), "%s/", path);
+    root_put(r, listed, NULL, 0);
+}
+
+static int root_make_dir(void *ctx, const char *path) {
+    mem_root *r = (mem_root *)ctx;
+    r->dirs_made++;
+    size_t len = strlen(path);
+    if (r->dirs_made == r->fail_make_dir || !len || path[len - 1] == '/' || root_find(r, path)) return -1;
+    root_put_dir(r, path);
+    return 0;
 }
 
 /* A path ending in '/' is a directory: it goes when no file is left under it. */

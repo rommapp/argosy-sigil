@@ -13,6 +13,7 @@ toolchain) so a drift between any two copies fails in plain CI.
 """
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,11 @@ JNI = ROOT / "bindings" / "android" / "src" / "main" / "cpp" / "sigil_jni.c"
 DART_SRC = ROOT / "bindings" / "dart" / "lib" / "src"
 DART_GENERATED = DART_SRC / "bindings.g.dart"
 LANGUAGES = ("kotlin", "python", "go", "dart")
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import check_version  # noqa: E402
+import set_version  # noqa: E402
+import third_party_licenses  # noqa: E402
 
 
 def _dart_source() -> str:
@@ -54,7 +60,7 @@ _JNI_CLASSES = {
     "SigilCardRepairEntry": "g_repair_entry_class",
     "SigilCardRepair": "g_repair_class",
     "SigilSyncResult": "g_sync_result_class",
-    "SigilCompanionResult": "g_companion_result_class",
+    "SigilOtherId": "g_other_id_class",
     "SigilSaveAlternate": "g_alternate_class",
     "SigilException": "g_exception_class",
     "NativeReadable": "g_native_readable_class",
@@ -66,6 +72,7 @@ _API_SURFACE = {
     "version": ("fun version(", "def version(", "func Version(", "String version("),
     "platform slug": ("fun platformSlug(", "def platform_from_slug(", "func PlatformFromSlug(", "int platformFromSlug("),
     "extract": ("fun extract(", "def extract(", "func Extract(", "SigilResult extract("),
+    "extract discs": ("fun extractDiscs(", "def extract_discs(", "func ExtractDiscs(", "List<SigilResult> extractDiscs("),
     "result from id": ("fun resultFromId(", "def result_from_id(", "func ResultFromID(", "SigilResult resultFromId("),
     "header key from prod.keys": (
         "fun loadHeaderKeyFromProdKeys(",
@@ -85,6 +92,8 @@ _API_SURFACE = {
     "repair card": ("fun repairCard(", "def repair_card(", "func RepairCard(", "SigilCardRepair repairCard("),
     "collect": ("fun collect(", "def collect(", "func Collect(", "SigilSyncResult collect("),
     "restore": ("fun restore(", "def restore(", "func Restore(", "SigilSyncResult restore("),
+    "collect to a file": ("fun collectTo(", "def collect_to(", "func CollectTo(", "SigilSyncResult collectTo("),
+    "restore from a file": ("fun restoreFrom(", "def restore_from(", "func RestoreFrom(", "SigilSyncResult restoreFrom("),
 }
 
 _EXTRACT_OPTIONS = {
@@ -138,20 +147,27 @@ _UNIT_FIELDS = {
 _SYNC_FIELDS = {
     "claimed": ("claimed", "claimed", "Claimed", "List<String> claimed ="),
     "overwrite local": ("overwriteLocal", "overwrite_local", "OverwriteLocal", "bool overwriteLocal ="),
-    "holding": ("holding", "holding", "Holding", "final Uint8List? holding;"),
     "unowned": ("unowned", "unowned", "Unowned", "final List<String> unowned;"),
     "restore again": ("restoreAgain", "restore_again", "RestoreAgain", "final bool restoreAgain;"),
     "hardcore marker": ("hardcoreMarker", "hardcore_marker", "HardcoreMarker", "final bool hardcoreMarker;"),
     "unowned changed": ("unownedChanged", "unowned_changed", "UnownedChanged", "final int unownedChanged;"),
     "maker profile": ("makerProfile", "maker_profile", "MakerProfile", "final String makerProfile;"),
-    "state": ("state", "state", "State", "final Uint8List state;"),
+    "unit size": ("unitSize", "unit_size", "UnitSize", "final int unitSize;"),
+    "state":("state", "state", "State", "final Uint8List state;"),
     "conflict": ("CONFLICT = -9", "SigilConflictError", "ErrConflict ", "class SigilConflictException"),
-    "companions": ("companions", "companions", "Companions", "final List<SigilCompanionResult> companions;"),
+    "companions": ("companions", "companions", "Companions", "List<SigilCompanion> companions ="),
     "companion game ids": ("gameIds", "game_ids", "GameIDs", "final List<String> gameIds;"),
+    "other ids": ("otherIds", "other_ids", "OtherIDs", "final List<SigilOtherId> otherIds;"),
+    "other id save count": ("val saves: Int", "saves: int", "Saves int", "final int saves;"),
     "problem": ("problem", "problem", "Problem:", "final String problem;"),
+    "state of a failed restore": (
+        "val state: ByteArray? = null,",
+        "state: bytes | None = None",
+        "State       []byte",
+        "final Uint8List? state;",
+    ),
     "blocks short": ("blocksShort", "blocks_short", "BlocksShort", "final int blocksShort;"),
     "repair": ("repair", "repair", "Repair", "bool repair ="),
-    "write part of a file": ("fun writeAt(", "def write_member_at(", "sigil_go_write_member_at(", "int _writeAt("),
     "ask for part writes": (
         "writesParts: Boolean\n",
         "writes_parts: bool = False",
@@ -167,6 +183,7 @@ _SYNC_FIELDS = {
 }
 
 GO = ROOT / "bindings" / "go" / "sigil.go"
+SAVE_FOLDER = ROOT / "src" / "save_folder.c"
 KEEP_RULES = ROOT / "bindings" / "android" / "consumer-rules.pro"
 
 
@@ -210,11 +227,31 @@ def _kotlin_ctor_types(class_name: str) -> list[str]:
     return types
 
 
-def test_python_package_version_is_the_library_version():
-    cmake = re.search(r"project\(sigil VERSION (\S+)", (ROOT / "CMakeLists.txt").read_text())
-    pyproject = re.search(r'^version = "([^"]+)"', (ROOT / "bindings/python/pyproject.toml").read_text(), re.M)
-    assert cmake and pyproject
-    assert pyproject.group(1) == cmake.group(1)
+def test_package_versions_spell_one_release():
+    found = check_version.read_versions(ROOT)
+    release = check_version.Release.from_tag(f"v{found['dart']}")
+    assert check_version.mismatches(found, release) == []
+
+
+def test_set_version_spells_a_tag_in_every_package(tmp_path):
+    for package in check_version.PACKAGES:
+        copy = tmp_path / package.path
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes((ROOT / package.path).read_bytes())
+
+    candidate = check_version.Release.from_tag("v2.0.0-rc.1")
+    assert set_version.set_versions(candidate, tmp_path) == []
+    assert check_version.mismatches(check_version.read_versions(tmp_path), candidate) == []
+
+    committed = check_version.Release.from_tag(f"v{check_version.read_versions(ROOT)['dart']}")
+    assert set_version.set_versions(committed, tmp_path) == []
+    for package in check_version.PACKAGES:
+        assert (tmp_path / package.path).read_bytes() == (ROOT / package.path).read_bytes()
+
+
+def test_third_party_licenses_is_current():
+    committed = third_party_licenses.OUTPUT.read_text(encoding="utf-8")
+    assert committed == third_party_licenses.render(), "run scripts/third_party_licenses.py"
 
 
 def test_python_usage_map_covers_c_enum():
@@ -488,7 +525,9 @@ def test_every_error_code_has_an_error_in_each_binding():
     kotlin = KOTLIN.read_text()
     py_map = dict(re.findall(r"lib\.SIGIL_ERR_(\w+):\s*Sigil(\w+)Error", py))
     go_map = dict(re.findall(r"case C\.SIGIL_ERR_(\w+):\s*return Err(\w+)", go))
+    cli_map = dict(re.findall(r'case SIGIL_ERR_(\w+):\s*return "(\w+)";', CLI.read_text()))
     for code, value in codes:
+        assert cli_map.get(code) == code.lower(), f"the CLI names SIGIL_ERR_{code} {cli_map.get(code)!r}"
         assert f"lib.SIGIL_ERR_{code}:" in py, f"_ERROR_CLASSES lacks SIGIL_ERR_{code}"
         assert f"case C.SIGIL_ERR_{code}:" in go, f"errFromCode lacks SIGIL_ERR_{code}"
         # Each code maps to the error named for it, so a caller matching one
@@ -540,19 +579,52 @@ def test_every_binding_carries_every_sync_field():
     _assert_each_binding_has(_SYNC_FIELDS, "sync field")
 
 
-def test_every_binding_lists_the_save_root_to_the_same_depth():
+def test_every_listing_lists_the_save_root_to_the_same_depth():
     """A Switch save sits under nand/user/save/0000000000000000/<profile>/<title>/ and keeps its
-    own folders below that, Hades three deep; a binding that lists less deep loses them."""
+    own folders below that, Hades three deep; a listing that goes less deep loses them. The C save
+    folder lists for Python, Go, Dart and Kotlin's PosixFileAccess; Kotlin walks any other
+    SigilFileAccess itself."""
     sources = {
         "kotlin": (r"SUBDIR_LIST_DEPTH\s*=\s*(\d+)", KOTLIN.read_text()),
-        "python": (r"_SUBDIR_LIST_DEPTH\s*=\s*(\d+)", PY_INIT.read_text()),
-        "go": (r"subdirListDepth\s*=\s*(\d+)", GO.read_text()),
-        "dart": (r"subdirListDepth\s*=\s*(\d+)", _dart_source()),
+        "c": (r"#define LIST_DEPTH\s+(\d+)", SAVE_FOLDER.read_text()),
     }
     for language, (pattern, text) in sources.items():
         match = re.search(pattern, text)
         assert match, f"{language} listing depth not found"
         assert int(match.group(1)) == 12, f"{language} lists {match.group(1)} levels deep"
+
+
+def test_bindings_reach_a_real_folder_through_the_c_save_folder():
+    """Python, Go and Dart list, read and write a save root through sigil_save_folder_open and
+    sigil_sync_folder_open, so the rules for temporary files, links and paths leaving the root live
+    in src/save_folder.c alone. Kotlin keeps its walker for a SigilFileAccess, since Android's
+    DocumentsContract isn't a path API, and hands PosixFileAccess to the C save folder. The
+    collect-to call writes the unit to a file the caller names, outside the save root, so its
+    body is left out of the check."""
+    opens = ("sigil_sync_folder_open", "sigil_save_folder_open")
+    walkers = {
+        "python": ("os.scandir(", "os.replace(", "os.rmdir(", "os.fsync("),
+        "go": ("os.ReadDir(", "os.Rename(", "rename(", "fsync("),
+        "dart": ("listSync(", "renameSync(", "deleteSync(", "createSync("),
+    }
+    unit_file_writers = {
+        "python": r"\ndef collect_to\(.*?(?=\n(?:def |@|class ))",
+        "go": r"\nfunc CollectTo\(.*?(?=\n(?:func |//|type ))",
+        "dart": r"\nSigilSyncResult collectTo\(.*?(?=\n(?:///|[A-Za-z]))",
+    }
+    sources = _binding_sources()
+    for language, pattern in unit_file_writers.items():
+        sources[language], found = re.subn(pattern, "\n", sources[language], count=1, flags=re.DOTALL)
+        assert found == 1, f"{language} binding's collect-to call not found"
+    for language, markers in walkers.items():
+        for call in opens:
+            assert call in sources[language], f"{language} binding doesn't call {call}"
+        for marker in markers:
+            assert marker not in sources[language], f"{language} binding walks or writes files itself ({marker})"
+    jni = JNI.read_text()
+    for call in opens:
+        assert call in jni, f"sigil_jni.c doesn't call {call} for PosixFileAccess"
+    assert "if (fileAccess === PosixFileAccess) return nativeListSaveRoot(" in sources["kotlin"]
 
 
 def _keep_rule_patterns() -> list[re.Pattern[str]]:
@@ -639,7 +711,6 @@ def _c_enum_names(enum: str, prefix: str) -> list[str]:
         ("SigilSaveArea", "sigil_save_area", "SIGIL_SAVE_AREA"),
         ("SigilCardFormat", "sigil_card_format", "SIGIL_CARD_FORMAT"),
         ("SigilCardDamage", "sigil_card_damage", "SIGIL_CARD_DAMAGE"),
-        ("SigilSyncMode", "sigil_sync_mode", "SIGIL_SYNC"),
     ],
 )
 def test_dart_enums_take_every_c_value(dart_enum, c_enum, prefix):
@@ -679,6 +750,26 @@ def test_dart_maps_every_error_code_to_its_exception():
     assert sorted(dart) == sorted(codes), f"Dart maps {sorted(dart)}"
     for code, name in dart.items():
         assert name.lower() == code.replace("_", "").lower(), f"SIGIL_ERR_{code} throws Sigil{name}Exception"
+
+
+def _c_struct_fields(text: str, struct: str) -> list[str]:
+    block = re.search(rf"typedef struct \{{((?:(?!typedef struct).)*?)\}} {struct};", text, re.DOTALL)
+    assert block, f"{struct} not found"
+    body = re.sub(r"/\*.*?\*/", "", block.group(1), flags=re.DOTALL)
+    return [re.findall(r"(\w+)(?:\[[^\]]*\])?\s*$", decl.strip())[0] for decl in body.split(";") if decl.strip()]
+
+
+def test_the_sync_request_has_the_header_fields_in_every_mirror():
+    """build_sigil.py and bindings.g.dart restate sigil_sync_request; a field the header adds and a
+    mirror lacks makes the binding's struct shorter than the one sigil reads, so sigil reads the
+    missing callback (rename) from past its end."""
+    header = _c_struct_fields(HEADER.read_text(), "sigil_sync_request")
+    cdef = _c_struct_fields((ROOT / "bindings" / "python" / "build_sigil.py").read_text(), "sigil_sync_request")
+    assert cdef == header, f"build_sigil.py declares {cdef}, sigil.h {header}"
+    dart = re.search(r"final class sigil_sync_request extends ffi\.Struct \{(.*?)\n\}", DART_GENERATED.read_text(), re.DOTALL)
+    assert dart, "sigil_sync_request not in bindings.g.dart"
+    dart_fields = re.findall(r"external [\w.<>]+ (\w+);", dart.group(1))
+    assert dart_fields == header, f"bindings.g.dart declares {dart_fields}, sigil.h {header}; run ffigen"
 
 
 def test_dart_ffi_declarations_cover_the_header():

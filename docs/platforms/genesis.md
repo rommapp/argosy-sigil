@@ -124,6 +124,11 @@ Restore also reads a raw `.srm` from either core, as clients uploaded before
 sigil, and a zip holding the one save as `save.sram` or an emulator's `.srm`
 or `.sav`; it refuses a zip of anything else.
 
+A RAM of `0xFF` alone holds no save, as genesis_plus_gx writes no file for
+one: collect gives no unit, and restore writes over it without a conflict. A
+RAM of `0x00` is a save. A blank unit already on a server still restores,
+with an empty `identity_hash`.
+
 ## Open items
 
 - No Genesis, 32X, Master System or Game Gear platform slug or extractor.

@@ -48,6 +48,10 @@ hint; raw 2352-byte MODE1 tracks are cooked to 2048 on the way in.
 hint; `.cue` needs one. A `.cdi`'s own layout is not parsed: it only
 extracts when its sectors happen to land on 2048-byte boundaries.
 
+An `.m3u` gives its first disc's id, and `sigil_extract_discs` gives every
+disc's ([playlists](../identification.md#playlists)). A playlist of
+`.gdi` discs needs no hint.
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |
@@ -76,7 +80,7 @@ disappear.
 
 ## Sync
 
-The generic collect and restore rules, holding units, claims and state
+The generic collect and restore rules, unclaimed saves, claims and state
 are in [Sync](../sync.md).
 
 `sigil_card_list` reads Dreamcast VMUs (`SIGIL_CARD_FORMAT_DREAMCAST_VMU`,
@@ -93,11 +97,11 @@ Android. See [sync](../sync.md#damaged-files) for the flow.
 
 On Dreamcast
 it is the one VMU holding the game's saves (`vmu_A1.bin` to `vmu_D2.bin`),
-else a zip of them as present; a companion's unit is `vmu_A1.bin` alone or
-a zip. A lone VMU other than A1 restores to its port only given the name
-it was stored under ([The unit's stored
-name](../sync.md#the-units-stored-name)); without it a raw VMU restores
-as A1. Every
+else a zip of them as present. A raw VMU goes to A1 unless the name it
+was stored under places it on another port (`vmu_B1.bin`, `.B1.bin`,
+`vmu_save_B1.bin`; [The unit's stored
+name](../sync.md#the-units-stored-name)), and is refused with
+`SIGIL_ERR_NO_SPACE` when its saves don't fit there. Every
 volume in a unit is raw, whatever form the emulator stores it in; restore
 writes each file back in the emulator's form, and a
 file the emulator hasn't created yet in the form and size its layout row
@@ -109,27 +113,24 @@ with `system_bram` = `per game`, flycast's per-game VMUs) is the game's. On
 a shared volume (genesis_plus_gx's default `scd_U.brm`, Beetle's shared
 volumes, Yaba Sanshiro's `backup.bin`, flycast's `vmu_save_A1.bin`) a save
 belongs to the game the user claimed it for, else to the game the state
-learned it belongs to, else, in managed mode, to the game the volume was
-last swapped in for, else to the game the save-name table gives it by one
+learned it belongs to, else to the game the save-name table gives it by one
 of the ids in `title_id` or `game_ids` (`src/save_names.c`; Saturn and
 Sega CD product codes as the disc header spells them, Dreamcast product
-numbers). The rest come back in `holding`, which the client
-keeps where the user can claim them; `holding` and the unit both go up
-before the state is stored.
+numbers). `unowned` names the rest, which stay on the VMU until the user
+claims them; `claimed` takes the names from `unowned` the user gave this
+game.
 
-`claimed` takes the names from `unowned` the user gave this game.
-
-In managed mode, restore swaps each shared volume for one holding only the
-game's saves. It refuses
-with `SIGIL_ERR_UNCOLLECTED` while the volume holds a save that isn't in
-the last holding unit or doesn't match its game's last collect: call
-collect for the game that ran last, upload, then restore again. In
-unmanaged mode, restore never swaps. It replaces only the game's saves,
-and only when the volume is as the last collect saw it; a collect that
-then finds the old saves back sets `restore_again`.
-
-A managed restore also refuses a shared volume holding any
-corrupt save, which the swap would drop; unmanaged keeps it in place.
+Restore injects the game's saves into each VMU as it is, keeping every
+other save and the VMU's layout, and only when a shared VMU is as the last
+collect or restore saw it: otherwise it refuses with
+`SIGIL_ERR_UNCOLLECTED`, naming the VMU. A VMU sigil has no record of is
+taken as it stands. A file on the VMU that isn't the game's under the
+owner rules but has the name of a unit file refuses with
+`SIGIL_ERR_EXISTS`, naming it, until the client passes it in `claimed`
+([sync.md](../sync.md#restoring-into-a-volume)). A full VMU refuses the game's
+saves with `SIGIL_ERR_NO_SPACE`, naming the save. A collect that then
+finds the old saves back sets `restore_again`. Another game's corrupt
+save on a shared VMU stays in place.
 Restore returns `SIGIL_ERR_NO_TARGET` for a VMU port flycast doesn't keep
 per game. On `SIGIL_ERR_NO_SPACE`, `blocks_short` is 0 when other saves
 hold the blocks a Dreamcast game file must start at.

@@ -6,7 +6,8 @@ emulator launcher that wants the same RomM-canonical title-ID extraction.
 
 ## Integrating into a Gradle build
 
-There are two integration paths. Pick whichever fits your repo layout.
+There are three integration paths. The first two build sigil from
+source with your app; the third takes the release's prebuilt AAR.
 
 ### Option 1: vendor sigil as a git submodule
 
@@ -45,6 +46,21 @@ includeBuild("../argosy-sigil/bindings/android") {
 }
 ```
 
+### Option 3: the prebuilt AAR
+
+Each GitHub release carries `sigil-<tag>-android.aar`, built for every
+ABI below. Put it in your app module's `libs/` and depend on the file:
+
+```kotlin
+// app/build.gradle.kts
+dependencies {
+    implementation(files("libs/sigil-v2.0.0-android.aar"))
+}
+```
+
+A file dependency carries no Maven metadata, so the app supplies the
+Kotlin standard library, as any Kotlin app already does.
+
 ## Usage
 
 [docs/quickstart-guides/kotlin.md](../../docs/quickstart-guides/kotlin.md): identify, locate, hash, sync, with
@@ -53,7 +69,8 @@ what each call requires and returns.
 ## ABI
 
 Default build targets `arm64-v8a`. Pass `-PallAbis` to also build
-`armeabi-v7a` (for CI or distribution).
+`armeabi-v7a`, `x86_64` and `x86`, as the release AAR does. The JNI
+library links with 16 KiB page alignment for Android 15 devices.
 
 ## How it works
 
@@ -62,8 +79,3 @@ library as a subdirectory build (`add_subdirectory`) and links it into
 `libsigil-jni.so`. The Kotlin facade in
 `src/main/kotlin/com/nendo/sigil/Sigil.kt` calls into the JNI shim,
 which in turn calls sigil's public C API.
-
-This means each consuming app builds sigil from source. There's no
-prebuilt AAR to vendor or version-pin. That's deliberate: sigil is a
-small enough C library that building from source is cheap, and it
-keeps consumers on the same revision their submodule pin specifies.

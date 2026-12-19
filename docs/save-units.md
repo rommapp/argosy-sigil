@@ -36,7 +36,7 @@ units.
 | `shape` | `SINGLE` one member travels raw; `MULTI` two or more travel as a flat zip with every member at the root; `FOLDER` a zip of the `save_id` folder. `NONE` when nothing is present. |
 | `members` | present members in archive order, each with its root-relative path, archive entry name, role and area (`ACCOUNT` or `DEVICE` on layouts with profiles, `NONE` elsewhere) |
 | `expected` | absent members the layout says this game should have: every applicable primary, plus the rtc member when `features` has `SIGIL_FEATURE_RTC` (never on GBA, whose cores keep no clock file) |
-| `unkeyed` | shared files seen in the root that belong to every game at once; reported, never bundled |
+| `unkeyed` | shared files seen in the root that belong to every game at once; reported, never bundled. A member template that expands to a shared file's path (a content stem of `4Mbit_cart` makes genesis_plus_gx's `{stem}.brm` the shared `4Mbit_cart.brm`) gives no member or expected file: the file stays here, and sync refuses it as two volumes in one file ([Sega CD](platforms/segacd.md#sync)) |
 | `artifact` | the file name the unit travels under: the member's own name for `SINGLE`, the first member's name plus `.zip` for `MULTI`, `<key>.zip` for `FOLDER` |
 | `content_hash` | RomM `content_hash` of the artifact |
 | `identity_hash` | the same hash over the non-rtc members, so a clock tick alone does not read as a new save |
@@ -56,8 +56,10 @@ from inside a zip saves under the entry name, not the archive name. An
 ## Hash
 
 A unit [sync](sync.md) builds follows the same rule: one file travels raw,
-under a name that says what it holds (`cart.ram`, `vmu_B1.bin`, `sram`,
-`pak2`), and restore reads that name back from the request's `unit_name`
+never in a zip, under a name for what it holds (`cart.ram`, `vmu_B1.bin`,
+`sram`, `pak2`). Restore reads the kind of save from the bytes and takes
+the name back from the request's `unit_name` as a hint that places the
+save or picks its byte order
 ([The unit's stored name](sync.md#the-units-stored-name)). An N64 unit of
 one save type is that type's neutral member in bus order, so its
 `identity_hash` is its content hash.
@@ -84,7 +86,11 @@ absent. With one non-rtc member left it is that member's raw hash.
 ## Features
 
 `sigil_result.features` (struct version 3) is a bitfield read from the
-cart header. `SIGIL_FEATURE_RTC` says the cart carries a real-time clock;
+game. `SIGIL_FEATURE_SAVES_DECLARED`, `_ACCOUNT_SAVE` and `_DEVICE_SAVE`
+hold the saves a Switch game's control data declares
+([Declared saves](platforms/switch.md#declared-saves)); they are for the
+client, and collect and restore don't read them. The rest come from the
+cart. `SIGIL_FEATURE_RTC` says the cart carries a real-time clock;
 on Game Boy and SNES a libretro core exposes it as `RETRO_MEMORY_RTC` and
 RetroArch persists it beside the save as `<stem>.rtc`. `SIGIL_FEATURE_MBC2`
 says a Game Boy cart's RAM is MBC2's 512 four-bit cells, which emulators
@@ -252,6 +258,14 @@ save's header, [xbox360](platforms/xbox360.md#sync)); a client can offer
 it when a game binds its save to the profile. Collect reads it from the
 saves on disk, restore from the unit, and it is empty when the records name
 none or name different ones.
+
+A listing path ending in `/` names a folder with nothing in it. A unit
+carries each one inside the game's save folders as a zip folder entry, a
+name ending in `/` with no bytes, after its files. Neither `identity_hash` nor
+`content_hash` covers these entries, and RomM's own hash skips them, so a
+unit with them and one without are the same save: a unit stored without
+them settles as unchanged, and isn't uploaded again until a file in the
+save changes. Empty folders alone are no save and give no unit.
 
 A unit's member names never carry a profile id, so it restores under any
 profile. A

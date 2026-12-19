@@ -279,7 +279,7 @@ int sigil_content_hash_mem(const uint8_t *data, size_t len, char out[33]) {
 
 /* One central-directory record at `c`, `left` bytes of the directory from
  * it, checked as sigil_zip_read_mem checks it. `*next` gets the record's
- * length; `e` the file, with its name empty for a folder entry. */
+ * length; `e` the file, or the folder by name alone. */
 static int index_record(const sigil_io *io, uint64_t len, const uint8_t *c, uint64_t left, uint64_t max_member,
                         sigil_zip_entry *e, uint64_t *next) {
     if (left < ZE_CENTRAL_HEADER || sigil_read_le32(c) != ZE_CENTRAL_SIG) return SIGIL_ERR_UNSUPPORTED_FORMAT;
@@ -299,10 +299,12 @@ static int index_record(const sigil_io *io, uint64_t len, const uint8_t *c, uint
     uint64_t data = local + ZE_LOCAL_HEADER + rd16(lh + 26) + rd16(lh + 28);
     if (data > len || comp > len - data) return SIGIL_ERR_UNSUPPORTED_FORMAT;
     memset(e, 0, sizeof(*e));
-    if (c[ZE_CENTRAL_HEADER + name_len - 1] == '/') return SIGIL_OK;
-    if (method == ZE_METHOD_STORE && comp != size) return SIGIL_ERR_UNSUPPORTED_FORMAT;
     memcpy(e->name, c + ZE_CENTRAL_HEADER, name_len);
     e->name[name_len] = '\0';
+    e->date = rd16(c + 14);
+    e->folder = e->name[name_len - 1] == '/';
+    if (e->folder) return SIGIL_OK;
+    if (method == ZE_METHOD_STORE && comp != size) return SIGIL_ERR_UNSUPPORTED_FORMAT;
     e->method = method;
     e->crc = sigil_read_le32(c + 16);
     e->comp = comp;
@@ -311,7 +313,8 @@ static int index_record(const sigil_io *io, uint64_t len, const uint8_t *c, uint
     return SIGIL_OK;
 }
 
-int sigil_zip_index(const sigil_io *io, uint64_t max_member, sigil_zip_entry **out, size_t *count) {
+/* The zip's files, or with `folders` its folder entries. */
+static int index_entries(const sigil_io *io, uint64_t max_member, bool folders, sigil_zip_entry **out, size_t *count) {
     if (!io || !io->read || !out || !count) return SIGIL_ERR_INVALID_ARG;
     *out = NULL;
     *count = 0;
@@ -333,7 +336,7 @@ int sigil_zip_index(const sigil_io *io, uint64_t max_member, sigil_zip_entry **o
         uint64_t next = 0;
         rc = index_record(io, len, dir + at, loc.central_size - at, max_member, &entries[n], &next);
         at += next;
-        if (rc == SIGIL_OK && entries[n].name[0]) n++;
+        if (rc == SIGIL_OK && entries[n].name[0] && entries[n].folder == folders) n++;
     }
     free(dir);
     if (rc != SIGIL_OK) {
@@ -343,4 +346,12 @@ int sigil_zip_index(const sigil_io *io, uint64_t max_member, sigil_zip_entry **o
     *out = entries;
     *count = n;
     return SIGIL_OK;
+}
+
+int sigil_zip_index(const sigil_io *io, uint64_t max_member, sigil_zip_entry **out, size_t *count) {
+    return index_entries(io, max_member, false, out, count);
+}
+
+int sigil_zip_index_folders(const sigil_io *io, uint64_t max_member, sigil_zip_entry **out, size_t *count) {
+    return index_entries(io, max_member, true, out, count);
 }

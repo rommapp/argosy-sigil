@@ -11,6 +11,6 @@ public final class JavaCalls {
     public static SigilSyncResult restore(byte[] unit, SigilResult game, String core, String contentPath, String saveRoot,
                                           java.util.Map<String, String> options, SigilFileAccess fileAccess) {
         return Sigil.INSTANCE.restore(unit, game, core, contentPath, saveRoot, null, options, Collections.emptyList(),
-                null, false, false, Collections.emptyList(), Collections.emptyList(), false, null, fileAccess);
+                null, false, Collections.emptyList(), Collections.emptyList(), false, null, fileAccess);
     }
 }

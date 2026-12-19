@@ -23,6 +23,14 @@ const int featureGbScratchGen1 = SIGIL_FEATURE_GB_SCRATCH_GEN1;
 const int featureGbScratchGoldSilver = SIGIL_FEATURE_GB_SCRATCH_GOLD_SILVER;
 const int featureGbScratchCrystal = SIGIL_FEATURE_GB_SCRATCH_CRYSTAL;
 
+/// The saves a Switch game's control data declares, read with prod.keys.
+/// [featureSavesDeclared] says it was read; without it nothing is known.
+/// [featureAccountSave] is a save per user, [featureDeviceSave] one every
+/// user of the console shares; a game can declare both.
+const int featureSavesDeclared = SIGIL_FEATURE_SAVES_DECLARED;
+const int featureAccountSave = SIGIL_FEATURE_ACCOUNT_SAVE;
+const int featureDeviceSave = SIGIL_FEATURE_DEVICE_SAVE;
+
 /// Whether the id came from the file's contents or from its name.
 enum SigilSource {
   binary(sigil_source.SIGIL_SOURCE_BINARY),
@@ -133,17 +141,6 @@ enum SigilCardDamage {
   final int code;
 
   static SigilCardDamage fromCode(int code) => values.firstWhere((d) => d.code == code, orElse: () => chain);
-}
-
-/// Whether the caller launches the game and collects after it closes
-/// (managed), or the game runs outside the caller, which syncs on its own
-/// schedule (unmanaged).
-enum SigilSyncMode {
-  managed(sigil_sync_mode.SIGIL_SYNC_MANAGED),
-  unmanaged(sigil_sync_mode.SIGIL_SYNC_UNMANAGED);
-
-  const SigilSyncMode(this.code);
-  final int code;
 }
 
 /// A successful extraction, or one rebuilt from stored columns with
@@ -435,35 +432,28 @@ class SigilCardRepair {
   final List<SigilCardRepairEntry> entries;
 }
 
-/// A game whose saves this game reads, as a sequel reads its prequel's.
-/// [unit] is its unit from RomM for restore, or null to leave its saves as
-/// they are.
+/// A game whose saves this game reads, as a sequel reads its prequel's. On a
+/// card platform collect carries its saves in the game's unit; on a volume
+/// platform the save-name table tells its saves on a shared volume from
+/// unclaimed ones.
 class SigilCompanion {
-  const SigilCompanion({required this.gameIds, this.unit});
+  const SigilCompanion({required this.gameIds});
 
   final List<String> gameIds;
-  final Uint8List? unit;
 }
 
-/// What collect found of a companion's saves with the game's, as the
-/// companion's unit. [data] is null when none are there; [changed] says its
-/// identity hash differs from the companion's last sync.
-class SigilCompanionResult {
-  const SigilCompanionResult({
-    required this.data,
-    required this.contentHash,
-    required this.identityHash,
-    required this.changed,
-  });
+/// An id on the game's own card that is neither the game's nor a
+/// companion's, with the count of saves that carry it.
+class SigilOtherId {
+  const SigilOtherId({required this.id, required this.saves});
 
-  final Uint8List? data;
-  final String contentHash;
-  final String identityHash;
-  final bool changed;
+  final String id;
+  final int saves;
 }
 
 /// What collect or restore produced. Store [state] and pass it to the next
-/// call for this game.
+/// call for this game. Restore describes the unit as received: its
+/// [contentHash] and [shape], with [artifact] empty.
 class SigilSyncResult {
   const SigilSyncResult({
     required this.artifact,
@@ -473,16 +463,16 @@ class SigilSyncResult {
     required this.identityHash,
     required this.changed,
     required this.state,
-    required this.holding,
     required this.unowned,
     required this.unownedChanged,
     required this.restoreAgain,
-    required this.companions,
+    required this.otherIds,
     required this.profiles,
     required this.profile,
     required this.alternates,
     required this.hardcoreMarker,
     required this.makerProfile,
+    required this.unitSize,
   });
 
   /// The file name the unit travels under.
@@ -504,25 +494,23 @@ class SigilSyncResult {
   /// Store it once every upload succeeded; pass it back next time.
   final Uint8List state;
 
-  /// Saturn, Sega CD, Dreamcast: a zip of the unclaimed saves on a shared
-  /// volume. Managed: keep it until they're claimed (docs/sync.md,
-  /// "Unclaimed saves").
-  final Uint8List? holding;
-
-  /// The names of the saves in [holding]. Pass them to `claimed` as they
-  /// are.
+  /// Saturn, Sega CD, Dreamcast: the names of the saves on a shared volume no
+  /// owner rule gives a game (docs/sync.md, "Unclaimed saves"). They stay on
+  /// the volume. Pass them to `claimed` as they are.
   final List<String> unowned;
 
   /// Collect: the first this many of [unowned] are new or rewritten since
   /// the last collect saw their volume.
   final int unownedChanged;
 
-  /// Collect, unmanaged: the saves the last restore wrote were overwritten.
-  /// Restore again instead of uploading.
+  /// Collect: the saves the last restore wrote were overwritten, or it
+  /// stopped with some of its files written. Restore again instead of
+  /// uploading.
   final bool restoreAgain;
 
-  /// Collect: one per companion passed, in order.
-  final List<SigilCompanionResult> companions;
+  /// Collect, card platforms: the ids on the game's own card that are
+  /// neither the game's nor a companion's, each with its save count.
+  final List<SigilOtherId> otherIds;
 
   /// Layouts with profiles: every profile the emulator lists.
   final List<SigilProfile> profiles;
@@ -541,6 +529,11 @@ class SigilSyncResult {
   /// as the one they were made under, as Xenia keeps it in a save's header;
   /// "" when they name none, or name different ones.
   final String makerProfile;
+
+  /// Collect: the unit's length in bytes, [data]'s or the file `collectTo`
+  /// wrote; for a `collectTo` that hashes only, its length with every file
+  /// stored uncompressed. 0 when the game has no saves.
+  final int unitSize;
 }
 
 /// A failure of the C library. [code] is its `SIGIL_ERR_*` value. After
@@ -568,9 +561,13 @@ class SigilInvalidArgException extends SigilException {
 }
 
 /// A file couldn't be read or written, a file the listing holds won't open,
-/// or a unit member's path would leave the save root.
+/// or a unit member's path would leave the save root. After a restore whose
+/// write, read-back, rename or removal failed, [problem] names the file and
+/// [state] is the state to store, as after a restore that succeeded.
 class SigilIoException extends SigilException {
-  SigilIoException(super.code, super.message, {super.problem, super.profiles});
+  SigilIoException(super.code, super.message, {super.problem, super.profiles, this.state});
+
+  final Uint8List? state;
 }
 
 class SigilUnknownPlatformException extends SigilException {
@@ -603,7 +600,11 @@ class SigilConflictException extends SigilException {
   SigilConflictException(super.code, super.message, {super.problem, super.profiles});
 }
 
-/// Dolphin's GCI folder has no free name for the save [problem] names.
+/// A save is in the way of a new one: Dolphin's GCI folder has no free name
+/// for the save [problem] names, or the saves [problem] names, one per line,
+/// on a shared Saturn, Sega CD or Dreamcast volume aren't the game's but have
+/// a unit save's name. Ask the user whether each is the game's and restore
+/// again with them in `claimed`.
 class SigilExistsException extends SigilException {
   SigilExistsException(super.code, super.message, {super.problem, super.profiles});
 }
@@ -617,8 +618,9 @@ class SigilNoSpaceException extends SigilException {
   final int blocksShort;
 }
 
-/// A shared volume holds saves no collect has passed on yet; restore wrote
-/// nothing.
+/// A shared volume, named in [problem], changed since the last collect or
+/// restore saw it; restore wrote nothing. A volume the state has no record
+/// of is taken as it stands and never refuses this way.
 class SigilUncollectedException extends SigilException {
   SigilUncollectedException(super.code, super.message, {super.problem, super.profiles});
 }
@@ -630,8 +632,8 @@ class SigilDamagedException extends SigilException {
   SigilDamagedException(super.code, super.message, {super.problem, super.profiles});
 }
 
-/// A companion's save, named in [problem], belongs to another region than
-/// the game.
+/// A carried save, named in [problem], belongs to another region than the
+/// game.
 class SigilRegionException extends SigilException {
   SigilRegionException(super.code, super.message, {super.problem, super.profiles});
 }
@@ -645,8 +647,8 @@ class SigilNoTargetException extends SigilException {
 }
 
 /// More than one file could be the card the emulator uses, more than one
-/// profile and none picked, or more than one emulator folder under the save
-/// root; [problem] names them, one per line, and [profiles] lists the
+/// profile and none picked, more than one emulator folder under the save
+/// root, or the options make one file two of the game's volumes; [problem] names them, one per line, and [profiles] lists the
 /// profiles. Nothing was written. When you don't know which profile the
 /// user plays as, ask them from [profiles] (or [listProfiles]) and pass
 /// `profile`.

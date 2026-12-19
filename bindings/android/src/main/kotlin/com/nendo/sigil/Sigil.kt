@@ -81,6 +81,18 @@ data class SigilResult(
         const val FEATURE_GB_SCRATCH_CRYSTAL = 256
 
         /**
+         * A Switch game's control data was read with prod.keys, so [FEATURE_ACCOUNT_SAVE] and
+         * [FEATURE_DEVICE_SAVE] hold what the game declares. Without this bit nothing is known.
+         */
+        const val FEATURE_SAVES_DECLARED = 512
+
+        /** The game declares a save per user. */
+        const val FEATURE_ACCOUNT_SAVE = 1024
+
+        /** The game declares a save every user of the console shares. */
+        const val FEATURE_DEVICE_SAVE = 2048
+
+        /**
          * A result rebuilt from stored columns, or built for a platform that has no title id.
          * [platformSlug] selects the save layout; the rest is what [Sigil.extract] returned.
          * [rawSerial] names pcsx_rearmed's per-disc cards, which follow the boot file as written.
@@ -108,20 +120,26 @@ data class SigilResult(
  * After collect or restore, [problem] names what is at fault when the error has one: the save
  * that didn't fit ([NO_SPACE], with [blocksShort] the blocks it lacked, 0 when the free blocks
  * were there but a directory slot or a Dreamcast game file's starting blocks weren't), the
- * companion's save from another region ([REGION]), the damaged file ([DAMAGED]), the unit member
+ * carried save from another region ([REGION]), the volume that changed since the last collect
+ * or restore ([UNCOLLECTED]), the damaged file ([DAMAGED]), the unit member
  * with no file to go in ([NO_TARGET]), the files that could each be the emulator's card or the
  * profiles that could each take the saves, one per line ([AMBIGUOUS]), the save Dolphin's GCI
- * folder has no free name for ([EXISTS]), or the key of an option the emulator has no default for
- * that `options` lacks or gives empty ([INVALID_ARG]; empty for any other bad call). Each line is
+ * folder has no free name for or the saves on a shared volume in the way of a unit save of the
+ * same name, one per line ([EXISTS]), the file a restore's write, read-back, rename or removal
+ * failed on ([IO]), or the key of an option the emulator has no default for that `options`
+ * lacks or gives empty ([INVALID_ARG]; empty for any other bad call). Each line is
  * escaped as [SigilCardEntry.name] is.
  * [profiles] lists every profile the emulator lists, on a layout with profiles: when you don't
  * know which one the user plays as, ask them from it (or [Sigil.listProfiles]) and pass `profile`.
+ * [state] is set when a restore's write failed on a file: store it as after a restore that
+ * succeeded.
  */
 class SigilException(
     val code: Int,
     message: String,
     val problem: String = "",
     val blocksShort: Int = 0,
+    val state: ByteArray? = null,
     val profiles: List<SigilProfile> = emptyList()
 ) : Exception(message) {
     companion object {
@@ -139,11 +157,11 @@ class SigilException(
         const val CONFLICT = -9
         const val EXISTS = -10
         const val NO_SPACE = -11
-        /** A shared volume holds saves no collect has passed on yet; restore wrote nothing. */
+        /** A shared volume changed since the last collect or restore saw it; restore wrote nothing. */
         const val UNCOLLECTED = -12
         /** A file the saves are in is damaged; `repair` rebuilds it where sigil can. */
         const val DAMAGED = -13
-        /** A companion's save belongs to another region than the game; restore wrote nothing. */
+        /** A carried save belongs to another region than the game; restore wrote nothing. */
         const val REGION = -14
         /**
          * The unit holds a volume or member with no file to go in: the emulator's settings keep
@@ -152,7 +170,8 @@ class SigilException(
         const val NO_TARGET = -15
         /**
          * More than one file could be the emulator's card, more than one profile and none picked,
-         * or more than one emulator folder under the save root.
+         * more than one emulator folder under the save root, or the options make one file two of
+         * the game's volumes.
          */
         const val AMBIGUOUS = -16
         /** The key file doesn't open this content: it lacks the key for its generation, or its header key is wrong. */
@@ -347,12 +366,17 @@ class SigilCardRepair(
  * What [Sigil.collect] or [Sigil.restore] produced. Store [state] and pass it to the next call
  * for this game.
  *
- * [holding] is, for Saturn, Sega CD and Dreamcast, a zip of the saves on a shared volume with no known
- * owner, and [unowned] their names, with bytes outside printable ASCII, and '%', written as
- * %XX. Pass a name back in `claimed` as it is.
- * [restoreAgain] is true in unmanaged mode when the saves the last restore wrote were
- * overwritten: restore again instead of uploading.
- * [companions] has one entry per request companion, in request order.
+ * After a restore it describes the unit as received: [contentHash] and [shape] are the unit's, and
+ * [artifact] is empty.
+ *
+ * [unowned] names, for Saturn, Sega CD and Dreamcast, the saves on a shared volume no owner rule
+ * gives a game, with bytes outside printable ASCII, and '%', written as %XX; they stay on the
+ * volume. Pass a name back in `claimed` as it is.
+ * [restoreAgain] is true when the saves the last restore wrote were overwritten, or it stopped with
+ * some of its files written: restore again instead of uploading.
+ * [otherIds] lists, after a collect on a card platform, the ids on the game's own card that are
+ * neither the game's nor a companion's, each with its save count; pass one as a companion to carry
+ * its saves in the game's unit.
  * [profiles] lists every profile the emulator lists on a layout with profiles, and [profile] is
  * the one whose saves were taken or written.
  * [hardcoreMarker] is true after a restore whose unit ended in the hardcore marker Argosy appended to
@@ -376,10 +400,9 @@ class SigilSyncResult(
     val identityHash: String,
     val changed: Boolean,
     val state: ByteArray,
-    val holding: ByteArray?,
     val unowned: List<String>,
     val restoreAgain: Boolean,
-    val companions: List<SigilCompanionResult>,
+    val otherIds: List<SigilOtherId>,
     val profiles: List<SigilProfile>,
     val profile: String,
     val alternates: List<SigilSaveAlternate>,
@@ -468,11 +491,46 @@ interface SigilStreamFileAccess : SigilFileAccess {
     fun writeFrom(root: String, path: String, source: SigilReadable): Boolean
 }
 
+/**
+ * A [SigilFileAccess] that can move a file over another. A restore given one is all or nothing:
+ * it writes each file to a temporary file beside it (`.sigil-stage-<n>.tmp`) and reads it back,
+ * and only once every file is written does it [rename] each over its file and make its
+ * removals, in the order it wrote them; a restore that fails before then removes its temporary
+ * files and leaves every file as it was. Without it a restore writes each file in place, one
+ * after another. docs/sync.md, "Writing and removing", says what each leaves.
+ */
+interface SigilRenameFileAccess : SigilFileAccess {
+    /**
+     * Moves the file at [from] over the file at [to], both in one folder, replacing [to] in one
+     * step, as java.nio.file.Files.move with ATOMIC_MOVE does. A move that fails leaves both as
+     * they were.
+     */
+    fun rename(root: String, from: String, to: String): Boolean
+}
+
+/**
+ * A [SigilFileAccess] that can make a folder. Some games keep empty folders in their save and call
+ * it corrupted without them (Mario Kart 7 on 3DS); a restore given one makes the empty folders the
+ * unit carries. Without it a restore leaves them out.
+ */
+interface SigilFolderFileAccess : SigilFileAccess {
+    /**
+     * Makes the folder at [path], which has no '/' at its end, with the folders above it. True once
+     * the folder is there, one that was there already included.
+     */
+    fun makeFolder(root: String, path: String): Boolean
+}
+
 /** One entry of a folder, as [SigilFileAccess.list] returns it. */
 data class SigilFileEntry(val name: String, val isDirectory: Boolean)
 
-/** [SigilFileAccess] through java.io.File, what every call uses unless given another. */
-object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess {
+/**
+ * [SigilFileAccess] through java.io.File, what every call uses unless given another. A call given
+ * it reaches the folder through the C library's save folder (sigil.h, "Save folders"), which
+ * lists, reads and writes the files itself and refuses a link that leads outside the root; these
+ * methods serve a [SigilFileAccess] that delegates to them.
+ */
+object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess, SigilRenameFileAccess, SigilFolderFileAccess {
     private const val COPY_CHUNK = 1 shl 20
 
     private class FileReadable(private val channel: java.nio.channels.FileChannel) : SigilReadable {
@@ -564,6 +622,27 @@ object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess {
 
     override fun remove(root: String, path: String): Boolean = file(root, path.trimEnd('/')).delete()
 
+    override fun makeFolder(root: String, path: String): Boolean =
+        runCatching { java.nio.file.Files.createDirectories(file(root, path).toPath()) }.isSuccess
+
+    /** The file keeps the target's POSIX permissions. */
+    override fun rename(root: String, from: String, to: String): Boolean = runCatching {
+        val source = file(root, from).toPath()
+        val target = file(root, to).toPath()
+        if (!java.nio.file.Files.isRegularFile(source)) return false
+        if (java.nio.file.Files.exists(target)) {
+            runCatching { java.nio.file.Files.getPosixFilePermissions(target) }.getOrNull()?.let {
+                java.nio.file.Files.setPosixFilePermissions(source, it)
+            }
+        }
+        java.nio.file.Files.move(
+            source,
+            target,
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE
+        )
+    }.isSuccess
+
     override fun writeAt(root: String, path: String, offset: Long, data: ByteArray): Boolean = runCatching {
         java.nio.channels.FileChannel.open(file(root, path).toPath(), java.nio.file.StandardOpenOption.WRITE)
             .use { channel ->
@@ -575,18 +654,14 @@ object PosixFileAccess : SigilPartFileAccess, SigilStreamFileAccess {
 }
 
 /**
- * A game whose saves this game reads, as a sequel reads its prequel's. [unit] is its unit from
- * RomM for restore, or null to leave its saves as they are.
+ * A game whose saves this game reads, as a sequel reads its prequel's. On a card platform collect
+ * carries its saves in the game's unit; on a volume platform the save-name table tells its saves on
+ * a shared volume from unclaimed ones.
  */
-class SigilCompanion(val gameIds: List<String>, val unit: ByteArray? = null)
+class SigilCompanion(val gameIds: List<String>)
 
-/** What collect found of a companion's saves with the game's; [data] is null when none are there. */
-class SigilCompanionResult(
-    val data: ByteArray?,
-    val contentHash: String,
-    val identityHash: String,
-    val changed: Boolean
-)
+/** An id on the game's own card that is neither the game's nor a companion's, with its save count. */
+class SigilOtherId(val id: String, val saves: Int)
 
 /**
  * Sigil — extract platform-native title IDs from console ROM files, and
@@ -613,6 +688,15 @@ object Sigil {
         headerKey: ByteArray?,
         flags: Int
     ): SigilResult
+
+    @JvmStatic private external fun nativeExtractDiscs(
+        path: String,
+        platformSlug: String?,
+        prodKeysPath: String?,
+        prodKeysText: ByteArray?,
+        headerKey: ByteArray?,
+        flags: Int
+    ): List<SigilResult>
 
     @JvmStatic private external fun nativeResultFromId(platformSlug: String, gameId: String): SigilResult
 
@@ -670,11 +754,9 @@ object Sigil {
         listing: Array<String>,
         gameIds: Array<String>,
         state: ByteArray?,
-        unmanaged: Boolean,
         overwriteLocal: Boolean,
         claimed: Array<String>,
         companionIds: Array<Array<String>>,
-        companionUnits: Array<ByteArray?>,
         repair: Boolean,
         profile: String?,
         writesParts: Boolean,
@@ -698,11 +780,9 @@ object Sigil {
         listing: Array<String>,
         gameIds: Array<String>,
         state: ByteArray?,
-        unmanaged: Boolean,
         overwriteLocal: Boolean,
         claimed: Array<String>,
         companionIds: Array<Array<String>>,
-        companionUnits: Array<ByteArray?>,
         repair: Boolean,
         profile: String?,
         writesParts: Boolean,
@@ -726,11 +806,9 @@ object Sigil {
         listing: Array<String>,
         gameIds: Array<String>,
         state: ByteArray?,
-        unmanaged: Boolean,
         overwriteLocal: Boolean,
         claimed: Array<String>,
         companionIds: Array<Array<String>>,
-        companionUnits: Array<ByteArray?>,
         repair: Boolean,
         profile: String?,
         writesParts: Boolean,
@@ -771,6 +849,7 @@ object Sigil {
     @JvmStatic private external fun nativeLayouts(platform: String?): List<SigilLayout>
     @JvmStatic private external fun nativeSaveBase(layout: String, path: String): Array<String>
     @JvmStatic private external fun nativeLayoutTop(layout: String): String?
+    @JvmStatic private external fun nativeListSaveRoot(root: String, layout: String): Array<String>
     @JvmStatic private external fun nativeListProfiles(
         layout: String,
         rootPath: String,
@@ -802,7 +881,8 @@ object Sigil {
 
     /**
      * Extracts the title id from [path]. [platformSlug] null sniffs from the extension.
-     * Switch decryption takes [prodKeysPath], [prodKeysText] or a 32-byte [headerKey].
+     * Switch decryption takes [prodKeysPath], [prodKeysText] or a 32-byte [headerKey]. An `.m3u`
+     * playlist of a disc platform gives its first disc's result.
      */
     fun extractOrThrow(
         path: String,
@@ -813,11 +893,35 @@ object Sigil {
         filenameFallback: Boolean = true,
         allow3dsHomebrew: Boolean = false
     ): SigilResult {
+        val flags = extractFlags(headerKey, filenameFallback, allow3dsHomebrew)
+        return nativeExtract(path, platformSlug, prodKeysPath, prodKeysText, headerKey, flags)
+    }
+
+    /**
+     * One result per disc an `.m3u` playlist lists, in its order, and one result for any other
+     * path. The first is what [extractOrThrow] gives, and its [SigilException] is thrown. A later
+     * disc that can't be read gives a result with platform `auto` and every id empty. Pass every
+     * non-empty [SigilResult.titleId] in `gameIds`.
+     */
+    fun extractDiscs(
+        path: String,
+        platformSlug: String? = null,
+        prodKeysPath: String? = null,
+        prodKeysText: ByteArray? = null,
+        headerKey: ByteArray? = null,
+        filenameFallback: Boolean = true,
+        allow3dsHomebrew: Boolean = false
+    ): List<SigilResult> {
+        val flags = extractFlags(headerKey, filenameFallback, allow3dsHomebrew)
+        return nativeExtractDiscs(path, platformSlug, prodKeysPath, prodKeysText, headerKey, flags)
+    }
+
+    private fun extractFlags(headerKey: ByteArray?, filenameFallback: Boolean, allow3dsHomebrew: Boolean): Int {
         require(headerKey == null || headerKey.size == 32) { "headerKey must be 32 bytes" }
         var flags = 0
         if (filenameFallback) flags = flags or FLAG_FILENAME_FALLBACK
         if (allow3dsHomebrew) flags = flags or FLAG_3DS_ALLOW_HOMEBREW
-        return nativeExtract(path, platformSlug, prodKeysPath, prodKeysText, headerKey, flags)
+        return flags
     }
 
     fun extract(
@@ -837,7 +941,8 @@ object Sigil {
     /**
      * The result for a game whose id is already known, such as a library's stored serial.
      * [gameId] is the whole id in the form a file name carries it (`SLUS-20152`, `ULUS10064`, a
-     * 16-hex title id); [SigilResult.source] is [SigilResult.Source.Id]. Throws
+     * 16-hex title id), or for Saturn and Sega CD the [SigilResult.titleId] their disc gives, as
+     * written (`T-17701G`, `G-6005-00`); [SigilResult.source] is [SigilResult.Source.Id]. Throws
      * [SigilException] with `NOT_FOUND` for an id the platform's pattern doesn't read in full,
      * and `UNKNOWN_PLATFORM` for `auto`.
      */
@@ -920,9 +1025,9 @@ object Sigil {
     }
 
     /**
-     * [game]'s saves under [saveRoot] gathered into the unit that travels to RomM. Store the
-     * result's state once the unit, its holding unit and each changed companion unit reached
-     * RomM. Raises [SigilException] with [SigilException.DAMAGED], [SigilException.AMBIGUOUS]
+     * [game]'s saves under [saveRoot] gathered into the unit that travels to RomM, each
+     * companion's saves on a card carried beside them. Store the result's state once the unit
+     * reached RomM. Raises [SigilException] with [SigilException.DAMAGED], [SigilException.AMBIGUOUS]
      * and [SigilException.INVALID_ARG] naming an option as [restore] does.
      * docs/quickstart-guides/kotlin.md defines every input.
      */
@@ -935,14 +1040,13 @@ object Sigil {
         options: Map<String, String> = emptyMap(),
         gameIds: List<String> = emptyList(),
         state: ByteArray? = null,
-        unmanaged: Boolean = false,
         claimed: List<String> = emptyList(),
         companions: List<SigilCompanion> = emptyList(),
         repair: Boolean = false,
         profile: String? = null,
         fileAccess: SigilFileAccess = PosixFileAccess
     ): SigilSyncResult =
-        sync(UnitSource.Bytes(null), game, core, contentPath, saveRoot, listing, options, gameIds, state, unmanaged,
+        sync(UnitSource.Bytes(null), game, core, contentPath, saveRoot, listing, options, gameIds, state,
             false, claimed, companions, repair, profile, false, fileAccess)
 
     /**
@@ -965,7 +1069,6 @@ object Sigil {
         options: Map<String, String> = emptyMap(),
         gameIds: List<String> = emptyList(),
         state: ByteArray? = null,
-        unmanaged: Boolean = false,
         claimed: List<String> = emptyList(),
         companions: List<SigilCompanion> = emptyList(),
         repair: Boolean = false,
@@ -973,32 +1076,42 @@ object Sigil {
         fileAccess: SigilFileAccess = PosixFileAccess
     ): SigilSyncResult = try {
         sync(UnitSource.ToFile(into?.absolutePath), game, core, contentPath, saveRoot, listing, options, gameIds,
-            state, unmanaged, false, claimed, companions, repair, profile, false, fileAccess)
+            state, false, claimed, companions, repair, profile, false, fileAccess)
     } catch (e: Throwable) {
         into?.delete()
         throw e
     }
 
     /**
-     * Puts [unit], and each companion's unit given, back under [saveRoot] and reads them back.
+     * Puts [unit] back under [saveRoot] and reads it back. On a card platform a save in the unit
+     * carrying another game's id is carried: written only where no save of that id is there, and
+     * left out of the conflict check, whatever [companions] lists.
      * Each of these raises [SigilException] and writes nothing: [SigilException.CONFLICT] when the
      * saves there changed since the last sync and [overwriteLocal] is false;
-     * [SigilException.UNCOLLECTED] when a shared Saturn or Sega CD volume holds saves no collect
-     * has passed on yet; [SigilException.NO_SPACE] when the saves don't fit;
-     * [SigilException.REGION] for a companion's save from another region;
+     * [SigilException.UNCOLLECTED] when a shared Saturn, Sega CD or Dreamcast volume changed since
+     * the last collect or restore saw it (one with no record in [state] is taken as it stands);
+     * [SigilException.NO_SPACE] when the saves don't fit;
+     * [SigilException.REGION] for a carried save from another region;
      * [SigilException.NO_TARGET] when the unit holds a volume or member with no file to go in;
-     * [SigilException.AMBIGUOUS] when more than one file could be the emulator's card, or more
-     * than one profile could take the saves;
+     * [SigilException.AMBIGUOUS] when more than one file could be the emulator's card, more
+     * than one profile could take the saves, or the options make one file two of the game's
+     * volumes;
      * and [SigilException.DAMAGED] when a file the saves go in is damaged and [repair]
      * is false, isn't a card sigil can read at all, or holds a corrupt save of the game or a
      * companion (repair changes neither of the last two); [SigilException.EXISTS] when Dolphin's
-     * GCI folder has no free name for a new save.
-     * The last six name the save, member or files in [SigilException.problem].
+     * GCI folder has no free name for a new save, or a save on a shared volume that isn't the
+     * game's has a unit save's name (pass it in [claimed] once the user says it is the game's).
+     * The last seven name the volume, save, member or files in [SigilException.problem].
      * [SigilException.INVALID_ARG] with a [SigilException.problem] names an option the emulator
      * has no default for that [options] lacks.
      *
      * Files are written whole through [SigilFileAccess.write]; the overload below that takes
-     * writesParts can write a drive image in parts instead.
+     * writesParts can write a drive image in parts instead. With a [SigilRenameFileAccess], such
+     * as [PosixFileAccess], each goes to a temporary file first and they are renamed over their
+     * files only once every one is written, so a restore that fails changes none of them. A write,
+     * rename or removal that fails is [SigilException.IO] naming the file in
+     * [SigilException.problem], with [SigilException.state] to store: when it left some files
+     * written, the next collect sets [SigilSyncResult.restoreAgain].
      */
     fun restore(
         unit: ByteArray,
@@ -1010,7 +1123,6 @@ object Sigil {
         options: Map<String, String> = emptyMap(),
         gameIds: List<String> = emptyList(),
         state: ByteArray? = null,
-        unmanaged: Boolean = false,
         overwriteLocal: Boolean = false,
         claimed: List<String> = emptyList(),
         companions: List<SigilCompanion> = emptyList(),
@@ -1018,7 +1130,7 @@ object Sigil {
         profile: String? = null,
         fileAccess: SigilFileAccess = PosixFileAccess
     ): SigilSyncResult =
-        restore(unit, game, core, contentPath, saveRoot, listing, options, gameIds, state, unmanaged, overwriteLocal,
+        restore(unit, game, core, contentPath, saveRoot, listing, options, gameIds, state, overwriteLocal,
             claimed, companions, repair, profile, fileAccess, writesParts = false)
 
     /**
@@ -1039,7 +1151,6 @@ object Sigil {
         options: Map<String, String> = emptyMap(),
         gameIds: List<String> = emptyList(),
         state: ByteArray? = null,
-        unmanaged: Boolean = false,
         overwriteLocal: Boolean = false,
         claimed: List<String> = emptyList(),
         companions: List<SigilCompanion> = emptyList(),
@@ -1048,16 +1159,16 @@ object Sigil {
         fileAccess: SigilFileAccess = PosixFileAccess,
         writesParts: Boolean
     ): SigilSyncResult =
-        restore(unit, game, core, contentPath, saveRoot, listing, options, gameIds, state, unmanaged, overwriteLocal,
+        restore(unit, game, core, contentPath, saveRoot, listing, options, gameIds, state, overwriteLocal,
             claimed, companions, repair, profile, fileAccess, writesParts, unitName = null)
 
     /**
      * [restore] as above, given the file name the unit was stored under: [unitName], as RomM
-     * reports it (its file_name). A unit of one raw file says by its name what it holds where its
-     * bytes can't: an N64 SRAM or controller pak file, a Saturn, Sega CD or Dreamcast volume other
-     * than the main one. A null [unitName] has restore read the unit by its bytes alone, as the
-     * overloads above do. unitName has no default, so the overloads callers compiled before it
-     * existed keep their shape.
+     * reports it (its file_name). The name is a hint: it places a save (a lone N64 pak, a Saturn,
+     * Sega CD or Dreamcast volume off the main device) or picks N64 SRAM's and flash's byte order,
+     * and never decides what kind of save the unit holds. A null [unitName] places a lone pak in
+     * pak 1 and a raw volume on the main device, as the overloads above do. unitName has no
+     * default, so the overloads callers compiled before it existed keep their shape.
      */
     fun restore(
         unit: ByteArray,
@@ -1069,7 +1180,6 @@ object Sigil {
         options: Map<String, String> = emptyMap(),
         gameIds: List<String> = emptyList(),
         state: ByteArray? = null,
-        unmanaged: Boolean = false,
         overwriteLocal: Boolean = false,
         claimed: List<String> = emptyList(),
         companions: List<SigilCompanion> = emptyList(),
@@ -1081,7 +1191,7 @@ object Sigil {
     ): SigilSyncResult {
         require(!writesParts || fileAccess is SigilPartFileAccess) { "writesParts needs a SigilPartFileAccess" }
         return sync(UnitSource.Bytes(unit), game, core, contentPath, saveRoot, listing, options, gameIds, state,
-            unmanaged, overwriteLocal, claimed, companions, repair, profile, writesParts, fileAccess, unitName)
+            overwriteLocal, claimed, companions, repair, profile, writesParts, fileAccess, unitName)
     }
 
     /**
@@ -1101,7 +1211,6 @@ object Sigil {
         options: Map<String, String> = emptyMap(),
         gameIds: List<String> = emptyList(),
         state: ByteArray? = null,
-        unmanaged: Boolean = false,
         overwriteLocal: Boolean = false,
         claimed: List<String> = emptyList(),
         companions: List<SigilCompanion> = emptyList(),
@@ -1110,7 +1219,7 @@ object Sigil {
         fileAccess: SigilFileAccess = PosixFileAccess,
         writesParts: Boolean = false
     ): SigilSyncResult =
-        restoreFrom(unitFile, game, core, contentPath, saveRoot, listing, options, gameIds, state, unmanaged,
+        restoreFrom(unitFile, game, core, contentPath, saveRoot, listing, options, gameIds, state,
             overwriteLocal, claimed, companions, repair, profile, fileAccess, writesParts, unitName = null)
 
     /** [restoreFrom], given the name the unit was stored under, as the [restore] that takes unitName reads it. */
@@ -1124,7 +1233,6 @@ object Sigil {
         options: Map<String, String> = emptyMap(),
         gameIds: List<String> = emptyList(),
         state: ByteArray? = null,
-        unmanaged: Boolean = false,
         overwriteLocal: Boolean = false,
         claimed: List<String> = emptyList(),
         companions: List<SigilCompanion> = emptyList(),
@@ -1136,7 +1244,7 @@ object Sigil {
     ): SigilSyncResult {
         require(!writesParts || fileAccess is SigilPartFileAccess) { "writesParts needs a SigilPartFileAccess" }
         return sync(UnitSource.FromFile(unitFile.absolutePath), game, core, contentPath, saveRoot, listing, options,
-            gameIds, state, unmanaged, overwriteLocal, claimed, companions, repair, profile, writesParts, fileAccess,
+            gameIds, state, overwriteLocal, claimed, companions, repair, profile, writesParts, fileAccess,
             unitName)
     }
 
@@ -1157,7 +1265,6 @@ object Sigil {
         options: Map<String, String>,
         gameIds: List<String>,
         state: ByteArray?,
-        unmanaged: Boolean,
         overwriteLocal: Boolean,
         claimed: List<String>,
         companions: List<SigilCompanion>,
@@ -1178,17 +1285,16 @@ object Sigil {
         val ids = gameIds.toTypedArray()
         val names = claimed.toTypedArray()
         val companionIds = companions.map { it.gameIds.toTypedArray() }.toTypedArray()
-        val companionUnits = companions.map { it.unit }.toTypedArray()
         return when (source) {
             is UnitSource.Bytes -> nativeSync(source.unit, root, core, platform, contentPath, titleId, rawSerial,
-                saveId, game.features, game.n64Fields, keys, values, paths, ids, state, unmanaged, overwriteLocal,
-                names, companionIds, companionUnits, repair, picked, writesParts, fileAccess, unitName)
+                saveId, game.features, game.n64Fields, keys, values, paths, ids, state, overwriteLocal,
+                names, companionIds, repair, picked, writesParts, fileAccess, unitName)
             is UnitSource.ToFile -> nativeCollectTo(source.path, root, core, platform, contentPath, titleId, rawSerial,
-                saveId, game.features, game.n64Fields, keys, values, paths, ids, state, unmanaged, overwriteLocal,
-                names, companionIds, companionUnits, repair, picked, writesParts, fileAccess, unitName)
+                saveId, game.features, game.n64Fields, keys, values, paths, ids, state, overwriteLocal,
+                names, companionIds, repair, picked, writesParts, fileAccess, unitName)
             is UnitSource.FromFile -> nativeRestoreFrom(source.path, root, core, platform, contentPath, titleId,
-                rawSerial, saveId, game.features, game.n64Fields, keys, values, paths, ids, state, unmanaged,
-                overwriteLocal, names, companionIds, companionUnits, repair, picked, writesParts, fileAccess, unitName)
+                rawSerial, saveId, game.features, game.n64Fields, keys, values, paths, ids, state,
+                overwriteLocal, names, companionIds, repair, picked, writesParts, fileAccess, unitName)
         }
     }
 
@@ -1223,10 +1329,15 @@ object Sigil {
     /**
      * Root-relative paths of the files directly in [root] plus those under the layout's
      * subfolders, the listing [locateSaves] expects. On a layout with profiles whose base sits
-     * below [root], the subfolders under each such base. Raises [SigilException] with
-     * [SigilException.IO] when [fileAccess] fails to list a folder.
+     * below [root], the subfolders under each such base; there an empty folder is listed too, its
+     * path ending in '/'. Raises [SigilException] with
+     * [SigilException.IO] when [fileAccess] fails to list a folder. With [PosixFileAccess] the
+     * C library lists the folder itself (sigil.h, "Save folders") and leaves out a link that
+     * leads outside [root]; another [SigilFileAccess], such as one over Android's
+     * DocumentsContract, is walked here through [SigilFileAccess.list].
      */
     fun listSaveRoot(root: String, layout: String, fileAccess: SigilFileAccess = PosixFileAccess): List<String> {
+        if (fileAccess === PosixFileAccess) return nativeListSaveRoot(root, layout).toList()
         val out = ArrayList<String>()
         entries(fileAccess, root, "")?.forEach { if (!it.isDirectory) out.add(it.name) }
         val top = nativeLayoutTop(layout)
@@ -1238,18 +1349,25 @@ object Sigil {
         for (base in bases) {
             layoutSubdirs(layout).forEach { subdir ->
                 val relative = if (base.isEmpty()) subdir else "$base/$subdir"
-                listRecursive(fileAccess, root, relative, SUBDIR_LIST_DEPTH, out)
+                listRecursive(fileAccess, root, relative, SUBDIR_LIST_DEPTH, top != null, out)
             }
         }
         return out
     }
 
-    /** The folder's entries, or null when there is none; a failed listing is [SigilException.IO]. */
+    /**
+     * The folder's entries but the temporary files sigil and [PosixFileAccess] write
+     * (`.sigil-<...>.tmp`), as the C save folder leaves them out; null when there is no folder. A
+     * failed listing is [SigilException.IO].
+     */
     private fun entries(fileAccess: SigilFileAccess, root: String, path: String): List<SigilFileEntry>? = try {
-        fileAccess.list(root, path)
+        fileAccess.list(root, path)?.filterNot { !it.isDirectory && isTempName(it.name) }
     } catch (e: Exception) {
         throw SigilException(SigilException.IO, e.message ?: "can't list $path")
     }
+
+    private fun isTempName(name: String): Boolean =
+        name.length > TEMP_PREFIX.length + TEMP_SUFFIX.length && name.startsWith(TEMP_PREFIX) && name.endsWith(TEMP_SUFFIX)
 
     /** Root-relative folders under [root] that hold the layout's [top] folder. */
     private fun basesBelow(fileAccess: SigilFileAccess, root: String, top: String): List<String> {
@@ -1268,15 +1386,24 @@ object Sigil {
         return found
     }
 
+    /** True when the folder at [relative] was read and holds nothing. */
     private fun listRecursive(fileAccess: SigilFileAccess, root: String, relative: String, depth: Int,
-                              out: MutableList<String>) {
-        if (depth == 0) return
-        entries(fileAccess, root, relative)?.forEach { entry ->
+                              emptyFolders: Boolean, out: MutableList<String>): Boolean {
+        if (depth == 0) return false
+        val children = entries(fileAccess, root, relative) ?: return false
+        children.forEach { entry ->
             val rel = "$relative/${entry.name}"
-            if (entry.isDirectory) listRecursive(fileAccess, root, rel, depth - 1, out) else out.add(rel)
+            if (!entry.isDirectory) {
+                out.add(rel)
+            } else if (listRecursive(fileAccess, root, rel, depth - 1, emptyFolders, out) && emptyFolders) {
+                out.add("$rel/")
+            }
         }
+        return children.isEmpty()
     }
 
     private const val SUBDIR_LIST_DEPTH = 12
     private const val BASE_SEARCH_DEPTH = 5
+    private const val TEMP_PREFIX = ".sigil-"
+    private const val TEMP_SUFFIX = ".tmp"
 }

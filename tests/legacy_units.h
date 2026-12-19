@@ -23,6 +23,20 @@ static uint8_t *legacy_zip(const char *const *names, uint8_t *const *data, const
     return sigil_zip_store(m, n, &out, len) == SIGIL_OK ? out : NULL;
 }
 
+/* Dates every entry of `zip` 2025-03-09, as a client that stamps the time it zipped does. */
+static void date_entries(uint8_t *zip, size_t len) {
+    const size_t END = 22, CENTRAL = 46;
+    if (!zip || len < END) return;
+    const uint8_t *end = zip + len - END;
+    size_t at = sigil_read_le32(end + 16);
+    for (size_t n = end[10] | (size_t)end[11] << 8; n > 0 && at + CENTRAL <= len; n--) {
+        uint8_t *c = zip + at;
+        sigil_write_le16(c + 14, (2025 - 1980) << 9 | 3 << 5 | 9);
+        sigil_write_le16(zip + sigil_read_le32(c + 42) + 12, (2025 - 1980) << 9 | 3 << 5 | 9);
+        at += CENTRAL + (c[28] | (size_t)c[29] << 8);
+    }
+}
+
 /* `data` with the hardcore marker Argosy appended to uploads before it used
  * sigil: {"h":true,"v":1}, its length as a little-endian u32, then
  * "ARGOSY" 01 00 (argosy-launcher SaveArchiver.appendHardcoreTrailer). */

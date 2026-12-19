@@ -126,18 +126,20 @@ void main() {
     expect(encodeName(name), bytes);
   });
 
-  test('the save root listing follows links', () {
+  test('the save root listing follows links inside the root only', () {
     if (Platform.isWindows) return;
-    final elsewhere = tempDir().path, deeper = tempDir().path, root = tempDir().path;
-    writeFiles(elsewhere, {'mslug.fs': utf8.encode('fs'), 'game.srm': utf8.encode('srm')});
-    writeFiles(deeper, {'kof98.fs': utf8.encode('fs')});
-    Link('$root/fbneo').createSync(elsewhere);
-    Link('$root/linked.srm').createSync('$elsewhere/game.srm');
-    Link('$root/gone.srm').createSync('$elsewhere/missing.srm');
-    Link('$elsewhere/more').createSync(deeper);
+    final root = tempDir().path, outside = tempDir().path;
+    final real = '$root/real';
+    writeFiles(real, {'mslug.fs': utf8.encode('fs'), 'game.srm': utf8.encode('srm')});
+    writeFiles(outside, {'kof98.fs': utf8.encode('fs')});
+    Link('$root/fbneo').createSync(real);
+    Link('$root/linked.srm').createSync('$real/game.srm');
+    Link('$root/gone.srm').createSync('$real/missing.srm');
+    Link('$root/outside.srm').createSync('$outside/kof98.fs');
+    Link('$real/more').createSync(outside);
     expect(
       listSaveRoot(root, 'fbneo')..sort(),
-      ['fbneo/game.srm', 'fbneo/more/kof98.fs', 'fbneo/mslug.fs', 'linked.srm'],
+      ['fbneo/game.srm', 'fbneo/mslug.fs', 'linked.srm'],
     );
   });
 
@@ -273,6 +275,73 @@ void main() {
     expect(forced.hardcoreMarker, isFalse);
   });
 
+  test('a unit streams through a file from collectTo to restoreFrom', () {
+    final source = tempDir().path, target = tempDir().path, work = tempDir().path;
+    writeFiles(source, {
+      'Chrono Cross.srm': ps1Card([('BASLUSP01041CROSS', 2)])
+    });
+    final inMemory = collect(chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', source);
+    final unitFile = '$work/unit.srm';
+    File(unitFile).writeAsStringSync('left over from before');
+
+    final streamed = collectTo(unitFile, chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', source);
+    final hashed = collectTo(null, chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', source);
+
+    expect(streamed.data, isNull);
+    expect(hashed.data, isNull);
+    expect(File(unitFile).readAsBytesSync(), inMemory.data);
+    expect([streamed.unitSize, inMemory.unitSize, hashed.unitSize], everyElement(inMemory.data!.length));
+    expect([streamed.contentHash, hashed.contentHash], everyElement(inMemory.contentHash));
+    final restored = restoreFrom(unitFile, chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', target);
+    expect(restored.identityHash, inMemory.identityHash);
+    expect(listCard('$target/Chrono Cross.srm').entries.map((e) => e.name), ['BASLUSP01041CROSS']);
+
+    expect(() => collectTo('$work/missing/unit.srm', chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', source),
+        throwsSigil<SigilIoException>());
+    expect(() => restoreFrom('$work/missing.srm', chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', target),
+        throwsSigil<SigilIoException>());
+  });
+
+  test('a collectTo that fails deletes its file', () {
+    final source = tempDir().path, work = tempDir().path;
+    final card = '$source/Chrono Cross.srm';
+    File(card).writeAsBytesSync(ps1Card([('BASLUSP01041CROSS', 2)]));
+    expect(Process.runSync('chmod', ['000', card]).exitCode, 0);
+    addTearDown(() => Process.runSync('chmod', ['644', card]));
+    final unitFile = '$work/unit.srm';
+    expect(() => collectTo(unitFile, chronoCross, 'pcsx_rearmed', 'Chrono Cross.cue', source),
+        throwsSigil<SigilIoException>());
+    expect(File(unitFile).existsSync(), isFalse);
+  }, skip: Platform.isWindows ? 'POSIX permissions' : false);
+
+  test('a restore that can\'t write one folder changes neither', () {
+    final game = resultFromId('psp', 'ULUS10064');
+    final source = tempDir().path, target = tempDir().path;
+    for (final (root, text) in [(source, 'new'), (target, 'old')]) {
+      writeFiles(root, {
+        'PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN': utf8.encode(text),
+        'PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN': utf8.encode(text),
+      });
+    }
+    final unit = collect(game, 'ppsspp', 'game.iso', source);
+    final local = collect(game, 'ppsspp', 'game.iso', target);
+    final locked = '$target/PSP/SAVEDATA/ULUS10064SETTINGS';
+    expect(Process.runSync('chmod', ['555', locked]).exitCode, 0);
+    SigilIoException? failed;
+    try {
+      restore(unit.data!, game, 'ppsspp', 'game.iso', target, state: local.state);
+    } on SigilIoException catch (e) {
+      failed = e;
+    } finally {
+      Process.runSync('chmod', ['755', locked]);
+    }
+    expect(failed?.problem, 'PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN');
+    expect(failed?.state, isNotEmpty);
+    expect(File('$target/PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN').readAsStringSync(), 'old');
+    final restored = restore(unit.data!, game, 'ppsspp', 'game.iso', target, state: failed!.state);
+    expect(restored.identityHash, unit.identityHash);
+  }, skip: Platform.isWindows ? 'POSIX permissions' : false);
+
   test('restore replaces a file whole and keeps its permissions', () {
     final source = tempDir().path, target = tempDir().path;
     writeFiles(source, {
@@ -310,12 +379,11 @@ void main() {
 
   const segacdVolume = 'segacd/files/multi-titles-brm/Multiple titles.brm';
   final lunar = SigilResult.persisted(platformSlug: 'segacd', titleId: '', saveId: '', features: 0);
-  test('a Sega CD shared volume holds unclaimed saves back', () {
+  test('a Sega CD shared volume names its unclaimed saves', () {
     final root = tempDir().path;
     writeFiles(root, {'scd_U.brm': sample(segacdVolume)});
     final held = collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', root);
     expect(held.data, isNull);
-    expect(held.holding!.sublist(0, 4), ascii.encode('PK\x03\x04'));
     expect(held.unowned, contains('SFCD_DAT_09'));
     expect(held.unownedChanged, 0);
     final claimed = collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', root, claimed: ['SFCD_DAT_09']);
@@ -324,7 +392,7 @@ void main() {
     expect(claimed.unowned, hasLength(held.unowned.length - 1));
     expect(
       () => restore(claimed.data!, lunar, 'genesis_plus_gx', 'Lunar (USA).cue', root),
-      throwsSigil<SigilUncollectedException>(),
+      throwsSigil<SigilExistsException>((e) => e.problem == 'SFCD_DAT_09'),
     );
   }, skip: missing(segacdVolume));
 
@@ -332,14 +400,11 @@ void main() {
     final source = tempDir().path, target = tempDir().path;
     writeFiles(source, {'scd_U.brm': sample(segacdVolume)});
     final claimed = collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', source, claimed: ['SFCD_DAT_09']);
-    final alone =
-        restore(claimed.data!, lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target, mode: SigilSyncMode.unmanaged);
-    final seen =
-        collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target, mode: SigilSyncMode.unmanaged, state: alone.state);
+    final alone = restore(claimed.data!, lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target);
+    final seen = collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target, state: alone.state);
     expect(seen.unowned, isEmpty);
     writeFiles(target, {'scd_U.brm': sample(segacdVolume)});
-    final later =
-        collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target, mode: SigilSyncMode.unmanaged, state: seen.state);
+    final later = collect(lunar, 'genesis_plus_gx', 'Lunar (USA).cue', target, state: seen.state);
     expect(later.unowned, isNotEmpty);
     expect(later.unownedChanged, later.unowned.length);
   }, skip: missing(segacdVolume));
@@ -442,25 +507,25 @@ void main() {
     );
   }, skip: missing(aceFolder));
 
-  test('companion saves go on the card and come back as their unit', () {
-    final prequel =
-        SigilResult.persisted(platformSlug: 'psx', titleId: 'SLUS-00453', saveId: 'SLUS-00453', features: 0);
+  test('companion saves travel in the game\'s unit', () {
     final sequel = SigilResult.persisted(platformSlug: 'psx', titleId: 'SLUS-01334', saveId: 'SLUS-01334', features: 0);
     final src = tempDir().path, target = tempDir().path, full = tempDir().path;
     writeFiles(src, {
-      'Prequel.srm': ps1Card([('BASLUS-00453LEGENDS', 1)]),
-      'Sequel.srm': ps1Card([('BASLUS-01334LEGENDS2', 1)]),
+      'Sequel.srm': ps1Card([('BASLUS-00453LEGENDS', 1), ('BASLUS-01334LEGENDS2', 1)]),
     });
-    final first = collect(prequel, 'pcsx_rearmed', 'Prequel.cue', src);
     final second = collect(sequel, 'pcsx_rearmed', 'Sequel.cue', src);
-    final restored = restore(second.data!, sequel, 'pcsx_rearmed', 'Sequel.cue', target, companions: [
-      SigilCompanion(gameIds: const ['SLUS-00453'], unit: first.data),
-    ]);
-    final back = collect(sequel, 'pcsx_rearmed', 'Sequel.cue', target, state: restored.state, companions: const [
+    expect(second.otherIds.map((o) => (o.id, o.saves)), [('SLUS-00453', 1)]);
+    final carrying = collect(sequel, 'pcsx_rearmed', 'Sequel.cue', src, companions: const [
       SigilCompanion(gameIds: ['SLUS-00453'])
     ]);
+    expect(carrying.identityHash, second.identityHash);
+    expect(carrying.otherIds, isEmpty);
+    final restored = restore(carrying.data!, sequel, 'pcsx_rearmed', 'Sequel.cue', target);
+    expect((restored.artifact, restored.contentHash), ('', carrying.contentHash));
+    expect(listCard('$target/Sequel.srm').entries, hasLength(2));
+    final back = collect(sequel, 'pcsx_rearmed', 'Sequel.cue', target, state: restored.state);
     expect(back.identityHash, second.identityHash);
-    expect(back.companions.map((c) => (c.identityHash, c.changed)), [(first.identityHash, false)]);
+    expect(back.changed, isFalse);
 
     writeFiles(full, {
       'Sequel.srm': ps1Card([('BASLUS-99999OTHER', 15)])
@@ -566,6 +631,25 @@ void main() {
     expect(() => resultFromId('auto', 'SLUS-20152'), throwsA(isA<SigilUnknownPlatformException>()));
   });
 
+  test('a known Saturn or Sega CD id is taken as written', () {
+    expect(resultFromId('saturn', 'T-17701G').saveId, 'T-17701G');
+    expect(() => resultFromId('segacd', 'GM G-6005-00'), throwsA(isA<SigilNotFoundException>()));
+  });
+
+  test('a playlist gives its first disc and every disc', () {
+    final dir = tempDir().path;
+    File('$dir/Game (Disc 1) [SLUS-20152].iso').writeAsBytesSync(Uint8List(4096));
+    File('$dir/Game (Disc 2) [SLUS-20153].iso').writeAsBytesSync(Uint8List(4096));
+    final playlist = File('$dir/Game.m3u')
+      ..writeAsStringSync('Game (Disc 1) [SLUS-20152].iso\nGame (Disc 2) [SLUS-20153].iso\nGame (Disc 3).iso\n');
+    expect(extract(playlist.path, platform: 'ps2').titleId, 'SLUS-20152');
+    final discs = extractDiscs(playlist.path, platform: 'ps2');
+    expect([for (final d in discs) d.titleId], ['SLUS-20152', 'SLUS-20153', '']);
+    expect([for (final d in discs) d.platformSlug], ['ps2', 'ps2', 'auto']);
+    playlist.writeAsStringSync('Game (Disc 3).iso\n');
+    expect(() => extractDiscs(playlist.path, platform: 'ps2'), throwsA(isA<SigilIoException>()));
+  });
+
   test('a stored N64 result finds the standalone saves', () {
     final game = SigilResult.persisted(
       platformSlug: 'n64',
@@ -600,7 +684,7 @@ void main() {
     expect(unit.expected.length, 4);
   });
 
-  test('the stored name says a 32 KiB N64 unit is SRAM', () {
+  test('the stored name picks a 32 KiB N64 SRAM unit\'s byte order', () {
     final game = SigilResult.persisted(platformSlug: 'n64', titleId: 'NTEA', saveId: 'NTEA', features: 0);
     final sram = Uint8List.fromList(List.generate(0x8000, (i) => (i * 5 + 1) & 0xFF));
     final root = tempDir().path;
@@ -610,8 +694,11 @@ void main() {
     expect(srm.sublist(0x20800, 0x28800), sram);
 
     final unnamed = tempDir().path;
-    expect(() => restore(sram, game, 'mupen64plus_next', '1080.z64', unnamed, overwriteLocal: true),
-        throwsA(isA<SigilUnsupportedFormatException>()));
+    restore(sram, game, 'mupen64plus_next', '1080.z64', unnamed, overwriteLocal: true);
+    final swapped = [
+      for (var i = 0; i < sram.length; i += 4) ...[sram[i + 3], sram[i + 2], sram[i + 1], sram[i]]
+    ];
+    expect(File('$unnamed/1080.srm').readAsBytesSync().sublist(0x20800, 0x28800), swapped);
   });
 
   test('locate reads no files, and hashSaves fills the hashes', () {

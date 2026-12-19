@@ -135,6 +135,25 @@ class FileAccessTest {
     }
 
     @Test
+    fun companionSavesTravelInTheGamesUnit() {
+        val from = source()
+        val alone = Sigil.collect(cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/source", fileAccess = from)
+        assertEquals(listOf("SCUS-94426" to 1), alone.otherIds.map { it.id to it.saves })
+        val carrying = Sigil.collect(cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/source",
+            companions = listOf(SigilCompanion(listOf("SCUS-94426"))), fileAccess = from)
+        assertEquals(alone.identityHash, carrying.identityHash)
+        assertTrue("the accepted id was still named", carrying.otherIds.isEmpty())
+
+        val to = MemoryAccess()
+        val restored = Sigil.restore(carrying.data!!, cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/target",
+            fileAccess = to)
+        assertEquals("", restored.artifact)
+        assertEquals(carrying.contentHash, restored.contentHash)
+        val card = Sigil.listCard("mem:/target/Chrono Cross.srm", to)
+        assertEquals(listOf("BASLUSP01041CROSS", "BASCUS-94426SLOTS"), card.entries.map { it.name })
+    }
+
+    @Test
     fun aListedFileThatWontReadIsAnIoError() {
         val from = source()
         from.unreadable = "Chrono Cross.srm"
@@ -155,6 +174,139 @@ class FileAccessTest {
             override fun write(root: String, path: String, data: ByteArray): Boolean = false
         }
         expectIo { Sigil.restore(unit, cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/target", fileAccess = refusing) }
+    }
+
+    @Test
+    fun posixAccessRestoresThroughTheCSaveFolder() {
+        // The C save folder refuses a card that is a link out of the root; PosixFileAccess's own write replaces the link.
+        val unit = Sigil.collect(cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/source", fileAccess = source()).data!!
+        val root = java.nio.file.Files.createTempDirectory("sigil-root").toFile()
+        val outside = java.nio.file.Files.createTempDirectory("sigil-outside").toFile()
+        val elsewhere = java.io.File(outside, "card.srm").apply { writeBytes(ps1Card()) }
+        java.nio.file.Files.createSymbolicLink(java.io.File(root, "Chrono Cross.srm").toPath(), elsewhere.toPath())
+        expectIo { Sigil.restore(unit, cross, "pcsx_rearmed", "Chrono Cross.cue", root.path) }
+        assertArrayEquals(ps1Card(), elsewhere.readBytes())
+
+        val delegating = object : SigilFileAccess by PosixFileAccess {}
+        Sigil.restore(unit, cross, "pcsx_rearmed", "Chrono Cross.cue", root.path, fileAccess = delegating)
+        assertFalse(java.nio.file.Files.isSymbolicLink(java.io.File(root, "Chrono Cross.srm").toPath()))
+
+        java.io.File(root, "Chrono Cross.srm").delete()
+        Sigil.restore(unit, cross, "pcsx_rearmed", "Chrono Cross.cue", root.path)
+        val back = Sigil.collect(cross, "pcsx_rearmed", "Chrono Cross.cue", root.path)
+        assertEquals(Sigil.collect(cross, "pcsx_rearmed", "Chrono Cross.cue", "mem:/source", fileAccess = source()).identityHash,
+            back.identityHash)
+    }
+
+    /** A [MemoryAccess] that renames, and refuses writes under [refused]. */
+    private class RenamingAccess(val memory: MemoryAccess, var refused: String? = null) :
+        SigilRenameFileAccess, SigilFileAccess by memory {
+        var renames = 0
+
+        override fun write(root: String, path: String, data: ByteArray): Boolean =
+            refused?.let { path.startsWith(it) } != true && memory.write(root, path, data)
+
+        override fun rename(root: String, from: String, to: String): Boolean {
+            renames++
+            memory.files[to] = memory.files.remove(from) ?: return false
+            return true
+        }
+    }
+
+    private val outrun = SigilResult.persisted("psp", "ULUS10064", "ULUS10064", 0)
+
+    private fun pspStick(text: String) = MemoryAccess(
+        hashMapOf(
+            "PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN" to text.toByteArray(),
+            "PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN" to text.toByteArray()
+        )
+    )
+
+    @Test
+    fun aRestoreThroughARenamingAccessChangesNoFileWhenOneWriteFails() {
+        val unit = Sigil.collect(outrun, "ppsspp", "game.iso", "mem:/source", fileAccess = pspStick("new")).data!!
+        val target = pspStick("old")
+        val access = RenamingAccess(target, refused = "PSP/SAVEDATA/ULUS10064SETTINGS/")
+        val local = Sigil.collect(outrun, "ppsspp", "game.iso", "mem:/target", fileAccess = access)
+        val failed = try {
+            Sigil.restore(unit, outrun, "ppsspp", "game.iso", "mem:/target", state = local.state, fileAccess = access)
+            null
+        } catch (e: SigilException) {
+            e
+        }
+        assertEquals(SigilException.IO, failed?.code)
+        assertEquals("PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN", failed?.problem)
+        assertNotNull("the failed restore gave no state", failed?.state)
+        assertEquals("old", String(target.files["PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN"]!!))
+        assertEquals(0, access.renames)
+        assertTrue("a temporary file stayed", target.files.keys.none { it.contains("/.sigil-") })
+
+        access.refused = null
+        Sigil.restore(unit, outrun, "ppsspp", "game.iso", "mem:/target", state = failed!!.state, fileAccess = access)
+        assertEquals("new", String(target.files["PSP/SAVEDATA/ULUS10064SETTINGS/DATA.BIN"]!!))
+        assertEquals(2, access.renames)
+    }
+
+    private val kart = SigilResult.persisted("3ds", "0004000000030800", "00040000/00030800", 0)
+    private val kartData = "sdmc/Nintendo 3DS/${"0".repeat(32)}/${"0".repeat(32)}/title/00040000/00030800/data/00000001"
+
+    /** A [MemoryAccess] with empty folders, which [made] adds to. */
+    private class FolderAccess(val memory: MemoryAccess, val made: MutableSet<String>) :
+        SigilFolderFileAccess, SigilFileAccess by memory {
+        override fun list(root: String, path: String): List<SigilFileEntry>? {
+            if (path in made) return emptyList()
+            val children = made.filter { it.substringBeforeLast('/') == path }
+                .map { SigilFileEntry(it.substringAfterLast('/'), true) }
+            return memory.list(root, path)?.plus(children)
+        }
+
+        override fun makeFolder(root: String, path: String): Boolean = made.add(path)
+    }
+
+    private fun kartAccess(vararg folders: String) = FolderAccess(
+        MemoryAccess(hashMapOf("$kartData/system1.dat" to "one".toByteArray())),
+        folders.map { "$kartData/$it" }.toMutableSet()
+    )
+
+    @Test
+    fun emptyFoldersTravelThroughAnAccessThatMakesThem() {
+        val from = kartAccess("replay", "replay_")
+        assertTrue(Sigil.listSaveRoot("mem:/source", "azahar", from).contains("$kartData/replay/"))
+        val unit = Sigil.collect(kart, "azahar", "game.3ds", "mem:/source", fileAccess = from)
+
+        val lost = kartAccess()
+        Sigil.restore(unit.data!!, kart, "azahar", "game.3ds", "mem:/target", fileAccess = lost)
+        assertEquals(setOf("$kartData/replay", "$kartData/replay_"), lost.made)
+
+        val plain = MemoryAccess()
+        Sigil.restore(unit.data!!, kart, "azahar", "game.3ds", "mem:/plain", fileAccess = plain)
+        assertEquals(setOf("$kartData/system1.dat"), plain.files.keys)
+    }
+
+    @Test
+    fun emptyFoldersTravelThroughTheRealFolderAccess() {
+        val source = java.nio.file.Files.createTempDirectory("sigil-kart").toFile()
+        val target = java.nio.file.Files.createTempDirectory("sigil-kart").toFile()
+        try {
+            java.io.File(source, "$kartData/replay").mkdirs()
+            java.io.File(source, "$kartData/system1.dat").writeText("one")
+            val unit = Sigil.collect(kart, "azahar", "game.3ds", source.path).data!!
+            Sigil.restore(unit, kart, "azahar", "game.3ds", target.path)
+            assertTrue(java.io.File(target, "$kartData/replay").isDirectory)
+        } finally {
+            source.deleteRecursively()
+            target.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun theListingLeavesOutSigilsTemporaryFiles() {
+        val stick = pspStick("data")
+        stick.files["PSP/SAVEDATA/ULUS10064DATA00/.sigil-0badf00d.tmp"] = "half a write".toByteArray()
+        stick.files["PSP/SAVEDATA/ULUS10064DATA00/sigil-kept.tmp"] = "a name sigil doesn't write".toByteArray()
+        val listed = Sigil.listSaveRoot("mem:/stick", "ppsspp", stick)
+        assertFalse(listed.any { it.endsWith(".sigil-0badf00d.tmp") })
+        assertTrue(listed.contains("PSP/SAVEDATA/ULUS10064DATA00/sigil-kept.tmp"))
     }
 
     private fun expectIo(call: () -> Unit) {

@@ -93,7 +93,7 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *p
     g->result.platform = sigil_platform_from_slug(platform);
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", save_id);
     snprintf(g->result.save_id, sizeof(g->result.save_id), "%s", save_id);
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
     g->req.save.layout = layout;
     g->req.save.platform = platform;
@@ -538,7 +538,7 @@ static void check_two_profiles(const sigil_sync_result *botw, const sigil_sync_r
     sigil_save_unit_free(unit);
 
     const char *const ids[] = { ACNH };
-    sigil_sync_companion companion = { ids, 1, NULL, 0 };
+    sigil_sync_companion companion = { ids, 1 };
     g.req.save.profile = EDEN_USER;
     g.req.companions = &companion;
     g.req.companion_count = 1;
@@ -1057,12 +1057,32 @@ static void check_peanuts_switch2(void) {
     root_free(&root);
 }
 
+/* Ring Fit Adventure keeps an account save and a device save. sigil's unit
+ * of the account save alone restores as the account save. */
+static void check_switch_account_save_alone(void) {
+    const char *const path = SKY_SAVES SKY_USER "/01002FF008C24000/save.bin";
+    mem_root root = {0}, fresh = {0};
+    put_text(&root, path, "account");
+    game g, t;
+    make_game(&g, &root, "strato", "switch", "01002FF008C24000");
+    make_game(&t, &fresh, "strato", "switch", "01002FF008C24000");
+    sigil_sync_result *r = NULL, *w = NULL;
+    expect_rc("ring fit collect", collect(&g, &r), SIGIL_OK);
+    expect_rc("ring fit restore", restore(&t, r, &w), SIGIL_OK);
+    if (!root_holds(&fresh, path, "account") || fresh.count != 1) fail("ring fit restore", "not the account save alone");
+    sigil_sync_result_free(w);
+    sigil_sync_result_free(r);
+    root_free(&fresh);
+    root_free(&root);
+}
+
 /* Argosy's uploads from before it used sigil hold one folder rooted at
  * <title>/. For the titles that keep their save on the device it is the
  * device save; for every other title, the account save. */
 static void check_switch_argosy_uploads(void) {
     const char *const acnh[] = { "01006F8002326000/main.dat", "island" };
     sigil_sync_result *old = unit_of(acnh, 1);
+    date_entries(old->data, old->len);
     mem_root root = {0};
     game g;
     make_game(&g, &root, "strato", "switch", "01006F8002326000");
@@ -1077,6 +1097,7 @@ static void check_switch_argosy_uploads(void) {
 
     const char *const other[] = { SKY_TITLE "/main.dat", "progress" };
     old = unit_of(other, 1);
+    date_entries(old->data, old->len);
     memset(&root, 0, sizeof(root));
     make_game(&g, &root, "strato", "switch", SKY_TITLE);
     w = NULL;
@@ -1433,6 +1454,206 @@ static void check_3ds_extdata_hex(void) {
     root_free(&root);
 }
 
+/* ---- empty folders ------------------------------------------------------------------ */
+
+#define MK7_ID    "00040000/00030800"
+#define MK7_SAVE  CTR_TITLE MK7_ID "/data/00000001/"
+
+/* How many folder entries the unit holds, and whether `name` is one. */
+static size_t unit_folders(const sigil_sync_result *r, const char *name, bool *has) {
+    sigil_mem_view view;
+    sigil_io io;
+    sigil_zip_entry *entries = NULL;
+    size_t count = 0;
+    *has = false;
+    if (!r || !r->data) return 0;
+    sigil_io_over_mem(&io, &view, r->data, r->len);
+    if (sigil_zip_index_folders(&io, UINT64_MAX, &entries, &count) != SIGIL_OK) return 0;
+    for (size_t i = 0; i < count; i++) *has = *has || strcmp(entries[i].name, name) == 0;
+    free(entries);
+    return count;
+}
+
+static void mk7_files(mem_root *root) {
+    put_text(root, MK7_SAVE "system1.dat", "system one");
+    put_text(root, MK7_SAVE "system2.dat", "system two");
+}
+
+/* Mario Kart 7 keeps two empty folders beside its save files and calls the
+ * save corrupted without them. */
+static void check_3ds_empty_folders(void) {
+    mem_root root = {0}, bare = {0};
+    mk7_files(&root);
+    mk7_files(&bare);
+    root_put_dir(&root, MK7_SAVE "replay");
+    root_put_dir(&root, MK7_SAVE "replay_");
+    root_put_dir(&root, CTR_TITLE "00040000/00030900/data/00000001/other");
+    root_put_dir(&root, CTR_TITLE MK7_ID "/content");
+    game g, b;
+    make_game(&g, &root, "azahar", "3ds", MK7_ID);
+    make_game(&b, &bare, "azahar", "3ds", MK7_ID);
+    sigil_sync_result *unit = NULL, *old = NULL, *w = NULL;
+    expect_rc("empty folders collect", collect(&g, &unit), SIGIL_OK);
+    expect_rc("no folders collect", collect(&b, &old), SIGIL_OK);
+    bool first = false, second = false;
+    if (unit_folders(unit, MK7_ID "/data/00000001/replay/", &first) != 2 || !first) fail("empty folders collect", "replay/");
+    if (unit_folders(unit, MK7_ID "/data/00000001/replay_/", &second) != 2 || !second) fail("empty folders collect", "replay_/");
+    if (!unit_all(unit, MK7_ID "/data/", NULL, 2)) fail("empty folders collect", "files");
+    if (unit_folders(old, "", &first) != 0) fail("no folders collect", "a folder entry");
+    if (!unit || !old) return;
+    if (strcmp(unit->identity_hash, old->identity_hash) != 0) fail("empty folders collect", "identity counts them");
+    if (strcmp(unit->content_hash, old->content_hash) != 0) fail("empty folders collect", "content hash counts them");
+    if (unit->unit_size != unit->len) fail("empty folders collect", "unit_size");
+
+    /* The unit from before is the same save: nothing to sync, and restoring it keeps the folders. */
+    keep_state(&g, old);
+    expect_rc("empty folders old state", collect(&g, &w), SIGIL_OK);
+    if (!w || w->changed) fail("empty folders old state", "reads as a change");
+    sigil_sync_result_free(w);
+    g.req.make_dir = root_make_dir;
+    expect_rc("empty folders old unit", restore(&g, old, &w), SIGIL_OK);
+    if (!root_find(&root, MK7_SAVE "replay/") || root.dirs_made || root.writes) fail("empty folders old unit", "changed the root");
+    sigil_sync_result_free(w);
+
+    mem_root fresh = {0};
+    make_game(&g, &fresh, "citra", "3ds", MK7_ID);
+    g.req.make_dir = root_make_dir;
+    expect_rc("empty folders restore", restore(&g, unit, &w), SIGIL_OK);
+    if (!root_find(&fresh, MK7_SAVE "replay/") || !root_find(&fresh, MK7_SAVE "replay_/") || fresh.dirs_made != 2 ||
+        !root_holds(&fresh, MK7_SAVE "system1.dat", "system one")) {
+        fail("empty folders restore", "files or folders");
+    }
+    sigil_sync_result_free(w);
+    expect_rc("empty folders again", restore(&g, unit, &w), SIGIL_OK);
+    if (fresh.dirs_made != 2) fail("empty folders again", "made a folder that is there");
+    sigil_sync_result_free(w);
+    root_free(&fresh);
+
+    /* A root that lost them has every file the unit has. */
+    b.req.make_dir = root_make_dir;
+    b.req.rename = root_rename;
+    expect_rc("empty folders lost", restore(&b, unit, &w), SIGIL_OK);
+    if (!root_find(&bare, MK7_SAVE "replay/") || !root_find(&bare, MK7_SAVE "replay_/")) fail("empty folders lost", "not made");
+    if (bare.writes) fail("empty folders lost", "wrote a file that matched");
+    sigil_sync_result_free(w);
+
+    make_game(&g, &fresh, "azahar", "3ds", MK7_ID);
+    expect_rc("empty folders no callback", restore(&g, unit, &w), SIGIL_OK);
+    if (!root_holds(&fresh, MK7_SAVE "system2.dat", "system two") || fresh.count != 2) fail("empty folders no callback", "files");
+    sigil_sync_result_free(w);
+    root_free(&fresh);
+
+    make_game(&g, &fresh, "azahar", "3ds", MK7_ID);
+    g.req.make_dir = root_make_dir;
+    g.req.rename = root_rename;
+    fresh.fail_make_dir = 1;
+    expect_rc("empty folders fail", restore(&g, unit, &w), SIGIL_ERR_IO);
+    if (!w || strcmp(w->problem, MK7_SAVE "replay") != 0 || !w->state) fail("empty folders fail", "problem or state");
+    sigil_sync_result_free(w);
+    root_free(&fresh);
+
+    /* Empty folders alone are no save. */
+    root_put_dir(&fresh, MK7_SAVE "replay");
+    make_game(&g, &fresh, "azahar", "3ds", MK7_ID);
+    expect_rc("only empty folders", collect(&g, &w), SIGIL_OK);
+    if (!w || w->data || w->artifact[0]) fail("only empty folders", "gave a unit");
+    sigil_sync_result_free(w);
+    root_free(&fresh);
+
+    sigil_sync_result_free(unit);
+    sigil_sync_result_free(old);
+    root_free(&root);
+    root_free(&bare);
+}
+
+/* An empty folder travels in an account save's unit, under the save's own
+ * name; a profile folder that holds only empty folders is no profile. */
+static void check_switch_empty_folders(void) {
+    mem_root root = {0}, other = {0};
+    put_text(&root, EDEN_USER "/" MK8D "/save.dat", "kart");
+    root_put_dir(&root, EDEN_USER "/" MK8D "/replays");
+    root_put_dir(&root, STRAY_USER "/" MK8D "/replays");
+    game g;
+    make_game(&g, &root, "eden", "switch", MK8D);
+    g.req.save.root_path = "/data/eden/" SAVE_ROOT;
+    sigil_sync_result *r = NULL, *w = NULL;
+    expect_rc("switch empty folders collect", collect(&g, &r), SIGIL_OK);
+    bool has = false;
+    if (unit_folders(r, MK8D "/replays/", &has) != 1 || !has) fail("switch empty folders collect", "folder entry");
+    if (!r || r->profile_count != 1 || strcmp(r->profile, EDEN_USER) != 0) fail("switch empty folders collect", "profiles");
+
+    make_game(&g, &other, "citron", "switch", MK8D);
+    g.req.save.profile = CITRON_USER;
+    g.req.make_dir = root_make_dir;
+    if (r) expect_rc("switch empty folders restore", restore(&g, r, &w), SIGIL_OK);
+    if (!root_find(&other, SAVE_ROOT CITRON_USER "/" MK8D "/replays/")) fail("switch empty folders restore", "not made");
+    sigil_sync_result_free(w);
+    sigil_sync_result_free(r);
+    root_free(&other);
+    root_free(&root);
+}
+
+/* A zip tool writes an entry for every folder. Restore makes the ones with
+ * no file in them that lie in the game's save folders. */
+static void check_hand_made_folder_entries(void) {
+    const char *const zipped[] = {
+        MK7_ID "/", "", MK7_ID "/data/", "", MK7_ID "/data/00000001/", "",
+        MK7_ID "/data/00000001/system1.dat", "system one", MK7_ID "/data/00000001/replay/", "",
+        MK7_ID "/extdata/00000000/old/", "", "notes/", "",
+    };
+    sigil_sync_result *unit = unit_of(zipped, 7), *w = NULL;
+    mem_root root = {0};
+    game g;
+    make_game(&g, &root, "azahar", "3ds", MK7_ID);
+    g.req.make_dir = root_make_dir;
+    expect_rc("hand-made folders", restore(&g, unit, &w), SIGIL_OK);
+    if (!root_find(&root, MK7_SAVE "replay/") || !root_find(&root, CTR_EXT "00000308/00000000/old/") || root.dirs_made != 2) {
+        fail("hand-made folders", "not the empty ones alone");
+    }
+    sigil_sync_result_free(w);
+    unit_of_free(unit);
+    root_free(&root);
+
+    const char *const acnh[] = { "01006F8002326000/main.dat", "island", "01006F8002326000/villager0/", "" };
+    unit = unit_of(acnh, 2);
+    date_entries(unit->data, unit->len);
+    w = NULL;
+    make_game(&g, &root, "strato", "switch", "01006F8002326000");
+    g.req.make_dir = root_make_dir;
+    expect_rc("argosy device folders", restore(&g, unit, &w), SIGIL_OK);
+    if (!root_find(&root, SKY_SAVES ZERO_USER "/01006F8002326000/villager0/")) fail("argosy device folders", "not in the device save");
+    sigil_sync_result_free(w);
+    unit_of_free(unit);
+    root_free(&root);
+}
+
+/* Empty folders name neither a second base nor a profile to choose. */
+static void check_empty_folders_decide_nothing(void) {
+    mem_root root = {0};
+    mk7_files(&root);
+    root_put_dir(&root, "backup/" MK7_SAVE "replay");
+    game g;
+    make_game(&g, &root, "azahar", "3ds", MK7_ID);
+    sigil_sync_result *r = NULL;
+    expect_rc("empty folder in a second base", collect(&g, &r), SIGIL_OK);
+    if (!unit_all(r, MK7_ID "/data/", NULL, 2)) fail("empty folder in a second base", "files");
+    sigil_sync_result_free(r);
+    root_free(&root);
+
+    put_text(&root, EDEN_USER "/" BOTW "/save.dat", "one");
+    put_text(&root, STRAY_USER "/" BOTW "/save.dat", "two");
+    root_put_dir(&root, EDEN_USER "/" MK8D "/replays");
+    make_game(&g, &root, "eden", "switch", MK8D);
+    g.req.save.root_path = "/data/eden/" SAVE_ROOT;
+    r = NULL;
+    expect_rc("empty folder in two profiles", collect(&g, &r), SIGIL_OK);
+    if (!r || r->data || r->profile_count != 2) {
+        fail("empty folder in two profiles", !r ? "no result" : r->data ? "a unit" : "not two profiles");
+    }
+    sigil_sync_result_free(r);
+    root_free(&root);
+}
+
 /* ---- PSP -------------------------------------------------------------------------- */
 
 /* A PARAM.SFO holding one empty string entry per key. */
@@ -1590,6 +1811,107 @@ static void check_psp(void) {
     root_free(&vita);
     root_free(&fresh);
     root_free(&root);
+}
+
+#define PSP_DATA     "PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN"
+#define PSP_SETTINGS "PSP/SAVEDATA/ULUS10064SETTINGS/PARAM.SFO"
+
+static bool psp_stick_is(mem_root *root, const char *data, const char *settings) {
+    return root_holds(root, PSP_DATA, data) && root_holds(root, PSP_SETTINGS, settings);
+}
+
+static bool temp_left(mem_root *root) {
+    for (size_t i = 0; i < root->count; i++) {
+        if (strstr(root->files[i].path, "/.sigil-")) return true;
+    }
+    return false;
+}
+
+/* A restore that stopped with some files written: it names the file, hands
+ * back the state, and the next collect asks for the restore again where it
+ * would have counted the saves as changed; the next restore raises no
+ * conflict over sigil's own writes. */
+static void check_unfinished(const char *where, game *g, mem_root *root, const sigil_sync_result *newer) {
+    sigil_sync_result *w = NULL;
+    expect_rc(where, restore(g, newer, &w), SIGIL_ERR_IO);
+    if (!w || strcmp(w->problem, PSP_SETTINGS) != 0) fail(where, "problem doesn't name the file that failed");
+    if (!w || !w->state) fail(where, "no state to store");
+    if (!psp_stick_is(root, "new data", "settings")) fail(where, "the first file isn't written");
+    if (w && w->state) keep_state(g, w);
+
+    root->fail_write = 0;
+    root->fail_rename = 0;
+    sigil_sync_result *c = NULL;
+    expect_rc(where, collect(g, &c), SIGIL_OK);
+    if (!c || !c->restore_again || c->changed) fail(where, "collect doesn't ask for the restore again");
+
+    sigil_sync_result *again = NULL;
+    expect_rc(where, restore(g, newer, &again), SIGIL_OK);
+    if (!psp_stick_is(root, "new data", "new settings")) fail(where, "the restore again didn't finish");
+    if (again) keep_state(g, again);
+    sigil_sync_result *after = NULL;
+    expect_rc(where, collect(g, &after), SIGIL_OK);
+    if (!after || after->changed || after->restore_again) fail(where, "collect after the restore again");
+    sigil_sync_result_free(after);
+    sigil_sync_result_free(again);
+    sigil_sync_result_free(c);
+    sigil_sync_result_free(w);
+}
+
+/* A restore of two save folders changes both files or neither. */
+static void check_psp_all_or_nothing(void) {
+    const char *const pairs[] = {
+        "ULUS10064DATA00/PARAM.SFO", "sfo",
+        "ULUS10064DATA00/DATA.BIN", "new data",
+        "ULUS10064SETTINGS/PARAM.SFO", "new settings",
+    };
+    sigil_sync_result *newer = unit_of(pairs, 3);
+    sigil_sync_result *r = NULL, *w = NULL;
+
+    mem_root root = {0};
+    psp_stick(&root, "");
+    game g;
+    make_game(&g, &root, "ppsspp", "psp", "ULUS10064");
+    g.req.rename = root_rename;
+    expect_rc("psp staged collect", collect(&g, &r), SIGIL_OK);
+    if (r) keep_state(&g, r);
+    root.fail_write = root.writes + 2;
+    expect_rc("psp staged write fails", restore(&g, newer, &w), SIGIL_ERR_IO);
+    if (!psp_stick_is(&root, "data", "settings")) fail("psp staged write fails", "a file changed");
+    if (temp_left(&root)) fail("psp staged write fails", "a temporary file stayed");
+    if (root.renames) fail("psp staged write fails", "renamed before every file was written");
+    if (!w || strcmp(w->problem, PSP_SETTINGS) != 0) fail("psp staged write fails", "problem");
+    sigil_sync_result_free(w);
+    root.fail_write = 0;
+    w = NULL;
+    expect_rc("psp staged restore", restore(&g, newer, &w), SIGIL_OK);
+    if (!psp_stick_is(&root, "new data", "new settings") || temp_left(&root)) fail("psp staged restore", "files");
+    sigil_sync_result_free(w);
+    sigil_sync_result_free(r);
+    root_free(&root);
+
+    psp_stick(&root, "");
+    make_game(&g, &root, "ppsspp", "psp", "ULUS10064");
+    g.req.rename = root_rename;
+    r = NULL;
+    expect_rc("psp rename fails", collect(&g, &r), SIGIL_OK);
+    if (r) keep_state(&g, r);
+    root.fail_rename = 2;
+    check_unfinished("psp rename fails", &g, &root, newer);
+    if (temp_left(&root)) fail("psp rename fails", "a temporary file stayed");
+    sigil_sync_result_free(r);
+    root_free(&root);
+
+    psp_stick(&root, "");
+    make_game(&g, &root, "ppsspp", "psp", "ULUS10064");
+    r = NULL;
+    expect_rc("psp write in place fails", collect(&g, &r), SIGIL_OK);
+    if (r) keep_state(&g, r);
+    root.fail_write = root.writes + 2;
+    check_unfinished("psp write in place fails", &g, &root, newer);
+    sigil_sync_result_free(r);
+    root_free(&root);
+    unit_of_free(newer);
 }
 
 /* ---- names and the base ----------------------------------------------------------- */
@@ -2222,16 +2544,22 @@ static void check_others(void) {
     check_vita3k();
     check_rpcs3();
     check_psp();
+    check_psp_all_or_nothing();
     check_psp_game_data();
     check_skyline();
     check_peanuts();
     check_peanuts_switch2();
     check_peanuts_nested_folders();
+    check_switch_account_save_alone();
     check_switch_argosy_uploads();
     check_ryujinx();
     check_ryujinx_first_run();
     check_3ds();
     check_3ds_extdata_hex();
+    check_3ds_empty_folders();
+    check_switch_empty_folders();
+    check_hand_made_folder_entries();
+    check_empty_folders_decide_nothing();
     check_save_base();
     check_resolve();
     check_list_profiles();

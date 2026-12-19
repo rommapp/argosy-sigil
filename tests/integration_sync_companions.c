@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
-/* Stitching: a game that reads an earlier title's save gets that save on its
- * card or volume as a companion. Companion saves go on with the game's own,
- * stay out of the game's unit, and come back as the companion's own unit. */
+/* Companions on a card: a game that reads an earlier title's save carries
+ * that save in its own unit. Collect folds the companion's saves into the
+ * game's card, outside the game's identity; restore takes every id the unit
+ * holds, writing a carried save only where the card holds none of its id;
+ * and collect names the other ids on the game's own card. */
 #include "save_corpus.h"
 #include "legacy_units.h"
 #include "card_ps1.h"
-#include "card_saturn.h"
 #include <stdbool.h>
 
 #define TEST_SKIP 77
@@ -17,31 +18,35 @@ static void fail(const char *where, const char *what) {
     g_fails++;
 }
 
-static corpus_table g_psx, g_saturn;
+static corpus_table g_psx;
 
-static uint8_t *sample(const corpus_table *manifest, const char *platform, const char *id, const char *path, size_t *len) {
-    return corpus_sample(manifest, platform, id, path, len);
-}
+#define MML2 "SLUS-01334"
+#define MML1 "SLUS-00453"
+#define MMX  "SLUS-01395"
+#define MML2_CUE "Mega Man Legends 2 (USA).cue"
+#define MML2_CARD "Mega Man Legends 2 (USA).srm"
+#define MML1_CUE "Mega Man Legends (USA).cue"
+#define MML1_CARD "Mega Man Legends (USA).srm"
 
 typedef struct {
     sigil_sync_request   req;
     sigil_result         result;
-    const char          *ids[1];
+    const char          *ids[2];
     sigil_sync_companion companion;
     const char          *companion_ids[1];
+    sigil_save_option    option;
 } game;
 
-static void make_game(game *g, mem_root *root, const char *layout, const char *platform, int platform_id,
-                      const char *content, const char *id) {
+static void make_game(game *g, mem_root *root, const char *content, const char *id) {
     memset(g, 0, sizeof(*g));
     g->result.struct_version = SIGIL_RESULT_V3;
-    g->result.platform = platform_id;
+    g->result.platform = SIGIL_PLATFORM_PSX;
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", id);
     g->ids[0] = id;
-    g->req.struct_version = SIGIL_SYNC_REQUEST_V1;
+    g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
-    g->req.save.layout = layout;
-    g->req.save.platform = platform;
+    g->req.save.layout = "pcsx_rearmed";
+    g->req.save.platform = "psx";
     g->req.save.content_path = content;
     g->req.save.result = &g->result;
     g->req.save.listing = root->listing;
@@ -55,12 +60,10 @@ static void make_game(game *g, mem_root *root, const char *layout, const char *p
     g->req.write_ctx = root;
 }
 
-static void with_companion(game *g, const char *id, const sigil_sync_result *unit) {
+static void with_companion(game *g, const char *id) {
     g->companion_ids[0] = id;
     g->companion.game_ids = g->companion_ids;
     g->companion.game_id_count = 1;
-    g->companion.unit = unit ? unit->data : NULL;
-    g->companion.unit_len = unit ? unit->len : 0;
     g->req.companions = &g->companion;
     g->req.companion_count = 1;
 }
@@ -70,7 +73,12 @@ static void refresh(game *g, mem_root *root) {
     g->req.save.listing_count = root->count;
 }
 
-static size_t ps1_saves_of(const uint8_t *card, size_t len, const char *owner) {
+static void use_state(game *g, const sigil_sync_result *r) {
+    g->req.state = r ? r->state : NULL;
+    g->req.state_len = r ? r->state_len : 0;
+}
+
+static size_t saves_of(const uint8_t *card, size_t len, const char *owner) {
     sigil_card_listing *l = NULL;
     sigil_io *io = mem_root_io(card, len);
     size_t n = 0;
@@ -82,13 +90,20 @@ static size_t ps1_saves_of(const uint8_t *card, size_t len, const char *owner) {
     return n;
 }
 
-#define MML2 "SLUS-01334"
-#define MML1 "SLUS-00453"
-#define MML2_CUE "Mega Man Legends 2 (USA).cue"
-#define MML2_CARD "Mega Man Legends 2 (USA).srm"
+/* The first data byte of `owner`'s save on a raw PS1 card, or -1. */
+static int first_byte_of(const uint8_t *card, const char *owner) {
+    sigil_card_listing *l = NULL;
+    int b = -1;
+    if (sigil_ps1_card_list(card, SIGIL_CARD_FORMAT_PS1_RAW, &l) != SIGIL_OK) return -1;
+    for (size_t i = 0; i < l->entry_count && b < 0; i++) {
+        if (strcmp(l->entries[i].owner_id, owner) == 0) b = card[(size_t)l->entries[i].first_block * PS1_BLOCK_SIZE + 300];
+    }
+    sigil_card_listing_free(l);
+    return b;
+}
 
 /* Flips byte `at` of `owner`'s save data on a raw PS1 card. */
-static void flip_ps1_save(uint8_t *card, const char *owner, size_t at) {
+static void flip_save(uint8_t *card, const char *owner, size_t at) {
     sigil_card_listing *l = NULL;
     if (sigil_ps1_card_list(card, SIGIL_CARD_FORMAT_PS1_RAW, &l) != SIGIL_OK) return;
     for (size_t i = 0; i < l->entry_count; i++) {
@@ -97,434 +112,235 @@ static void flip_ps1_save(uint8_t *card, const char *owner, size_t at) {
     sigil_card_listing_free(l);
 }
 
-/* The identity collect gives `owner`'s companion saves on `root`'s game card. */
-static bool companion_identity(mem_root *root, const sigil_sync_result *state, char out[33]) {
-    game g;
-    make_game(&g, root, "pcsx_rearmed", "psx", SIGIL_PLATFORM_PSX, MML2_CUE, MML2);
-    with_companion(&g, MML1, NULL);
-    g.req.state = state->state;
-    g.req.state_len = state->state_len;
-    sigil_sync_result *c = NULL;
-    bool ok = sigil_collect(&g.req, &c) == SIGIL_OK && c->companion_count == 1;
-    if (ok) snprintf(out, 33, "%s", c->companions[0].identity_hash);
-    sigil_sync_result_free(c);
-    return ok;
+static bool other_ids_are(const sigil_sync_result *r, const char *const *ids, size_t n) {
+    if (!r || r->other_id_count != n) return false;
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(r->other_ids[i].id, ids[i]) != 0 || r->other_ids[i].saves != 1) return false;
+    }
+    return true;
 }
 
-/* A restore carrying a companion's unit replaces the companion's saves on a
- * card that already holds older ones, even when the game's own saves are
- * already there; and a companion save changed locally since the last sync
- * stops it until the user says to overwrite. */
-static void check_ps1_companion_rules(const sigil_sync_result *first, const sigil_sync_result *second) {
-    uint8_t *newer = (uint8_t *)malloc(first->len);
-    if (!newer) return;
-    memcpy(newer, first->data, first->len);
-    flip_ps1_save(newer, MML1, 300);
-    sigil_sync_result newer_unit = *first;
-    newer_unit.data = newer;
-
+/* Collect names the ids on the game's own card that are neither the game's,
+ * a disc id it passes, nor a companion's, sorted, with their save counts;
+ * on a shared card it names none. */
+static void check_other_ids(const uint8_t *card, size_t len) {
     mem_root root = {0};
+    root_put(&root, MML2_CARD, card, len);
     game g;
-    make_game(&g, &root, "pcsx_rearmed", "psx", SIGIL_PLATFORM_PSX, MML2_CUE, MML2);
-    with_companion(&g, MML1, first);
-    sigil_sync_result *placed = NULL, *again = NULL, *r = NULL;
-    char have[33] = "", want[33] = "";
-    if (sigil_restore(&g.req, second->data, second->len, &placed) != SIGIL_OK) {
-        fail("ps1 companion rules", "setup restore failed");
-        goto done;
-    }
-    refresh(&g, &root);
-    g.req.state = placed->state;
-    g.req.state_len = placed->state_len;
-    with_companion(&g, MML1, &newer_unit);
-    int writes = root.writes;
-    if (sigil_restore(&g.req, second->data, second->len, &again) != SIGIL_OK || root.writes == writes) {
-        fail("ps1 companion rules", "a newer companion unit beside an unchanged game wasn't written");
-    } else {
-        mem_file *f = root_find(&root, MML2_CARD);
-        mem_root alone = {0};
-        root_put(&alone, MML2_CARD, newer, first->len);
-        if (ps1_saves_of(f->data, f->len, MML1) != 1 || !companion_identity(&root, again, have) ||
-            !companion_identity(&alone, again, want) || strcmp(have, want) != 0) {
-            fail("ps1 companion rules", "the companion's older save wasn't replaced by its newer unit");
-        }
-        root_free(&alone);
-    }
-
-    refresh(&g, &root);
-    g.req.state = again ? again->state : NULL;
-    g.req.state_len = again ? again->state_len : 0;
-    flip_ps1_save(root_find(&root, MML2_CARD)->data, MML1, 301);
-    with_companion(&g, MML1, first);
-    writes = root.writes;
-    if (sigil_restore(&g.req, second->data, second->len, &r) != SIGIL_ERR_CONFLICT || root.writes != writes ||
-        !r || !r->conflict) {
-        fail("ps1 companion rules", "a companion save changed locally was overwritten without asking");
-    }
+    make_game(&g, &root, MML2_CUE, MML2);
+    sigil_sync_result *r = NULL;
+    static const char *const BOTH[] = { MML1, MMX }, *const MMX_ONLY[] = { MMX }, *const MML1_ONLY[] = { MML1 };
+    if (sigil_collect(&g.req, &r) != SIGIL_OK || !other_ids_are(r, BOTH, 2)) fail("other ids", "the card's other ids weren't named");
     sigil_sync_result_free(r);
     r = NULL;
-    g.req.overwrite_local = 1;
-    if (sigil_restore(&g.req, second->data, second->len, &r) != SIGIL_OK) {
-        fail("ps1 companion rules", "overwriting a changed companion save failed");
-    }
-done:
+
+    with_companion(&g, MML1);
+    if (sigil_collect(&g.req, &r) != SIGIL_OK || !other_ids_are(r, MMX_ONLY, 1)) fail("other ids", "an accepted id was named");
     sigil_sync_result_free(r);
-    sigil_sync_result_free(again);
-    sigil_sync_result_free(placed);
+    r = NULL;
+
+    g.req.companions = NULL;
+    g.req.companion_count = 0;
+    g.ids[1] = MMX;
+    g.req.game_id_count = 2;
+    if (sigil_collect(&g.req, &r) != SIGIL_OK || !other_ids_are(r, MML1_ONLY, 1)) fail("other ids", "a disc id the game passes was named");
+    sigil_sync_result_free(r);
+    r = NULL;
     root_free(&root);
-    free(newer);
-}
 
-/* PS1, ids on the card: the companion's save goes on the game's own card,
- * collect returns it as the companion's unit, and a change the game made to
- * it reads as the companion's change, not the game's. */
-static void check_ps1(void) {
-    size_t len = 0;
-    uint8_t *card = sample(&g_psx, "psx", "megaman-bad-link-mcd", NULL, &len);
-    if (!card) return;
-    mem_root src = {0};
-    root_put(&src, "Mega Man Legends (USA).srm", card, len);
-    game a, b;
-    make_game(&a, &src, "pcsx_rearmed", "psx", SIGIL_PLATFORM_PSX, "Mega Man Legends (USA).cue", MML1);
-    sigil_sync_result *first = NULL, *second = NULL;
-    sigil_collect(&a.req, &first);
-    root_free(&src);
-    root_put(&src, "Mega Man Legends 2 (USA).srm", card, len);
-    make_game(&b, &src, "pcsx_rearmed", "psx", SIGIL_PLATFORM_PSX, MML2_CUE, MML2);
-    sigil_collect(&b.req, &second);
-    if (!first || !first->data || !second || !second->data) {
-        fail("ps1 companions", "setup failed");
-    } else {
-        mem_root root = {0};
-        game g;
-        make_game(&g, &root, "pcsx_rearmed", "psx", SIGIL_PLATFORM_PSX, MML2_CUE, MML2);
-        with_companion(&g, MML1, first);
-        sigil_sync_result *r = NULL, *c = NULL;
-        if (sigil_restore(&g.req, second->data, second->len, &r) != SIGIL_OK) {
-            fail("ps1 companions", "restore with a companion failed");
-        } else {
-            mem_file *f = root_find(&root, "Mega Man Legends 2 (USA).srm");
-            if (!f || ps1_saves_of(f->data, f->len, MML1) != 1 || ps1_saves_of(f->data, f->len, MML2) != 1) {
-                fail("ps1 companions", "the card doesn't hold the game's save and the companion's");
-            }
-
-            /* A companion unit uploaded with Argosy's hardcore marker restores without it. */
-            sigil_sync_result marked = *first;
-            marked.data = with_hardcore_marker(first->data, first->len, &marked.len);
-            mem_root from_marked = {0};
-            game h;
-            make_game(&h, &from_marked, "pcsx_rearmed", "psx", SIGIL_PLATFORM_PSX, MML2_CUE, MML2);
-            with_companion(&h, MML1, &marked);
-            sigil_sync_result *m = NULL;
-            if (sigil_restore(&h.req, second->data, second->len, &m) != SIGIL_OK || !roots_same(&from_marked, &root)) {
-                fail("ps1 companions", "a companion unit with the hardcore marker restores other files");
-            }
-            sigil_sync_result_free(m);
-            root_free(&from_marked);
-            free(marked.data);
-
-            refresh(&g, &root);
-            g.req.state = r->state;
-            g.req.state_len = r->state_len;
-            g.companion.unit = NULL;
-            g.companion.unit_len = 0;
-            if (sigil_collect(&g.req, &c) != SIGIL_OK || c->changed || strcmp(c->identity_hash, second->identity_hash) != 0) {
-                fail("ps1 companions", "the companion's save went into the game's unit");
-            } else if (c->companion_count != 1 || !c->companions[0].data ||
-                       strcmp(c->companions[0].identity_hash, first->identity_hash) != 0 || c->companions[0].changed) {
-                fail("ps1 companions", "collect didn't return the companion's save as its unit");
-            }
-            sigil_sync_result_free(c);
-            c = NULL;
-
-            f = root_find(&root, "Mega Man Legends 2 (USA).srm");
-            flip_ps1_save(f->data, MML1, 300);
-            if (sigil_collect(&g.req, &c) != SIGIL_OK || c->changed || c->companion_count != 1 || !c->companions[0].changed) {
-                fail("ps1 companions", "a change to the companion's save didn't read as the companion's");
-            }
-            sigil_sync_result_free(c);
-            c = NULL;
-
-            f = root_find(&root, "Mega Man Legends 2 (USA).srm");
-            flip_ps1_save(f->data, MML2, 300);
-            sigil_sync_result *again = NULL;
-            g.req.overwrite_local = 1;
-            int writes = root.writes;
-            int rc = sigil_restore(&g.req, second->data, second->len, &again);
-            f = root_find(&root, "Mega Man Legends 2 (USA).srm");
-            if (rc != SIGIL_OK || root.writes == writes || ps1_saves_of(f->data, f->len, MML1) != 1) {
-                fail("ps1 companions", "a restore without the companion's unit dropped its save");
-            }
-            sigil_sync_result_free(again);
-        }
-        sigil_sync_result_free(r);
-        root_free(&root);
-
-        size_t full_len = 0;
-        uint8_t *full = sample(&g_psx, "psx", "xenogears-full-mcd", NULL, &full_len);
-        if (full) {
-            mem_root crowded = {0};
-            root_put(&crowded, "Mega Man Legends 2 (USA).srm", full, full_len);
-            game h;
-            make_game(&h, &crowded, "pcsx_rearmed", "psx", SIGIL_PLATFORM_PSX, MML2_CUE, MML2);
-            with_companion(&h, MML1, first);
-            h.req.overwrite_local = 1;
-            r = NULL;
-            sigil_card_listing *game_saves = NULL, *on_full = NULL;
-            bool listed = sigil_ps1_card_list(second->data, SIGIL_CARD_FORMAT_PS1_RAW, &game_saves) == SIGIL_OK &&
-                          game_saves->entry_count == 1 &&
-                          sigil_ps1_card_list(full, SIGIL_CARD_FORMAT_PS1_RAW, &on_full) == SIGIL_OK;
-            if (sigil_restore(&h.req, second->data, second->len, &r) != SIGIL_ERR_NO_SPACE || !r || crowded.writes != 0) {
-                fail("ps1 companions", "a full card took the saves");
-            } else if (!listed || strcmp(r->problem, game_saves->entries[0].name) != 0 ||
-                       r->blocks_short != game_saves->entries[0].blocks - on_full->free_blocks) {
-                fail("ps1 companions", "a full card didn't name the save that overflowed and its exact shortfall");
-            }
-            sigil_card_listing_free(game_saves);
-            sigil_card_listing_free(on_full);
-            sigil_sync_result_free(r);
-            root_free(&crowded);
-            free(full);
-        }
-        check_ps1_companion_rules(first, second);
+    mem_root shared = {0};
+    root_put(&shared, "pcsx-card1.mcd", card, len);
+    make_game(&g, &shared, MML2_CUE, MML2);
+    g.option.key = "pcsx_rearmed_memcard1";
+    g.option.value = "shared";
+    g.req.save.options = &g.option;
+    g.req.save.option_count = 1;
+    if (sigil_collect(&g.req, &r) != SIGIL_OK || !r->data || r->other_id_count != 0) {
+        fail("other ids", "ids on a shared card were named");
     }
-    sigil_sync_result_free(first);
-    sigil_sync_result_free(second);
-    root_free(&src);
-    free(card);
+    sigil_sync_result_free(r);
+    root_free(&shared);
 }
 
-/* A volume with one .BUP, written raw. */
-static uint8_t *volume_with(const char *bup_id, const char *bup_path, size_t *len) {
-    size_t bup_len = 0;
-    uint8_t *bup = sample(&g_saturn, "saturn", bup_id, bup_path, &bup_len);
-    sigil_saturn_volume v;
-    sigil_bram_storage raw;
-    memset(&raw, 0, sizeof(raw));
-    raw.filler = -1;
-    uint8_t *out = NULL;
-    if (bup && sigil_saturn_volume_format(&v, SATURN_INTERNAL_SIZE, &raw) == SIGIL_OK) {
-        if (sigil_saturn_inject(&v, bup, bup_len) != SIGIL_OK || sigil_saturn_volume_write(&v, &out, len) != SIGIL_OK) out = NULL;
-        sigil_saturn_volume_free(&v);
-    }
-    free(bup);
-    return out;
-}
-
-static size_t volume_names(const uint8_t *data, size_t len, const char *name) {
-    sigil_card_listing *l = NULL;
-    sigil_io *io = mem_root_io(data, len);
-    size_t n = 0;
-    if (sigil_card_list(io, &l) == SIGIL_OK) {
-        for (size_t i = 0; i < l->entry_count; i++) n += strcmp(l->entries[i].name, name) == 0;
-    }
-    sigil_card_listing_free(l);
-    sigil_io_close(io);
-    return n;
-}
-
-/* `vol` with one data byte of the save named `name` flipped: a newer save. */
-static void flip_saturn_save(uint8_t *vol, size_t len, const char *name) {
-    sigil_card_listing *l = NULL;
-    sigil_io *io = mem_root_io(vol, len);
-    if (sigil_card_list(io, &l) == SIGIL_OK) {
-        for (size_t i = 0; i < l->entry_count; i++) {
-            if (strncmp(l->entries[i].name, name, strlen(name)) == 0) vol[(size_t)l->entries[i].first_block * 64 + 0x10] ^= 0x01;
-        }
-    }
-    sigil_card_listing_free(l);
-    sigil_io_close(io);
-}
-
-/* A Saturn volume holding `base` (a volume) with the saves of each BUP sample injected. */
-static uint8_t *volume_adding(const uint8_t *base, size_t base_len, const char *const *bup_ids, size_t n, size_t *len) {
-    sigil_saturn_volume v;
-    sigil_io *io = mem_root_io(base, base_len);
-    uint8_t *out = NULL;
-    bool ok = sigil_saturn_volume_load(io, &v) == SIGIL_OK;
-    sigil_io_close(io);
-    for (size_t i = 0; ok && i < n; i++) {
-        size_t bup_len = 0;
-        uint8_t *bup = sample(&g_saturn, "saturn", bup_ids[i], NULL, &bup_len);
-        ok = bup && sigil_saturn_inject(&v, bup, bup_len) == SIGIL_OK;
-        free(bup);
-    }
-    if (ok && sigil_saturn_volume_write(&v, &out, len) != SIGIL_OK) out = NULL;
-    if (ok || out) sigil_saturn_volume_free(&v);
-    return out;
-}
-
-static sigil_sync_result *collect_per_game(const uint8_t *vol, size_t len, const char *stem, const char *id) {
+/* Collect carries the companion's save on the game's card, outside its
+ * identity and `changed`; a change to the carried save changes the unit but
+ * not the game's identity. */
+static void check_collect(const uint8_t *card, size_t len, sigil_sync_result **carrying, sigil_sync_result **alone) {
     mem_root root = {0};
-    char path[256], content[256];
-    snprintf(path, sizeof(path), "%s.srm", stem);
-    snprintf(content, sizeof(content), "%s.cue", stem);
-    root_put(&root, path, vol, len);
+    root_put(&root, MML2_CARD, card, len);
     game g;
-    make_game(&g, &root, "mednafen_saturn", "saturn", 0, content, id);
-    sigil_sync_result *r = NULL;
-    sigil_collect(&g.req, &r);
+    make_game(&g, &root, MML2_CUE, MML2);
+    sigil_collect(&g.req, alone);
+    with_companion(&g, MML1);
+    sigil_sync_result *changed = NULL;
+    if (!*alone || !(*alone)->data || sigil_collect(&g.req, carrying) != SIGIL_OK || !(*carrying)->data) {
+        fail("companion collect", "setup failed");
+    } else if (saves_of((*carrying)->data, (*carrying)->len, MML1) != 1 || saves_of((*carrying)->data, (*carrying)->len, MML2) != 1 ||
+               saves_of((*carrying)->data, (*carrying)->len, MMX) != 0) {
+        fail("companion collect", "the unit isn't the game's save with the companion's beside it");
+    } else if (strcmp((*carrying)->identity_hash, (*alone)->identity_hash) != 0) {
+        fail("companion collect", "the carried save went into the game's identity");
+    } else {
+        use_state(&g, *carrying);
+        flip_save(root_find(&root, MML2_CARD)->data, MML1, 300);
+        if (sigil_collect(&g.req, &changed) != SIGIL_OK || changed->changed ||
+            strcmp(changed->content_hash, (*carrying)->content_hash) == 0) {
+            fail("companion collect", "a change to the carried save read as the game's, or left the unit as it was");
+        }
+    }
+    sigil_sync_result_free(changed);
     root_free(&root);
-    return r;
 }
 
-/* RomM's merge for a client without sigil, with a companion: the client
- * sends its shared volume, the server collects it once with no state, then
- * restores the game's unit with the companion's into it, unmanaged. Both
- * saves come out new, and a third game's save stays as it was. */
-static void check_saturn_shared_server_merge(void) {
-    size_t own_len = 0;
-    uint8_t *own = sample(&g_saturn, "saturn", "rayman-bkr-bcr", "Rayman (USA) (R2)-internal.bkr", &own_len);
-    if (!own) { fail("saturn shared merge", "setup failed"); return; }
-    static const char *const OLD[] = { "three-dirty-dwarves-bup", "pandra-zwei-bup" };
-    size_t sent_len = 0, dwarves_len = 0;
-    uint8_t *sent = volume_adding(own, own_len, OLD, 2, &sent_len);
-    uint8_t *dwarves_vol = volume_with("three-dirty-dwarves-bup", NULL, &dwarves_len);
-    if (!sent || !dwarves_vol) { fail("saturn shared merge", "setup failed"); free(own); free(sent); free(dwarves_vol); return; }
-
-    flip_saturn_save(own, own_len, "RAYMAN");
-    flip_saturn_save(dwarves_vol, dwarves_len, "THREE_DIRTY");
-    sigil_sync_result *rayman = collect_per_game(own, own_len, "Rayman (USA) (R2)", "T-17701G");
-    sigil_sync_result *dwarves = collect_per_game(dwarves_vol, dwarves_len, "Three Dirty Dwarves (USA)", "T-30401H");
-
-    static const sigil_save_option SHARED[] = {
-        { "beetle_saturn_save_method", "mednafen" }, { "beetle_saturn_shared_int", "enabled" },
-    };
-    mem_root server = {0};
-    root_put(&server, "mednafen_saturn_libretro_shared.bkr", sent, sent_len);
+/* Restore takes every id the unit holds, whatever companions the request
+ * lists: a carried save goes on a card holding none of its id, never over
+ * one that holds that id, never into the conflict check, and a restore
+ * carrying no save of the game is refused. */
+static void check_restore(const sigil_sync_result *carrying, const sigil_sync_result *alone) {
+    mem_root empty = {0};
     game g;
-    make_game(&g, &server, "mednafen_saturn", "saturn", 0, "Rayman (USA) (R2).cue", "T-17701G");
-    g.req.save.options = SHARED;
-    g.req.save.option_count = 2;
-    g.req.mode = SIGIL_SYNC_UNMANAGED;
-    with_companion(&g, "T-30401H", NULL);
-    sigil_sync_result *seen = NULL, *w = NULL, *back = NULL;
-    int rc_seen = sigil_collect(&g.req, &seen);
-    with_companion(&g, "T-30401H", dwarves);
-    g.req.state = seen ? seen->state : NULL;
-    g.req.state_len = seen ? seen->state_len : 0;
-    g.req.overwrite_local = 1;
-    int rc = rayman && dwarves ? sigil_restore(&g.req, rayman->data, rayman->len, &w) : -1;
-    if (rc_seen != SIGIL_OK || rc != SIGIL_OK) {
-        char what[96];
-        snprintf(what, sizeof(what), "collect %d, restore %d (%s)", rc_seen, rc, w ? w->problem : "");
-        fail("saturn shared merge", what);
+    make_game(&g, &empty, MML2_CUE, MML2);
+    with_companion(&g, MMX);
+    sigil_sync_result *r = NULL, *back = NULL;
+    if (sigil_restore(&g.req, carrying->data, carrying->len, &r) != SIGIL_OK) {
+        fail("companion restore", "restore of a carrying unit failed");
     } else {
-        refresh(&g, &server);
-        with_companion(&g, "T-30401H", NULL);
-        g.req.state = w->state;
-        g.req.state_len = w->state_len;
-        mem_file *f = root_find(&server, "mednafen_saturn_libretro_shared.bkr");
-        if (sigil_collect(&g.req, &back) != SIGIL_OK || strcmp(back->identity_hash, rayman->identity_hash) != 0 ||
-            back->companion_count != 1 || strcmp(back->companions[0].identity_hash, dwarves->identity_hash) != 0) {
-            fail("saturn shared merge", "the game's or the companion's save isn't the new one");
+        mem_file *f = root_find(&empty, MML2_CARD);
+        if (!f || saves_of(f->data, f->len, MML1) != 1 || saves_of(f->data, f->len, MML2) != 1) {
+            fail("companion restore", "the carried save didn't go on a card holding none of its id");
         }
-        if (!f || volume_names(f->data, f->len, "PANDRA_ZWEI") != 1) fail("saturn shared merge", "a third game's save went");
+        if (strcmp(r->identity_hash, alone->identity_hash) != 0) fail("companion restore", "the carried save went into the identity");
+        g.req.companions = NULL;
+        g.req.companion_count = 0;
+        refresh(&g, &empty);
+        use_state(&g, r);
+        if (sigil_collect(&g.req, &back) != SIGIL_OK || back->changed || strcmp(back->identity_hash, alone->identity_hash) != 0 ||
+            saves_of(back->data, back->len, MML1) != 0) {
+            fail("companion restore", "the carried save came back in a unit collected without the companion");
+        }
     }
     sigil_sync_result_free(back);
-    sigil_sync_result_free(w);
-    sigil_sync_result_free(seen);
-    sigil_sync_result_free(rayman);
-    sigil_sync_result_free(dwarves);
-    root_free(&server);
-    free(own);
-    free(sent);
-    free(dwarves_vol);
-}
+    sigil_sync_result_free(r);
+    root_free(&empty);
 
-/* Saturn, no ids: the companion's save goes on the game's own per-game
- * volume, and collect still tells it apart by the owner restore recorded. */
-static void check_saturn(void) {
-    size_t own_len = 0, other_len = 0;
-    uint8_t *own = sample(&g_saturn, "saturn", "rayman-bkr-bcr", "Rayman (USA) (R2)-internal.bkr", &own_len);
-    uint8_t *other = volume_with("three-dirty-dwarves-bup", NULL, &other_len);
-    if (!own || !other) { free(own); free(other); fail("saturn companions", "setup failed"); return; }
-    mem_root a_root = {0}, b_root = {0};
-    root_put(&a_root, "Three Dirty Dwarves (USA).srm", other, other_len);
-    root_put(&b_root, "Rayman (USA) (R2).srm", own, own_len);
-    game a, b;
-    make_game(&a, &a_root, "mednafen_saturn", "saturn", 0, "Three Dirty Dwarves (USA).cue", "T-30401H");
-    make_game(&b, &b_root, "mednafen_saturn", "saturn", 0, "Rayman (USA) (R2).cue", "T-17701G");
-    sigil_sync_result *dwarves = NULL, *rayman = NULL;
-    sigil_collect(&a.req, &dwarves);
-    sigil_collect(&b.req, &rayman);
-    if (!dwarves || !dwarves->data || !rayman || !rayman->data) {
-        fail("saturn companions", "setup collect failed");
+    uint8_t *mine = (uint8_t *)malloc(carrying->len);
+    if (!mine) return;
+    memcpy(mine, carrying->data, carrying->len);
+    flip_save(mine, MML1, 300);
+    flip_save(mine, MML2, 300);
+    mem_root held = {0};
+    root_put(&held, MML2_CARD, mine, carrying->len);
+    make_game(&g, &held, MML2_CUE, MML2);
+    with_companion(&g, MML1);
+    sigil_sync_result *seen = NULL;
+    sigil_collect(&g.req, &seen);
+    use_state(&g, seen);
+    flip_save(root_find(&held, MML2_CARD)->data, MML1, 301);
+    int kept = first_byte_of(root_find(&held, MML2_CARD)->data, MML1);
+    r = NULL;
+    if (sigil_restore(&g.req, carrying->data, carrying->len, &r) != SIGIL_OK) {
+        fail("companion restore", "a carried save changed locally stopped the restore");
     } else {
-        mem_root root = {0};
-        game g;
-        make_game(&g, &root, "mednafen_saturn", "saturn", 0, "Rayman (USA) (R2).cue", "T-17701G");
-        with_companion(&g, "T-30401H", dwarves);
-        sigil_sync_result *r = NULL, *c = NULL;
-        if (sigil_restore(&g.req, rayman->data, rayman->len, &r) != SIGIL_OK) {
-            fail("saturn companions", "restore with a companion failed");
-        } else {
-            mem_file *f = root_find(&root, "Rayman (USA) (R2).srm");
-            if (!f || volume_names(f->data, f->len, "THREE_DIRTY") != 1 || volume_names(f->data, f->len, "RAYMAN_NTS1") != 1) {
-                fail("saturn companions", "the volume doesn't hold the game's save and the companion's");
-            }
-            refresh(&g, &root);
-            g.req.state = r->state;
-            g.req.state_len = r->state_len;
-            g.companion.unit = NULL;
-            g.companion.unit_len = 0;
-            if (sigil_collect(&g.req, &c) != SIGIL_OK || strcmp(c->identity_hash, rayman->identity_hash) != 0 ||
-                c->companion_count != 1 || strcmp(c->companions[0].identity_hash, dwarves->identity_hash) != 0) {
-                fail("saturn companions", "collect didn't split the game's save from the companion's");
-            }
-            sigil_sync_result_free(c);
+        mem_file *f = root_find(&held, MML2_CARD);
+        if (first_byte_of(f->data, MML1) != kept) fail("companion restore", "a carried save went over the card's own save of that id");
+        if (first_byte_of(f->data, MML2) != first_byte_of(carrying->data, MML2)) fail("companion restore", "the game's save wasn't replaced");
+    }
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(seen);
+    root_free(&held);
+    free(mine);
 
-            sigil_sync_result *again = NULL;
-            f = root_find(&root, "Rayman (USA) (R2).srm");
-            sigil_card_listing *l = NULL;
-            sigil_io *io = mem_root_io(f->data, f->len);
-            if (sigil_card_list(io, &l) == SIGIL_OK) {
-                for (size_t i = 0; i < l->entry_count; i++) {
-                    if (strncmp(l->entries[i].name, "RAYMAN", 6) == 0) {
-                        f->data[(size_t)l->entries[i].first_block * 64 + 0x10] ^= 0x01;
-                    }
-                }
-            }
-            sigil_card_listing_free(l);
-            sigil_io_close(io);
-            g.req.overwrite_local = 1;
-            int writes = root.writes;
-            int rc = sigil_restore(&g.req, rayman->data, rayman->len, &again);
-            f = root_find(&root, "Rayman (USA) (R2).srm");
-            if (rc != SIGIL_OK || root.writes == writes || volume_names(f->data, f->len, "THREE_DIRTY") != 1) {
-                fail("saturn companions", "a restore without the companion's unit dropped its save");
-            }
-            sigil_sync_result_free(again);
+    uint8_t *theirs = (uint8_t *)malloc(PS1_CARD_SIZE);
+    if (theirs) {
+        sigil_ps1_format(theirs);
+        mem_root other = {0};
+        root_put(&other, MML1_CARD, theirs, PS1_CARD_SIZE);
+        make_game(&g, &other, MML1_CUE, "SLUS-99999");
+        r = NULL;
+        if (sigil_restore(&g.req, carrying->data, carrying->len, &r) != SIGIL_ERR_NOT_FOUND || other.writes != 0) {
+            fail("companion restore", "a unit holding none of the game's saves was restored");
         }
         sigil_sync_result_free(r);
-        root_free(&root);
+        root_free(&other);
     }
-    sigil_sync_result_free(dwarves);
-    sigil_sync_result_free(rayman);
-    root_free(&a_root);
-    root_free(&b_root);
-    free(own);
-    free(other);
+    free(theirs);
+}
+
+/* A unit uploaded for the companion under its own title before 2.0 holds its
+ * saves alone, and restores as that title's own unit. */
+static void check_companion_unit_from_before(const uint8_t *card, size_t len) {
+    mem_root src = {0};
+    root_put(&src, MML1_CARD, card, len);
+    game a;
+    make_game(&a, &src, MML1_CUE, MML1);
+    sigil_sync_result *unit = NULL, *r = NULL;
+    mem_root root = {0};
+    if (sigil_collect(&a.req, &unit) != SIGIL_OK || !unit->data || saves_of(unit->data, unit->len, MML1) != 1 ||
+        saves_of(unit->data, unit->len, MML2) != 0) {
+        fail("companion unit from before", "setup failed");
+    } else {
+        game g;
+        make_game(&g, &root, MML1_CUE, MML1);
+        mem_file *f = NULL;
+        if (sigil_restore(&g.req, unit->data, unit->len, &r) != SIGIL_OK || !(f = root_find(&root, MML1_CARD)) ||
+            saves_of(f->data, f->len, MML1) != 1 || strcmp(r->identity_hash, unit->identity_hash) != 0) {
+            fail("companion unit from before", "a companion's own unit didn't restore under its own title");
+        }
+    }
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(unit);
+    root_free(&root);
+    root_free(&src);
+}
+
+/* A full card refuses a unit whose game save and carried save don't fit,
+ * writing nothing. */
+static void check_full_card(const sigil_sync_result *carrying) {
+    size_t full_len = 0;
+    uint8_t *full = corpus_sample(&g_psx, "psx", "xenogears-full-mcd", NULL, &full_len);
+    if (!full) return;
+    mem_root crowded = {0};
+    root_put(&crowded, MML2_CARD, full, full_len);
+    game g;
+    make_game(&g, &crowded, MML2_CUE, MML2);
+    g.req.overwrite_local = 1;
+    sigil_sync_result *r = NULL;
+    if (sigil_restore(&g.req, carrying->data, carrying->len, &r) != SIGIL_ERR_NO_SPACE || !r || !r->problem[0] ||
+        crowded.writes != 0) {
+        fail("companion full card", "a full card took the saves");
+    }
+    sigil_sync_result_free(r);
+    root_free(&crowded);
+    free(full);
 }
 
 int main(void) {
     char path[1024];
-    if (corpus_platform_path("psx", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_psx) != 0 ||
-        corpus_platform_path("saturn", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_saturn) != 0) {
-        fprintf(stderr, "SKIP: manifests missing\n");
+    if (corpus_platform_path("psx", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_psx) != 0) {
+        fprintf(stderr, "SKIP: manifest missing\n");
         return TEST_SKIP;
     }
-    if (!corpus_present(&g_psx, "psx", "megaman-bad-link-mcd") || !corpus_present(&g_saturn, "saturn", "rayman-bkr-bcr")) {
+    if (!corpus_present(&g_psx, "psx", "megaman-bad-link-mcd")) {
         fprintf(stderr, "SKIP: samples missing\n");
+        corpus_free(&g_psx);
         return TEST_SKIP;
     }
-
-    check_ps1();
-    check_saturn();
-    check_saturn_shared_server_merge();
-
+    size_t len = 0;
+    uint8_t *card = corpus_sample(&g_psx, "psx", "megaman-bad-link-mcd", NULL, &len);
+    sigil_sync_result *carrying = NULL, *alone = NULL;
+    if (card) {
+        check_other_ids(card, len);
+        check_collect(card, len, &carrying, &alone);
+        if (carrying && alone && carrying->data && alone->data) {
+            check_restore(carrying, alone);
+            check_full_card(carrying);
+        }
+        check_companion_unit_from_before(card, len);
+    }
+    sigil_sync_result_free(carrying);
+    sigil_sync_result_free(alone);
+    free(card);
     corpus_free(&g_psx);
-    corpus_free(&g_saturn);
     printf("companion sync: %d failures\n", g_fails);
     return corpus_exit(g_fails);
 }

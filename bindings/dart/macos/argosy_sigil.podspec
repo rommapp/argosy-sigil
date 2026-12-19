@@ -4,9 +4,12 @@
 # repository around it, so a script phase builds sigil's static libraries
 # with CMake (on the PATH, or from Homebrew) before the framework links them.
 # The framework exports sigil's C API, which the Dart code opens.
+require 'yaml'
+pubspec = YAML.load_file(File.join(__dir__, '..', 'pubspec.yaml'))
+
 Pod::Spec.new do |s|
   s.name             = 'argosy_sigil'
-  s.version          = '1.0.0'
+  s.version          = pubspec['version']
   s.summary          = 'Identifies games from their ROMs and moves their saves for RomM clients.'
   s.homepage         = 'https://github.com/rommapp/argosy-sigil'
   s.license          = { :type => 'MPL-2.0', :file => '../../../LICENSE' }

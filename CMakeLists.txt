@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 cmake_minimum_required(VERSION 3.16)
-project(sigil VERSION 1.0.0 LANGUAGES C)
+project(sigil VERSION 2.0.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -144,6 +144,7 @@ set(SIGIL_SOURCES
     src/switch_xci.c
     src/switch_nca.c
     src/switch_cnmt.c
+    src/switch_control.c
     src/switch_ticket.c
     src/io_file.c
     src/io_chd.c
@@ -166,6 +167,7 @@ set(SIGIL_SOURCES
     src/save_layout.c
     src/save_unit.c
     src/save_profiles.c
+    src/save_folder.c
     src/card.c
     src/card_ps1.c
     src/card_ps2.c
@@ -181,6 +183,7 @@ set(SIGIL_SOURCES
     src/sync_kind_sega.c
     src/sync_kind_gamecube.c
     src/sync_units.c
+    src/sync_stage.c
     src/sync_cards.c
     src/sync_folder_cards.c
     src/sync_volumes.c

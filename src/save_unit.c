@@ -388,6 +388,8 @@ static bool expand_template(const expand_ctx *ctx, const char *template_, char *
 /* ---- listing --------------------------------------------------------------- */
 
 bool sigil_save_listed(const sigil_save_request *req, const char *path) {
+    size_t n = strlen(path);
+    if (n && path[n - 1] == '/') return false;
     for (size_t i = 0; i < req->listing_count; i++) {
         if (req->listing[i] && strcmp(req->listing[i], path) == 0) return true;
     }
@@ -438,6 +440,24 @@ static bool glob_match(const char *pattern, const char *path) {
     return *path == *pattern && glob_match(pattern + 1, path + 1);
 }
 
+/* The path of the shared file `ls`, when the request's options apply it. */
+static bool applicable_shared_path(const sigil_save_request *req, const expand_ctx *ctx,
+                                   const sigil_layout_shared *ls, char out[SIGIL_SAVE_PATH_MAX]) {
+    return shared_applies(req, ls) && expand_template(ctx, ls->template_, out, SIGIL_SAVE_PATH_MAX);
+}
+
+/* Whether `path` is a file every game shares under the request's options. A
+ * member template can expand to one when the content's stem spells a shared
+ * file's name; that file stays shared. */
+static bool shared_path(const sigil_layout *layout, const sigil_save_request *req, const expand_ctx *ctx,
+                        const char *path) {
+    char shared[SIGIL_SAVE_PATH_MAX];
+    for (size_t i = 0; i < layout->shared_count; i++) {
+        if (applicable_shared_path(req, ctx, &layout->shared[i], shared) && strcmp(shared, path) == 0) return true;
+    }
+    return false;
+}
+
 static bool member_added(const unit_builder *b, const char *path) {
     for (size_t i = 0; i < b->member_count; i++) {
         if (strcmp(b->members[i].path, path) == 0) return true;
@@ -448,13 +468,13 @@ static bool member_added(const unit_builder *b, const char *path) {
 /* Every listed file a template with '*' names. With none listed, the file
  * `new_name` spells in full is expected; a name sigil can't spell has no
  * file to expect. */
-static void add_matching_members(unit_builder *b, const sigil_save_request *req, const expand_ctx *ctx,
-                                 const char *pattern, const char *new_name, int role) {
+static void add_matching_members(unit_builder *b, const sigil_layout *layout, const sigil_save_request *req,
+                                 const expand_ctx *ctx, const char *pattern, const char *new_name, int role) {
     char entry[SIGIL_SAVE_ENTRY_MAX];
     bool matched = false;
     for (size_t i = 0; i < req->listing_count; i++) {
         const char *path = req->listing[i];
-        if (!path || !glob_match(pattern, path)) continue;
+        if (!path || !glob_match(pattern, path) || shared_path(layout, req, ctx, path)) continue;
         matched = true;
         if (member_added(b, path)) continue;
         file_entry_name(path, entry, sizeof(entry));
@@ -462,6 +482,7 @@ static void add_matching_members(unit_builder *b, const sigil_save_request *req,
     }
     char path[SIGIL_SAVE_PATH_MAX];
     if (matched || !new_name || !expand_template(ctx, new_name, path, sizeof(path))) return;
+    if (shared_path(layout, req, ctx, path)) return;
     file_entry_name(path, entry, sizeof(entry));
     add_member(b, path, entry, role, 0);
 }
@@ -477,9 +498,10 @@ static int collect(const sigil_layout *layout, const sigil_save_request *req,
         if (!expand_template(ctx, lm->template_, path, sizeof(path))) continue;
 
         if (strchr(path, '*')) {
-            add_matching_members(b, req, ctx, path, lm->new_name, lm->role);
+            add_matching_members(b, layout, req, ctx, path, lm->new_name, lm->role);
             continue;
         }
+        if (shared_path(layout, req, ctx, path)) continue;
 
         file_entry_name(path, entry, sizeof(entry));
         if (sigil_save_listed(req, path)) {
@@ -492,10 +514,7 @@ static int collect(const sigil_layout *layout, const sigil_save_request *req,
     }
 
     for (size_t i = 0; i < layout->shared_count; i++) {
-        const sigil_layout_shared *ls = &layout->shared[i];
-        if (!shared_applies(req, ls)) continue;
-        if (!expand_template(ctx, ls->template_, path, sizeof(path))) continue;
-        if (!sigil_save_listed(req, path)) continue;
+        if (!applicable_shared_path(req, ctx, &layout->shared[i], path) || !sigil_save_listed(req, path)) continue;
         if (b->unkeyed_count >= UNIT_MAX_UNKEYED) break;
         strncpy(b->unkeyed[b->unkeyed_count], path, SIGIL_SAVE_PATH_MAX - 1);
         b->unkeyed[b->unkeyed_count][SIGIL_SAVE_PATH_MAX - 1] = '\0';
@@ -789,10 +808,8 @@ size_t sigil_save_shared_paths(const sigil_save_request *req, char (*out)[SIGIL_
     const sigil_layout *layout = sigil_layout_find(req->layout, req->platform);
     size_t n = 0;
     for (size_t i = 0; i < layout->shared_count && n < cap; i++) {
-        const sigil_layout_shared *ls = &layout->shared[i];
-        if (!shared_applies(req, ls)) continue;
-        if (!expand_template(&ctx, ls->template_, out[n], SIGIL_SAVE_PATH_MAX)) continue;
-        if (devices) devices[n] = ls->device;
+        if (!applicable_shared_path(req, &ctx, &layout->shared[i], out[n])) continue;
+        if (devices) devices[n] = layout->shared[i].device;
         n++;
     }
     return n;
@@ -896,7 +913,7 @@ int sigil_save_volume_targets(const sigil_save_request *req, sigil_volume_target
             if (found && !found_present) continue;
             found = true;
             snprintf(t->path, sizeof(t->path), "%s", path);
-            t->per_game = true;
+            t->per_game = !shared_path(layout, req, &ctx, path);
             t->form = lm->form;
             t->new_size = new_file_size(req, lm->template_, lm->new_size);
         }
@@ -909,8 +926,7 @@ int sigil_save_volume_targets(const sigil_save_request *req, sigil_volume_target
         for (size_t i = 0; i < layout->shared_count && !found; i++) {
             const sigil_layout_shared *ls = &layout->shared[i];
             char path[SIGIL_SAVE_PATH_MAX];
-            if (ls->device != device || !shared_applies(req, ls)) continue;
-            if (!expand_template(&ctx, ls->template_, path, sizeof(path))) continue;
+            if (ls->device != device || !applicable_shared_path(req, &ctx, ls, path)) continue;
             candidates++;
             bool here = sigil_save_listed(req, path);
             if (here) {

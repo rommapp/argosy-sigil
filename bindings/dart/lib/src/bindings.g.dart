@@ -48,6 +48,48 @@ class SigilBindings {
       int Function(ffi.Pointer<ffi.Char>, int, ffi.Pointer<sigil_options>,
           ffi.Pointer<sigil_result>)>();
 
+  int sigil_extract_discs(
+    ffi.Pointer<ffi.Char> path,
+    int hint,
+    ffi.Pointer<sigil_options> opts,
+    ffi.Pointer<ffi.Pointer<sigil_result>> out,
+    ffi.Pointer<ffi.Size> count,
+  ) {
+    return _sigil_extract_discs(
+      path,
+      hint,
+      opts,
+      out,
+      count,
+    );
+  }
+
+  late final _sigil_extract_discsPtr = _lookup<
+      ffi.NativeFunction<
+          ffi.Int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.UnsignedInt,
+              ffi.Pointer<sigil_options>,
+              ffi.Pointer<ffi.Pointer<sigil_result>>,
+              ffi.Pointer<ffi.Size>)>>('sigil_extract_discs');
+  late final _sigil_extract_discs = _sigil_extract_discsPtr.asFunction<
+      int Function(ffi.Pointer<ffi.Char>, int, ffi.Pointer<sigil_options>,
+          ffi.Pointer<ffi.Pointer<sigil_result>>, ffi.Pointer<ffi.Size>)>();
+
+  void sigil_discs_free(
+    ffi.Pointer<sigil_result> discs,
+  ) {
+    return _sigil_discs_free(
+      discs,
+    );
+  }
+
+  late final _sigil_discs_freePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<sigil_result>)>>(
+          'sigil_discs_free');
+  late final _sigil_discs_free = _sigil_discs_freePtr
+      .asFunction<void Function(ffi.Pointer<sigil_result>)>();
+
   int sigil_extract_from_io(
     ffi.Pointer<sigil_io> io,
     ffi.Pointer<ffi.Char> filename_hint,
@@ -694,6 +736,67 @@ class SigilBindings {
       int Function(ffi.Pointer<ffi.Char>, int, ffi.Pointer<ffi.Uint8>, int,
           ffi.Pointer<ffi.Char>)>();
 
+  int sigil_save_folder_open(
+    ffi.Pointer<ffi.Char> root,
+    ffi.Pointer<sigil_save_request> req,
+    ffi.Pointer<ffi.Pointer<sigil_save_folder>> out,
+  ) {
+    return _sigil_save_folder_open(
+      root,
+      req,
+      out,
+    );
+  }
+
+  late final _sigil_save_folder_openPtr = _lookup<
+          ffi.NativeFunction<
+              ffi.Int Function(
+                  ffi.Pointer<ffi.Char>,
+                  ffi.Pointer<sigil_save_request>,
+                  ffi.Pointer<ffi.Pointer<sigil_save_folder>>)>>(
+      'sigil_save_folder_open');
+  late final _sigil_save_folder_open = _sigil_save_folder_openPtr.asFunction<
+      int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<sigil_save_request>,
+          ffi.Pointer<ffi.Pointer<sigil_save_folder>>)>();
+
+  int sigil_sync_folder_open(
+    ffi.Pointer<ffi.Char> root,
+    ffi.Pointer<sigil_sync_request> req,
+    ffi.Pointer<ffi.Pointer<sigil_save_folder>> out,
+  ) {
+    return _sigil_sync_folder_open(
+      root,
+      req,
+      out,
+    );
+  }
+
+  late final _sigil_sync_folder_openPtr = _lookup<
+          ffi.NativeFunction<
+              ffi.Int Function(
+                  ffi.Pointer<ffi.Char>,
+                  ffi.Pointer<sigil_sync_request>,
+                  ffi.Pointer<ffi.Pointer<sigil_save_folder>>)>>(
+      'sigil_sync_folder_open');
+  late final _sigil_sync_folder_open = _sigil_sync_folder_openPtr.asFunction<
+      int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<sigil_sync_request>,
+          ffi.Pointer<ffi.Pointer<sigil_save_folder>>)>();
+
+  void sigil_save_folder_free(
+    ffi.Pointer<sigil_save_folder> folder,
+  ) {
+    return _sigil_save_folder_free(
+      folder,
+    );
+  }
+
+  late final _sigil_save_folder_freePtr = _lookup<
+          ffi
+          .NativeFunction<ffi.Void Function(ffi.Pointer<sigil_save_folder>)>>(
+      'sigil_save_folder_free');
+  late final _sigil_save_folder_free = _sigil_save_folder_freePtr
+      .asFunction<void Function(ffi.Pointer<sigil_save_folder>)>();
+
   ffi.Pointer<ffi.Char> sigil_strerror(
     int code,
   ) {
@@ -1175,6 +1278,22 @@ typedef Dartsigil_save_write_from_fnFunction = int Function(
     ffi.Pointer<sigil_io> src);
 typedef sigil_save_write_from_fn
     = ffi.Pointer<ffi.NativeFunction<sigil_save_write_from_fnFunction>>;
+typedef sigil_save_rename_fnFunction = ffi.Int Function(
+    ffi.Pointer<ffi.Void> ctx,
+    ffi.Pointer<ffi.Char> from,
+    ffi.Pointer<ffi.Char> to);
+typedef Dartsigil_save_rename_fnFunction = int Function(
+    ffi.Pointer<ffi.Void> ctx,
+    ffi.Pointer<ffi.Char> from,
+    ffi.Pointer<ffi.Char> to);
+typedef sigil_save_rename_fn
+    = ffi.Pointer<ffi.NativeFunction<sigil_save_rename_fnFunction>>;
+typedef sigil_save_make_dir_fnFunction = ffi.Int Function(
+    ffi.Pointer<ffi.Void> ctx, ffi.Pointer<ffi.Char> relative_path);
+typedef Dartsigil_save_make_dir_fnFunction = int Function(
+    ffi.Pointer<ffi.Void> ctx, ffi.Pointer<ffi.Char> relative_path);
+typedef sigil_save_make_dir_fn
+    = ffi.Pointer<ffi.NativeFunction<sigil_save_make_dir_fnFunction>>;
 
 final class sigil_unit_sink extends ffi.Struct {
   @ffi.Uint32()
@@ -1188,37 +1307,19 @@ final class sigil_unit_sink extends ffi.Struct {
   external ffi.Pointer<ffi.Void> ctx;
 }
 
-sealed class sigil_sync_mode {
-  static const SIGIL_SYNC_MANAGED = 0;
-  static const SIGIL_SYNC_UNMANAGED = 1;
-}
-
 final class sigil_sync_companion extends ffi.Struct {
   external ffi.Pointer<ffi.Pointer<ffi.Char>> game_ids;
 
   @ffi.Size()
   external int game_id_count;
-
-  external ffi.Pointer<ffi.Uint8> unit;
-
-  @ffi.Size()
-  external int unit_len;
 }
 
-final class sigil_sync_companion_result extends ffi.Struct {
-  external ffi.Pointer<ffi.Uint8> data;
+final class sigil_sync_other_id extends ffi.Struct {
+  @ffi.Array.multi([16])
+  external ffi.Array<ffi.Char> id;
 
   @ffi.Size()
-  external int len;
-
-  @ffi.Array.multi([33])
-  external ffi.Array<ffi.Char> content_hash;
-
-  @ffi.Array.multi([33])
-  external ffi.Array<ffi.Char> identity_hash;
-
-  @ffi.Int()
-  external int changed;
+  external int saves;
 }
 
 final class sigil_sync_request extends ffi.Struct {
@@ -1231,9 +1332,6 @@ final class sigil_sync_request extends ffi.Struct {
 
   @ffi.Size()
   external int game_id_count;
-
-  @ffi.Int()
-  external int mode;
 
   external ffi.Pointer<ffi.Uint8> state;
 
@@ -1267,6 +1365,10 @@ final class sigil_sync_request extends ffi.Struct {
   external sigil_save_write_from_fn write_from;
 
   external ffi.Pointer<ffi.Char> unit_name;
+
+  external sigil_save_rename_fn rename;
+
+  external sigil_save_make_dir_fn make_dir;
 }
 
 final class sigil_sync_result extends ffi.Struct {
@@ -1301,11 +1403,6 @@ final class sigil_sync_result extends ffi.Struct {
   @ffi.Size()
   external int state_len;
 
-  external ffi.Pointer<ffi.Uint8> holding;
-
-  @ffi.Size()
-  external int holding_len;
-
   external ffi.Pointer<ffi.Pointer<ffi.Char>> unowned;
 
   @ffi.Size()
@@ -1313,11 +1410,6 @@ final class sigil_sync_result extends ffi.Struct {
 
   @ffi.Int()
   external int restore_again;
-
-  external ffi.Pointer<sigil_sync_companion_result> companions;
-
-  @ffi.Size()
-  external int companion_count;
 
   @ffi.Array.multi([512])
   external ffi.Array<ffi.Char> problem;
@@ -1349,7 +1441,14 @@ final class sigil_sync_result extends ffi.Struct {
 
   @ffi.Uint64()
   external int unit_size;
+
+  external ffi.Pointer<sigil_sync_other_id> other_ids;
+
+  @ffi.Size()
+  external int other_id_count;
 }
+
+final class sigil_save_folder extends ffi.Opaque {}
 
 const int SIGIL_RESULT_V1 = 1;
 
@@ -1365,19 +1464,9 @@ const int SIGIL_SAVE_UNIT_V1 = 1;
 
 const int SIGIL_CARD_LISTING_V1 = 1;
 
-const int SIGIL_SYNC_REQUEST_V1 = 1;
+const int SIGIL_SYNC_REQUEST_V5 = 5;
 
-const int SIGIL_SYNC_REQUEST_V2 = 2;
-
-const int SIGIL_SYNC_REQUEST_V3 = 3;
-
-const int SIGIL_SYNC_REQUEST_V4 = 4;
-
-const int SIGIL_SYNC_RESULT_V1 = 1;
-
-const int SIGIL_SYNC_RESULT_V2 = 2;
-
-const int SIGIL_SYNC_RESULT_V3 = 3;
+const int SIGIL_SYNC_RESULT_V4 = 4;
 
 const int SIGIL_UNIT_SINK_V1 = 1;
 
@@ -1442,6 +1531,12 @@ const int SIGIL_FEATURE_GB_SCRATCH_GEN1 = 64;
 const int SIGIL_FEATURE_GB_SCRATCH_GOLD_SILVER = 128;
 
 const int SIGIL_FEATURE_GB_SCRATCH_CRYSTAL = 256;
+
+const int SIGIL_FEATURE_SAVES_DECLARED = 512;
+
+const int SIGIL_FEATURE_ACCOUNT_SAVE = 1024;
+
+const int SIGIL_FEATURE_DEVICE_SAVE = 2048;
 
 const int SIGIL_SAVE_PATH_MAX = 512;
 
