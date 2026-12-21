@@ -157,13 +157,14 @@ static bool same_letters(const char *a, const char *b, size_t n) {
     return true;
 }
 
-/* `name` is the game's save id, or with the row's prefix starts with it;
- * `any_case` lets its letters differ in case. */
-static bool save_id_fits(const sigil_profile_root *p, const char *name, bool any_case) {
+/* `name` is the game's save id, or with the row's prefix starts with it, in
+ * any letter case: Android's shared storage matches names without case, so a
+ * folder an older restore spelled 101F1400 is the one Cemu opens as 101f1400. */
+static bool save_id_fits(const sigil_profile_root *p, const char *name) {
     size_t n = strlen(p->save_id);
     if (!n) return false;
     if (!p->prefix && strlen(name) != n) return false;
-    return any_case ? same_letters(name, p->save_id, n) : strncmp(name, p->save_id, n) == 0;
+    return same_letters(name, p->save_id, n);
 }
 
 /* A 3DS title's extra data folder: the low half of its id shifted right 8
@@ -194,28 +195,18 @@ static const char *folder_profile(const sigil_layout_profiles *row, const folder
     return row->fixed_profile ? row->fixed_profile : "";
 }
 
-static bool fits(const sigil_profile_root *p, folder_vars *v, bool any_case) {
+static bool game_fits(const sigil_profile_root *p, folder_vars *v) {
     char extdata[16];
     extdata_id_of(p->save_id, extdata);
     if (!p->save_id[0]) return false;
     if (v->category[0] && strcmp(v->category, p->category) != 0) return false;
     if (!v->category[0]) snprintf(v->category, sizeof(v->category), "%s", p->category);
-    if (v->save_id[0] && !save_id_fits(p, v->save_id, any_case)) return false;
+    if (v->save_id[0] && !save_id_fits(p, v->save_id)) return false;
     if (v->save_id[0]) memcpy(v->save_id, p->save_id, strlen(p->save_id));
     if (!v->save_id[0] && v->extdata_id[0] && strcmp(v->extdata_id, extdata) != 0) return false;
     if (!v->save_id[0]) snprintf(v->save_id, sizeof(v->save_id), "%s", p->save_id);
     if (!v->extdata_id[0]) snprintf(v->extdata_id, sizeof(v->extdata_id), "%s", extdata);
     return true;
-}
-
-static bool game_fits(const sigil_profile_root *p, folder_vars *v) {
-    return fits(p, v, false);
-}
-
-/* A unit member's folder is the game's even when an older upload spelled its
- * save id in other letter case; `v` then takes the game's own spelling. */
-static bool unit_fits(const sigil_profile_root *p, folder_vars *v) {
-    return fits(p, v, true);
 }
 
 /* ---- where the root sits ------------------------------------------------------- */
@@ -1204,7 +1195,7 @@ int sigil_profile_place(const sigil_profile_root *p, const char *entry, sigil_pr
             const char *name = legacy ? row_area->legacy : row_area->entry;
             folder_vars v;
             const char *rest = NULL;
-            if (!name || !in_folder(p->row, name, entry, &v, &rest) || !unit_fits(p, &v)) continue;
+            if (!name || !in_folder(p->row, name, entry, &v, &rest) || !game_fits(p, &v)) continue;
             f->area = row_area->area;
             f->folder = row_area;
             if (!expand(row_area->entry, &v, rest, f->entry, sizeof(f->entry))) return SIGIL_ERR_NOT_FOUND;
@@ -1228,7 +1219,7 @@ int sigil_profile_place(const sigil_profile_root *p, const char *entry, sigil_pr
     for (size_t d = 0; d < p->row->dropped_count; d++) {
         folder_vars v;
         const char *rest = NULL;
-        if (!in_folder(p->row, p->row->dropped[d], entry, &v, &rest) || !unit_fits(p, &v)) continue;
+        if (!in_folder(p->row, p->row->dropped[d], entry, &v, &rest) || !game_fits(p, &v)) continue;
         snprintf(f->entry, sizeof(f->entry), "%s", entry);
         *skip = true;
         return SIGIL_OK;

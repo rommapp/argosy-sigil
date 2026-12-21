@@ -50,7 +50,9 @@ A Cemu unit holds `<low>/meta/`, `<low>/user/account/` and
 it; an
 older unit naming the account folder by its id restores as the account
 save, and one spelling the title folder in capitals (`101F1400/`)
-restores under Cemu's lowercase folder.
+restores under Cemu's lowercase folder. Collect takes a capitalised
+title folder on disk as the game's too, since Android's shared storage
+opens it for Cemu's lowercase name.
 
 The `meta/meta.xml` in each save folder declares `common_save_size` and
 `account_save_size`, and they predict where the save sits: a game that

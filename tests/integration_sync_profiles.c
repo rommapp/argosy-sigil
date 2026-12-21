@@ -794,6 +794,19 @@ static void check_cemu_letter_case(void) {
     sigil_sync_result_free(r);
     free(old.data);
     root_free(&target);
+
+    mem_root disk = {0};
+    put_text(&disk, CEMU_ACT "80000001/account.dat", "PersistentId=80000001\nMiiName=004d0069006b0075\n");
+    put_text(&disk, CEMU_SAVES "101C9400/user/80000001/option.sav", "options");
+    game d;
+    make_game(&d, &disk, "cemu", "wiiu", "00050000/" WIIU_BOTW);
+    sigil_sync_result *found = NULL;
+    expect_rc("cemu capital title collect from disk", collect(&d, &found), SIGIL_OK);
+    if (!unit_has(found, WIIU_BOTW "/user/account/option.sav")) {
+        fail("cemu capital title collect from disk", "the save in the capitalised folder was missed");
+    }
+    sigil_sync_result_free(found);
+    root_free(&disk);
 }
 
 /* A demo saves under usr/save/00050002/, which its save id carries; the same

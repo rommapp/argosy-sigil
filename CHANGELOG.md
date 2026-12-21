@@ -11,10 +11,12 @@ version keep restoring ([sync.md](docs/sync.md)).
 
 ### Fixed
 
-- Restore on a layout with profiles places a unit whose title folder
-  spells the save id in other letter case, such as an older Argosy Cemu
-  upload's `101F1400/` for the game's `101f1400`, and writes it under the
-  game's own spelling. It had refused the unit with `SIGIL_ERR_NO_TARGET`.
+- On a layout with profiles, a title folder that spells the save id in
+  other letter case is the game's. Restore places an older Argosy Cemu
+  upload's `101F1400/` under the game's `101f1400`, where it had refused
+  the unit with `SIGIL_ERR_NO_TARGET`, and collect takes a save from a
+  `101F1400/` folder on disk, which Android's shared storage gives Cemu
+  as `101f1400`.
 
 ## 2.0.0
 
