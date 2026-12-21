@@ -25,6 +25,8 @@ typedef struct {
     char   below[SIGIL_SAVE_PATH_MAX];      /* the root's folder under the base when the root is inside it, or "" */
     char   save_id[SIGIL_SAVE_ENTRY_MAX];   /* the game's save folder name, or the start of each one */
     char   category[16];                    /* the title category on a row with one (Wii), else "" */
+    char   extdata_id[16];                  /* the game's 3DS extdata folder, as listed or as the emulator
+                                               names it; "" when the save id gives none */
     bool   prefix;                          /* the row's: save_id starts each folder name */
     sigil_save_profile profiles[SIGIL_PROFILES_MAX];
     size_t profile_count;

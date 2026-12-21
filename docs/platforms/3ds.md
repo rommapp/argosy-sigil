@@ -78,7 +78,9 @@ folder a libretro core keeps its tree in under the frontend's save folder.
 `{save_id}` is the title id as its two folders (`00040000/00033500`).
 `{extdata_id}` is the low half of the title id shifted right 8 bits, as 8
 uppercase hex digits (`0000055D` for `00040000/00055d00`), while the title
-folders are lowercase.
+folders are lowercase. Its case doesn't count when collect looks for it, and
+restore writes into the folder already there under whatever spelling it has,
+so storage that ignores case never holds the folder twice.
 
 ## Sync
 

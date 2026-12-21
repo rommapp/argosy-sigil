@@ -1454,6 +1454,71 @@ static void check_3ds_extdata_hex(void) {
     root_free(&root);
 }
 
+/* Some listed path holds `part`. */
+static bool root_spells(const mem_root *root, const char *part) {
+    for (size_t i = 0; i < root->count; i++) {
+        if (strstr(root->files[i].path, part)) return true;
+    }
+    return false;
+}
+
+/* An extdata folder spelled in lower case, as a restore made it before
+ * sigil named it as Azahar does, is the game's: collect takes it, and a
+ * restore keeps writing there, since storage that ignores case holds one
+ * folder under both names and a second spelling would remove what it had
+ * just written. Where both spellings are listed, the emulator's is the save. */
+static void check_3ds_extdata_case(void) {
+    mem_root root = {0};
+    put_text(&root, CTR_TITLE "00040000/001a0400/data/00000001/main", "save");
+    put_text(&root, CTR_TITLE "00040000/001a0400/data/00000001.metadata", "meta");
+    put_text(&root, CTR_EXT "00001A04/user/course000", "course");
+    put_text(&root, CTR_EXT "00001A04/metadata", "ext meta");
+    game g;
+    make_game(&g, &root, "azahar", "3ds", "00040000/001a0400");
+    sigil_sync_result *r = NULL;
+    expect_rc("3ds upper case extdata collect", collect(&g, &r), SIGIL_OK);
+
+    mem_root lower = {0};
+    put_text(&lower, CTR_EXT "00001a04/user/course000", "older course");
+    put_text(&lower, CTR_EXT "00001a04/metadata", "ext meta");
+    make_game(&g, &lower, "azahar", "3ds", "00040000/001a0400");
+    sigil_sync_result *l = NULL;
+    expect_rc("3ds lower case extdata collect", collect(&g, &l), SIGIL_OK);
+    if (!unit_has(l, "00040000/001a0400/extdata/user/course000")) fail("3ds lower case extdata collect", "extdata");
+    sigil_sync_result_free(l);
+    g.req.overwrite_local = 1;
+    sigil_sync_result *w = NULL;
+    expect_rc("3ds restore into lower case extdata", restore(&g, r, &w), SIGIL_OK);
+    if (!root_holds(&lower, CTR_EXT "00001a04/user/course000", "course") || root_spells(&lower, "00001A04") ||
+        lower.removes != 0) {
+        fail("3ds restore into lower case extdata", "wrote to another spelling");
+    }
+    sigil_sync_result_free(w);
+
+    mem_root both = {0};
+    put_text(&both, CTR_EXT "00001a04/user/course000", "stale course");
+    put_text(&both, CTR_EXT "00001A04/user/course000", "course");
+    make_game(&g, &both, "azahar", "3ds", "00040000/001a0400");
+    l = NULL;
+    expect_rc("3ds extdata in both spellings", collect(&g, &l), SIGIL_OK);
+    if (!unit_all(l, "00040000/001a0400/extdata/", NULL, 1)) fail("3ds extdata in both spellings", "took both folders");
+    mem_root from_both = {0};
+    game t;
+    make_game(&t, &from_both, "azahar", "3ds", "00040000/001a0400");
+    w = NULL;
+    expect_rc("3ds extdata in both spellings, restore", restore(&t, l, &w), SIGIL_OK);
+    if (!root_holds(&from_both, CTR_EXT "00001A04/user/course000", "course")) {
+        fail("3ds extdata in both spellings", "took the stale folder");
+    }
+    sigil_sync_result_free(w);
+    sigil_sync_result_free(l);
+    sigil_sync_result_free(r);
+    root_free(&from_both);
+    root_free(&both);
+    root_free(&lower);
+    root_free(&root);
+}
+
 /* ---- empty folders ------------------------------------------------------------------ */
 
 #define MK7_ID    "00040000/00030800"
@@ -2556,6 +2621,7 @@ static void check_others(void) {
     check_ryujinx_first_run();
     check_3ds();
     check_3ds_extdata_hex();
+    check_3ds_extdata_case();
     check_3ds_empty_folders();
     check_switch_empty_folders();
     check_hand_made_folder_entries();

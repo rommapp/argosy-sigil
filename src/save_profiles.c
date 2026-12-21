@@ -183,15 +183,13 @@ static const char *folder_profile(const sigil_layout_profiles *row, const folder
 }
 
 static bool game_fits(const sigil_profile_root *p, folder_vars *v) {
-    char extdata[16];
-    extdata_id_of(p->save_id, extdata);
     if (!p->save_id[0]) return false;
     if (v->category[0] && strcmp(v->category, p->category) != 0) return false;
     if (!v->category[0]) snprintf(v->category, sizeof(v->category), "%s", p->category);
     if (v->save_id[0] && !save_id_fits(p, v->save_id)) return false;
-    if (!v->save_id[0] && v->extdata_id[0] && strcmp(v->extdata_id, extdata) != 0) return false;
+    if (!v->save_id[0] && v->extdata_id[0] && strcmp(v->extdata_id, p->extdata_id) != 0) return false;
     if (!v->save_id[0]) snprintf(v->save_id, sizeof(v->save_id), "%s", p->save_id);
-    if (!v->extdata_id[0]) snprintf(v->extdata_id, sizeof(v->extdata_id), "%s", extdata);
+    if (!v->extdata_id[0]) snprintf(v->extdata_id, sizeof(v->extdata_id), "%s", p->extdata_id);
     return true;
 }
 
@@ -988,6 +986,28 @@ static void pick(sigil_profile_root *p, const char *id) {
     snprintf(p->profile, sizeof(p->profile), "%s", id);
 }
 
+/* The game's extdata folder as the listing spells it: an extdata id is hex,
+ * so its case doesn't count, and restore writes into the folder that is there,
+ * since storage that ignores case holds one folder under both spellings. The
+ * emulator's own spelling wins where both are listed. */
+static void listed_extdata_id(sigil_profile_root *p) {
+    char found[sizeof(p->extdata_id)] = "";
+    for (size_t i = 0; i < p->req->listing_count && p->extdata_id[0]; i++) {
+        char path[SIGIL_SAVE_PATH_MAX];
+        if (!p->req->listing[i] || !to_base(p, p->req->listing[i], path)) continue;
+        for (size_t a = 0; a < p->row->area_count; a++) {
+            folder_vars v;
+            const char *rest = NULL;
+            if (!in_folder(p->row, p->row->areas[a].template_, path, &v, &rest) || !v.extdata_id[0]) continue;
+            if (strcmp(v.extdata_id, p->extdata_id) == 0) return;
+            if (!found[0] && strcasecmp(v.extdata_id, p->extdata_id) == 0) {
+                snprintf(found, sizeof(found), "%s", v.extdata_id);
+            }
+        }
+    }
+    if (found[0]) snprintf(p->extdata_id, sizeof(p->extdata_id), "%s", found);
+}
+
 int sigil_profile_root_open(const sigil_save_request *req, const sigil_layout_profiles *row, sigil_profile_root *p,
                             char problem[SIGIL_SAVE_PATH_MAX]) {
     memset(p, 0, sizeof(*p));
@@ -1001,6 +1021,7 @@ int sigil_profile_root_open(const sigil_save_request *req, const sigil_layout_pr
                  slash ? p->save_id : row->category);
         if (slash) memmove(p->save_id, slash + 1, strlen(slash + 1) + 1);
     }
+    extdata_id_of(p->save_id, p->extdata_id);
 
     size_t at = 0;
     if (req->root_path && find_top(req->root_path, row->top, &at)) {
@@ -1010,6 +1031,7 @@ int sigil_profile_root_open(const sigil_save_request *req, const sigil_layout_pr
         int rc = find_above(p, problem);
         if (rc != SIGIL_OK) return rc;
     }
+    listed_extdata_id(p);
 
     int rc = SIGIL_OK;
     if (row->fixed_profile) add_profile(p, row->fixed_profile, "");
