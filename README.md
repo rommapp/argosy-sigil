@@ -1,4 +1,8 @@
-# argosy-sigil
+# amber-sigil
+
+Cocoon's fork of [argosy-sigil](https://github.com/rommapp/argosy-sigil). It
+carries the changes Amber, Cocoon's RomM pod, ships before they are upstream.
+It is not argosy-sigil: use upstream unless you are building Cocoon.
 
 A native C library that reads the game-native title id out of a ROM
 (`ULUS10064`, `SLUS-20152`, `0100ABCD12345000`), finds the save files an
