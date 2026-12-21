@@ -49,7 +49,8 @@ A Cemu unit holds `<low>/meta/`, `<low>/user/account/` and
 `<low>/user/common/`, the category left out so the request's own places
 it; an
 older unit naming the account folder by its id restores as the account
-save.
+save, and one spelling the title folder in capitals (`101F1400/`)
+restores under Cemu's lowercase folder.
 
 The `meta/meta.xml` in each save folder declares `common_save_size` and
 `account_save_size`, and they predict where the save sits: a game that

@@ -7,6 +7,15 @@ them; a patch fixes behaviour without changing any of them. Every binding
 releases in lockstep with the C library, and units collected by an older
 version keep restoring ([sync.md](docs/sync.md)).
 
+## Unreleased
+
+### Fixed
+
+- Restore on a layout with profiles places a unit whose title folder
+  spells the save id in other letter case, such as an older Argosy Cemu
+  upload's `101F1400/` for the game's `101f1400`, and writes it under the
+  game's own spelling. It had refused the unit with `SIGIL_ERR_NO_TARGET`.
+
 ## 2.0.0
 
 [Migrating to 2.0](docs/migrating-to-v2.md) walks through the changes

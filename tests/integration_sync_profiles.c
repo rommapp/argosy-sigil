@@ -759,6 +759,43 @@ static void check_cemu(void) {
     root_free(&root);
 }
 
+/* An older Argosy upload spells the title folder in capitals, 101C9400 for
+ * Cemu's 101c9400: it restores into the folder Cemu reads. */
+static void check_cemu_letter_case(void) {
+    static const char *const NAMES[] = { "101C9400/meta/meta.xml", "101C9400/user/80000001/option.sav" };
+    static const char *const TEXTS[] = { "<meta/>", "options" };
+    sigil_zip_member members[2];
+    for (size_t i = 0; i < 2; i++) {
+        snprintf(members[i].name, sizeof(members[i].name), "%s", NAMES[i]);
+        members[i].len = strlen(TEXTS[i]);
+        members[i].data = (uint8_t *)malloc(members[i].len);
+        memcpy(members[i].data, TEXTS[i], members[i].len);
+    }
+    sigil_sync_result old = {0};
+    sigil_zip_store(members, 2, &old.data, &old.len);
+    for (size_t i = 0; i < 2; i++) free(members[i].data);
+
+    mem_root target = {0};
+    put_text(&target, CEMU_ACT "80000001/account.dat", "PersistentId=80000001\nMiiName=004d0069006b0075\n");
+    game t;
+    make_game(&t, &target, "cemu", "wiiu", "00050000/" WIIU_BOTW);
+    sigil_sync_result *r = NULL;
+    expect_rc("cemu capital title restore", restore(&t, &old, &r), SIGIL_OK);
+    if (!root_find(&target, CEMU_SAVES WIIU_BOTW "/meta/meta.xml") ||
+        !root_find(&target, CEMU_SAVES WIIU_BOTW "/user/80000001/option.sav") ||
+        root_find(&target, CEMU_SAVES "101C9400/user/80000001/option.sav")) {
+        fail("cemu capital title restore", "not written under the folder Cemu names");
+    }
+    keep_state(&t, r);
+    sigil_sync_result *back = NULL;
+    expect_rc("cemu capital title collect", collect(&t, &back), SIGIL_OK);
+    if (!back || back->changed) fail("cemu capital title collect", "the restored save reads back changed");
+    sigil_sync_result_free(back);
+    sigil_sync_result_free(r);
+    free(old.data);
+    root_free(&target);
+}
+
 /* A demo saves under usr/save/00050002/, which its save id carries; the same
  * code under 00050000 is another title's. */
 static void check_cemu_demo(void) {
@@ -2541,6 +2578,7 @@ static void check_others(void) {
     check_area_state();
     check_cemu();
     check_cemu_demo();
+    check_cemu_letter_case();
     check_vita3k();
     check_rpcs3();
     check_psp();
