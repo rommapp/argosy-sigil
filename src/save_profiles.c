@@ -56,6 +56,11 @@ static size_t variable_len(const char *t, size_t tn) {
     return close ? (size_t)(close - t) + 1 : 0;
 }
 
+/* The first `n` bytes of two folder names are the same, as the row compares names. */
+static bool same_name(const sigil_layout_profiles *row, const char *a, const char *b, size_t n) {
+    return row->fatx_names ? strncasecmp(a, b, n) == 0 : strncmp(a, b, n) == 0;
+}
+
 /* Walks `template_` and `path` a segment at a time, binding each variable to
  * the segment it stands for ({save_id} to the row's number of them), until
  * either runs out. `*t_end` and `*p_end` get how far each got. False at the
@@ -79,7 +84,7 @@ static bool walk(const sigil_layout_profiles *row, const char *template_, const 
             if (slot[0] && (strlen(slot) != bound || strncmp(slot, p, bound) != 0)) return false;
             memcpy(slot, p, bound);
             slot[bound] = '\0';
-        } else if (tn != pn || strncmp(t, p, tn) != 0) {
+        } else if (tn != pn || !same_name(row, t, p, tn)) {
             return false;
         }
         t += tn;
@@ -151,7 +156,7 @@ static bool ignored(const sigil_layout_profiles *row, const char *rest) {
 static bool save_id_fits(const sigil_profile_root *p, const char *name) {
     size_t n = strlen(p->save_id);
     if (!n) return false;
-    return p->prefix ? strncmp(name, p->save_id, n) == 0 : strcmp(name, p->save_id) == 0;
+    return same_name(p->row, name, p->save_id, n) && (p->prefix || !name[n]);
 }
 
 /* A 3DS title's extra data folder: the low half of its id shifted right 8
@@ -189,10 +194,83 @@ static bool game_fits(const sigil_profile_root *p, folder_vars *v) {
     if (v->category[0] && strcmp(v->category, p->category) != 0) return false;
     if (!v->category[0]) snprintf(v->category, sizeof(v->category), "%s", p->category);
     if (v->save_id[0] && !save_id_fits(p, v->save_id)) return false;
+    if (p->row->fatx_names) snprintf(v->save_id, sizeof(v->save_id), "%s", p->save_id);
     if (!v->save_id[0] && v->extdata_id[0] && strcmp(v->extdata_id, extdata) != 0) return false;
     if (!v->save_id[0]) snprintf(v->save_id, sizeof(v->save_id), "%s", p->save_id);
     if (!v->extdata_id[0]) snprintf(v->extdata_id, sizeof(v->extdata_id), "%s", extdata);
     return true;
+}
+
+/* ---- names on a host that can't hold every FATX name (xbased io.c) ---------------- */
+
+/* A name Windows gives a device, with any extension (dos_device). */
+static bool device_name(const char *name, size_t n) {
+    static const char *const DEVICES[] = { "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" };
+    size_t stem = 0;
+    while (stem < n && name[stem] != '.') stem++;
+    for (size_t i = 0; i < sizeof(DEVICES) / sizeof(DEVICES[0]); i++) {
+        if (strlen(DEVICES[i]) == stem && strncasecmp(name, DEVICES[i], stem) == 0) return true;
+    }
+    return stem == 4 && (strncasecmp(name, "COM", 3) == 0 || strncasecmp(name, "LPT", 3) == 0) && isdigit((unsigned char)name[3]);
+}
+
+/* `path` as the host files are named (name_to_host): in each segment '=',
+ * the spaces and dots it ends in, and a device name's first character are
+ * written =XX. False when it doesn't fit. */
+static bool to_host_names(const char *path, char out[SIGIL_SAVE_ENTRY_MAX]) {
+    size_t n = 0;
+    for (const char *s = path;;) {
+        size_t len = strcspn(s, "/"), keep = len;
+        while (keep > 0 && (s[keep - 1] == ' ' || s[keep - 1] == '.')) keep--;
+        bool device = device_name(s, len);
+        for (size_t i = 0; i < len; i++) {
+            bool escape = s[i] == '=' || i >= keep || (i == 0 && device);
+            if (n + 4 >= SIGIL_SAVE_ENTRY_MAX) return false;
+            if (escape) n += (size_t)snprintf(out + n, 4, "=%02X", (unsigned char)s[i]);
+            else out[n++] = s[i];
+        }
+        if (!s[len]) break;
+        out[n++] = '/';
+        s += len + 1;
+    }
+    out[n] = '\0';
+    return true;
+}
+
+static int hex_value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    c = (char)toupper((unsigned char)c);
+    return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+/* The console's names for host names (name_from_host), in place. */
+static void from_host_names(char *path) {
+    char *out = path;
+    for (const char *s = path; *s; s++) {
+        int high = *s == '=' ? hex_value(s[1]) : -1;
+        int low = high >= 0 ? hex_value(s[2]) : -1;
+        if (low >= 0) {
+            *out++ = (char)(high << 4 | low);
+            s += 2;
+        } else {
+            *out++ = *s;
+        }
+    }
+    *out = '\0';
+}
+
+/* Spells each folder of `path`, and the file, as the listing does when it
+ * holds the same name in another case, so restore adds no second one. */
+static void spell_as_listed(const sigil_save_request *req, char *path) {
+    for (size_t end = 1; end <= strlen(path); end++) {
+        if (path[end] && path[end] != '/') continue;
+        for (size_t i = 0; i < req->listing_count; i++) {
+            const char *there = req->listing[i];
+            if (!there || strncasecmp(there, path, end) != 0 || (there[end] && there[end] != '/')) continue;
+            memcpy(path, there, end);
+            break;
+        }
+    }
 }
 
 /* ---- where the root sits ------------------------------------------------------- */
@@ -994,6 +1072,7 @@ int sigil_profile_root_open(const sigil_save_request *req, const sigil_layout_pr
     p->req = req;
     p->row = row;
     if (req->result) snprintf(p->save_id, sizeof(p->save_id), "%s", req->result->save_id);
+    for (char *c = p->save_id; row->fatx_names && *c; c++) *c = (char)tolower((unsigned char)*c);
     p->prefix = row->prefix;
     if (row->category) {
         const char *slash = strchr(p->save_id, '/');
@@ -1113,7 +1192,9 @@ static const sigil_layout_area *area_of(const sigil_profile_root *p, const char 
             game_data_install(p, folder)) {
             return NULL;
         }
-        return expand(area->entry, &v, rest, entry, SIGIL_SAVE_ENTRY_MAX) ? area : NULL;
+        if (!expand(area->entry, &v, rest, entry, SIGIL_SAVE_ENTRY_MAX)) return NULL;
+        if (p->row->fatx_names) from_host_names(entry);
+        return area;
     }
     return NULL;
 }
@@ -1193,9 +1274,14 @@ int sigil_profile_place(const sigil_profile_root *p, const char *entry, sigil_pr
                 if (!p->profile[0]) return SIGIL_ERR_NO_TARGET;
                 snprintf(v.profile, sizeof(v.profile), "%s", p->profile);
             }
-            char base_path[SIGIL_SAVE_PATH_MAX];
-            if (!expand(row_area->template_, &v, rest, base_path, sizeof(base_path))) return SIGIL_ERR_NOT_FOUND;
-            if (to_root(p, base_path, f->path)) return SIGIL_OK;
+            char base_path[SIGIL_SAVE_PATH_MAX], host[SIGIL_SAVE_ENTRY_MAX];
+            if (p->row->fatx_names && !to_host_names(rest, host)) return SIGIL_ERR_NO_TARGET;
+            const char *inside = p->row->fatx_names ? host : rest;
+            if (!expand(row_area->template_, &v, inside, base_path, sizeof(base_path))) return SIGIL_ERR_NOT_FOUND;
+            if (to_root(p, base_path, f->path)) {
+                if (p->row->fatx_names) spell_as_listed(p->req, f->path);
+                return SIGIL_OK;
+            }
             if (!row_area->rebuilt) return SIGIL_ERR_NO_TARGET;
             f->path[0] = '\0';
             *skip = true;

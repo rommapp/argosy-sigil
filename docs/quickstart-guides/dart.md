@@ -70,6 +70,7 @@ class SigilResult {
   final String n64Header;        // N64 only. The cart's name; "" when not plain ASCII.
   final String n64Md5;           // N64 only. The ROM's MD5 in .z64 byte order, uppercase.
   final String n64Md5N64;        // N64 only. The same in .n64 byte order, as Project64 hashes it.
+  final String xboxSignatureKey;  // Xbox only. The disc's key for the game's saves, in hex.
 }
 ```
 
@@ -95,8 +96,8 @@ A Switch XCI or NSP needs keys unless it carries a ticket: without them
 the content (a key file older than the dump, or a wrong header key)
 `SigilKeysIncompatibleException`.
 
-Store `titleId`, `saveId`, `rawSerial`, `platformSlug`, `features` and, for
-N64, the three `n64*` fields. Rebuild the result from them later, or build
+Store `titleId`, `saveId`, `rawSerial`, `platformSlug`, `features`, for
+N64 the three `n64*` fields and for Xbox `xboxSignatureKey`. Rebuild the result from them later, or build
 one for a platform sigil cannot extract (Nintendo DS throws):
 
 ```dart
@@ -111,6 +112,8 @@ SigilResult.persisted({
   String n64Md5N64 = '',
   String n64Goodname = '',       // optional. mupen64plus's goodname for the ROM; restore then
                                  //   names its first save. See save-units.md, {m64p_save_name}.
+  String xboxSignatureKey = '',  // optional. The stored Xbox field; xbased's saves need it, and
+                                 //   saves locked to a console do to move to another.
 })
 ```
 
@@ -328,7 +331,8 @@ SigilSyncResult collect(
                                           //   which extractDiscs reads from the playlist.
   Uint8List? state,                       // What the last call returned for this platform and emulator.
   List<String> claimed = const [],        // Saturn, Sega CD, Dreamcast: names from unowned the user
-                                          //   gave this game.
+                                          //   gave this game. Xbox: files SigilCryptoException
+                                          //   named, to copy as they are.
   List<SigilCompanion> companions = const [],  // Games whose saves this game reads, carried in its unit
                                                //   on a card.
   bool repair = false,                    // Rebuild what SigilDamagedException named, where sigil can.
@@ -415,7 +419,8 @@ writes each save file in pieces and never holds a file or the unit whole.
 ### Refusals
 
 `restore` writes nothing when it throws one of these. `collect` throws
-`SigilDamagedException`, `SigilAmbiguousException`, `SigilIoException` and
+`SigilDamagedException`, `SigilAmbiguousException`, `SigilCryptoException`,
+`SigilNeedsKeyException`, `SigilIoException` and
 `SigilInvalidArgException` naming an option the same way. Every exception
 carries `problem`, naming the save, member, files or option at fault when
 there is one. [sync.md](../sync.md#refusals) has when each one happens.
@@ -430,6 +435,8 @@ there is one. [sync.md](../sync.md#refusals) has when each one happens.
 | `SigilAmbiguousException` | more than one card file or profile could take the saves; `profiles` lists the profiles, so ask the user and pass the choice |
 | `SigilDamagedException` | a file the saves are in is damaged; pass `repair: true` once the user agrees |
 | `SigilExistsException` | Dolphin's GCI folder has no free name for a new save, or saves on a shared volume that aren't the game's have a unit save's name; `problem` lists them, one per line. Ask the user and pass the game's in `claimed` |
+| `SigilCryptoException` | an Xbox save has to be signed again for the emulator and sigil can't find every signature in the files `problem` lists, one per line; the game may refuse them. Pass them in `claimed` once the user says to copy them as they are |
+| `SigilNeedsKeyException` | on Xbox, a key to sign the saves again is missing: `problem` names the result's `xbox_signature_key` or the option `eeprom_path` |
 | `SigilIoException` | a file the listing holds won't open, or a member's path would leave the root |
 | `SigilInvalidArgException` | with `problem` set, the emulator needs a setting the call didn't pass and has no default for (`xemu`'s `hdd_path`); ask the user and pass it in `options` |
 

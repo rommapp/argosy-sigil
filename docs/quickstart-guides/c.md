@@ -34,7 +34,7 @@ int sigil_extract_from_path(
     sigil_platform hint,          /* required. SIGIL_PLATFORM_PSP etc., or sigil_platform_from_slug(slug).
                                      SIGIL_PLATFORM_AUTO sniffs the extension; a bare .iso or .zip needs one. */
     const sigil_options *opts,    /* optional, NULL for defaults. */
-    sigil_result *out             /* required. struct_version = SIGIL_RESULT_V4. */
+    sigil_result *out             /* required. struct_version = SIGIL_RESULT_V5. */
 );                                /* SIGIL_ERR_* when nothing identified the file. */
 
 typedef struct {
@@ -77,6 +77,7 @@ typedef struct {
     char n64_header[24];          /* N64 only. The cart's name; "" when not plain ASCII. */
     char n64_md5[33];             /* N64 only. The ROM's MD5 in .z64 byte order, uppercase. */
     char n64_md5_n64[33];         /* N64 only. The same in .n64 byte order, as Project64 hashes it. */
+    char xbox_signature_key[33];  /* Xbox only. The disc's key for the game's saves, in hex. */
 } sigil_result;
 ```
 
@@ -99,13 +100,13 @@ int sigil_extract_discs(
 /* The first disc's error from sigil_extract_from_path, with *out NULL. */
 ```
 
-Store `title_id`, `save_id`, `raw_serial`, the platform slug, `features`
-and, for N64, the three `n64_*` fields. Rebuild the result from them
+Store `title_id`, `save_id`, `raw_serial`, the platform slug, `features`,
+for N64 the three `n64_*` fields and for Xbox `xbox_signature_key`. Rebuild the result from them
 later, or build one for a platform sigil cannot extract (Nintendo DS
 returns `SIGIL_ERR_UNKNOWN_PLATFORM`), by filling a zeroed result:
 
 ```c
-sigil_result game = { .struct_version = SIGIL_RESULT_V4, .features = stored_features };
+sigil_result game = { .struct_version = SIGIL_RESULT_V5, .features = stored_features };
 strncpy(game.title_id, stored_title_id, sizeof(game.title_id) - 1);       /* or leave "" */
 strncpy(game.save_id, stored_save_id, sizeof(game.save_id) - 1);          /* or leave "" */
 strncpy(game.raw_serial, stored_raw_serial, sizeof(game.raw_serial) - 1); /* pcsx_rearmed's serial cards */
@@ -442,7 +443,8 @@ typedef struct {
                                          passing any other. */
     void *write_ctx;
     const char *const *claimed;       /* Saturn, Sega CD, Dreamcast: names from `unowned` the user gave
-                                         this game. */
+                                         this game. Xbox: files from `problem` with SIGIL_ERR_CRYPTO the
+                                         user said to copy as they are. */
     size_t claimed_count;
     sigil_save_remove_fn remove;      /* restore: removes one file of the save root (called with write_ctx).
                                          Dolphin's GCI folder and PCSX2 folder cards need it to drop a
@@ -553,7 +555,8 @@ typedef struct {
 Restore refuses, writing nothing, with the codes in
 [sync.md, Refusals](../sync.md#refusals), which also says what `problem`
 names for each. Collect refuses with `SIGIL_ERR_DAMAGED`,
-`SIGIL_ERR_AMBIGUOUS`, `SIGIL_ERR_IO` and `SIGIL_ERR_INVALID_ARG` naming an
+`SIGIL_ERR_AMBIGUOUS`, `SIGIL_ERR_CRYPTO`, `SIGIL_ERR_NEEDS_KEY`,
+`SIGIL_ERR_IO` and `SIGIL_ERR_INVALID_ARG` naming an
 option in the same way. With each of these the call still sets `*out`;
 free it as usual.
 

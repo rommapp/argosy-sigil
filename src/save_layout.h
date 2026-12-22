@@ -130,7 +130,18 @@ typedef struct {
     const char *const       *dropped;       /* folders, as a unit names them, that an older unit carries and
                                                restore leaves out: Wii's installed content/ */
     size_t                   dropped_count;
+    bool                     fatx_names;    /* names are an Xbox drive's kept as host files: compared without
+                                               case, {save_id} in lowercase as the console names the folder,
+                                               and a character the host can't hold written =XX (xbased) */
 } sigil_layout_profiles;
+
+/* How an original Xbox emulator keeps the console's saves (sync_xbox.c). */
+typedef struct {
+    bool        drive;            /* the row's shared file is a hard-disk image: a game's saves are its UDATA and
+                                     TDATA folders on the image's E:. Else they are the row's `profiles` folders */
+    bool        zero_title_key;   /* games sign with a title key of zeros, not the retail console's */
+    const char *eeprom;           /* the template of the EEPROM file, whose hard-drive key signs locked saves */
+} sigil_layout_xbox;
 
 typedef struct {
     const char                *layout;    /* core or emulator id */
@@ -143,8 +154,7 @@ typedef struct {
     size_t                     subdir_count;
     const char                *region_option; /* option forcing the region shared files are picked by */
     const sigil_layout_profiles *profiles;    /* saves are folders per user profile; NULL otherwise */
-    bool                       xbox_drive;    /* the row's shared file is an Xbox hard-disk image: a game's
-                                                 saves are its UDATA and TDATA folders on the image's E: */
+    const sigil_layout_xbox   *xbox;          /* an original Xbox emulator's row; NULL otherwise */
 } sigil_layout;
 
 /* The canonical slug for `slug`, which layout rows and

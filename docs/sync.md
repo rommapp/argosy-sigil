@@ -52,7 +52,7 @@ back in `unowned` for the client to claim
 | DS | the raw save, without DeSmuME's footer | [nds](platforms/nds.md#sync) |
 | Mega Drive, 32X, Master System, Game Gear | the cart's save RAM as the emulator's file holds it | [genesis](platforms/genesis.md#sync) |
 | CD-i | the player's 8 KiB NVRAM | [cdi](platforms/cdi.md#sync) |
-| Xbox | a zip of the game's `UDATA` and `TDATA` folders off the hard-disk image's E: | [xbox](platforms/xbox.md#sync) |
+| Xbox | a zip of the game's `UDATA` and `TDATA` folders off the hard disk's E:, signed as a retail console signs them | [xbox](platforms/xbox.md#sync) |
 
 What restore writes for each layout, and which options change it, is in
 [restore targets](platforms/README.md#restore-targets).
@@ -137,7 +137,7 @@ next collect then gives the save in sigil's form; upload that.
 ## Whose saves
 
 A game's saves are the ones carrying one of its ids, on its own card and on
-the shared cards beside it; on an Xbox drive image, the two folders named
+the shared cards beside it; on an Xbox drive, the two folders named
 after its title id ([xbox](platforms/xbox.md#sync)). Restore puts each save back on the card it was
 on, or on the game's own card when it is new; it never touches another
 game's save, and refuses with `SIGIL_ERR_NO_SPACE` before writing when the
@@ -543,12 +543,15 @@ Restore refuses, writing nothing, with:
 | `SIGIL_ERR_AMBIGUOUS` | more than one file could be the emulator's card and the options don't say which: Dolphin raw cards of two sizes with no `MemoryCardSize`. On layouts with profiles, two or more profiles and none picked, for a unit with an account save (ask the user which profile is theirs; `profiles` or `sigil_save_profiles` lists them); or two emulator folders under the root. Or one file the options make two of the game's volumes: Sega CD content named like genesis_plus_gx's shared cart ([Sega CD](platforms/segacd.md#sync)). Collect refuses the same way | the files, the profiles as `id name` (the id alone where the emulator keeps no name), or the folders, one per line |
 | `SIGIL_ERR_NO_TARGET` | the unit holds a volume the emulator's settings keep no file for: a `cart.ram` for a core with no cart, a VMU port flycast doesn't keep per game. On layouts with profiles, a member no folder of the game takes, an account save with no profile there, or a folder outside the root. On Xbox, the save root holds no drive image, or a file's name can't be a FATX name | the unit member; the drive image's name when there is none |
 | `SIGIL_ERR_UNSUPPORTED_FORMAT` | layouts with profiles: two unit members go to one file. N64: a lone file's stored name names another save type than its bytes hold ([The unit's stored name](#the-units-stored-name)) | N64: the unit's stored name, as `unit_name` gave it |
+| `SIGIL_ERR_CRYPTO` | Xbox: the saves have to be signed again for the emulator, and a file holds bytes no signature sigil finds accounts for ([Signatures](platforms/xbox.md#signatures)). Pass it in `claimed` once the user says to copy it as it is: the game may refuse it. Collect refuses the same way | each such file, one per line |
+| `SIGIL_ERR_NEEDS_KEY` | Xbox: the saves have to be signed again, and a key for it is missing. Collect refuses the same way | what holds the key: `xbox_signature_key`, the result's field, or `eeprom_path`, the option |
 | `SIGIL_ERR_IO` | a unit member's path would leave the save root, or a file the listing holds won't open through `open`. Collect refuses the same way, so a file it can't read never counts as no saves | |
 | `SIGIL_ERR_EXISTS` | Dolphin's GCI folder holds other games' files under the name Dolphin gives a new save and each of its ten `0`-inserted forms, so Dolphin would write over one. Saturn, Sega CD, Dreamcast: a save the owner rules don't give the game has the name of a unit save ([Restoring into a volume](#restoring-into-a-volume)); pass it in `claimed` once the user says it is the game's | the save; on a volume each save in the way, one per line |
 | `SIGIL_ERR_INVALID_ARG` | a file the layout row names comes from an option the request doesn't send, or sends empty, and the emulator has no default for: `xemu`'s `hdd_path`. Ask the user for the setting and pass it in the options. Any other bad request returns this code with no `problem` | the option's key |
 
 Collect refuses with `SIGIL_ERR_DAMAGED`, `SIGIL_ERR_AMBIGUOUS`,
-`SIGIL_ERR_IO` and `SIGIL_ERR_INVALID_ARG` naming an option in the same
+`SIGIL_ERR_CRYPTO`, `SIGIL_ERR_NEEDS_KEY`, `SIGIL_ERR_IO` and
+`SIGIL_ERR_INVALID_ARG` naming an option in the same
 way. With each of these the call still sets `*out`; free it as usual.
 
 Restore also fails, once it has begun to write, with:

@@ -391,16 +391,21 @@ int sigil_sync_restore_cdi(sigil_sync_ctx *x, const uint8_t *unit, size_t len, s
 
 /* ---- the original Xbox's hard drive (sync_xbox.c) ------------------------------ */
 
-/** Collect on Xbox: a zip of the game's UDATA and TDATA folders off the drive image's E:. */
-int sigil_sync_collect_xbox(sigil_sync_ctx *x, sigil_sync_result *r);
 /**
- * Restore on Xbox: the unit's files replace the game's two folders on the
- * drive image, which is written back and read back: only the parts that
- * changed when the request can write part of a file, else the whole file.
- * SIGIL_ERR_NO_TARGET, naming the drive, when the save root holds none.
+ * Collect on Xbox: a zip of the game's UDATA and TDATA folders, off the drive
+ * image's E: or from the folder that stands for it, signed as a retail
+ * console signs them.
  */
-int sigil_sync_restore_xbox(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
-                            char local_identity[33]);
+int sigil_sync_collect_xbox(sigil_sync_ctx *x, const sigil_layout *layout, sigil_sync_result *r);
+/**
+ * Restore on Xbox: the unit's files, signed for the request's emulator,
+ * replace the game's two folders. A drive image is written back and read
+ * back: only the parts that changed when the request can write part of a
+ * file, else the whole file. SIGIL_ERR_NO_TARGET, naming the drive, when the
+ * save root holds none.
+ */
+int sigil_sync_restore_xbox(sigil_sync_ctx *x, const sigil_layout *layout, const uint8_t *unit, size_t len,
+                            sigil_sync_result *r, char local_identity[33]);
 
 /* Whose a save is. A carried save is another game's that the game's unit
  * holds beside the game's own: a companion's on collect, any id but the

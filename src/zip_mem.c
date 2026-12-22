@@ -201,3 +201,22 @@ int sigil_zip_get_stamps(const uint8_t *zip, size_t len, sigil_zip_stamp **out, 
     *count = files;
     return SIGIL_OK;
 }
+
+int sigil_zip_set_comment(uint8_t **zip, size_t *len, const char *text) {
+    const uint8_t *end = *zip ? find_end(*zip, *len) : NULL;
+    size_t n = strlen(text);
+    if (!end || end + END_SIZE != *zip + *len || n > 0xFFFF) return SIGIL_ERR_INVALID_ARG;
+    uint8_t *grown = (uint8_t *)realloc(*zip, *len + n);
+    if (!grown) return SIGIL_ERR_OOM;
+    sigil_write_le16(grown + *len - 2, (uint16_t)n);
+    memcpy(grown + *len, text, n);
+    *zip = grown;
+    *len += n;
+    return SIGIL_OK;
+}
+
+const char *sigil_zip_comment(const uint8_t *zip, size_t len, size_t *n) {
+    const uint8_t *end = zip ? find_end(zip, len) : NULL;
+    *n = end ? sigil_read_le16(end + 20) : 0;
+    return *n ? (const char *)(end + END_SIZE) : NULL;
+}

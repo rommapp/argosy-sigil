@@ -60,6 +60,7 @@ SigilResult(
     n64_header: str,            # N64 only. The cart's name; "" when not plain ASCII.
     n64_md5: str,               # N64 only. The ROM's MD5 in .z64 byte order, uppercase.
     n64_md5_n64: str,           # N64 only. The same in .n64 byte order, as Project64 hashes it.
+    xbox_signature_key: str,    # Xbox only. The disc's key for the game's saves, in hex.
 )
 ```
 
@@ -85,8 +86,8 @@ when they name none, and with keys that don't open the content (a key
 file older than the dump, or a wrong header key)
 `SigilKeysIncompatibleError`.
 
-Store `title_id`, `save_id`, `raw_serial`, `platform`, `features` and,
-for N64, the three `n64_*` fields. Rebuild the result from them later, or
+Store `title_id`, `save_id`, `raw_serial`, `platform`, `features`,
+for N64 the three `n64_*` fields and for Xbox `xbox_signature_key`. Rebuild the result from them later, or
 build one for a platform sigil cannot extract (Nintendo DS raises):
 
 ```python
@@ -101,6 +102,8 @@ sigil.SigilResult.persisted(
     n64_md5_n64: str = "",
     n64_goodname: str = "",  # optional. mupen64plus's goodname for the ROM; restore then names its
                              #   first save. See save-units.md, {m64p_save_name}.
+    xbox_signature_key: str = "",  # optional. The stored Xbox field; xbased's saves need it, and
+                             #   saves locked to a console do to move to another.
 ) -> SigilResult
 ```
 
@@ -328,6 +331,7 @@ sigil.collect(
                                             #   which sigil.extract_discs reads from the playlist.
     state: bytes | None = None,             # What the last call returned for this platform and emulator.
     claimed: Iterable[str] = (),            # Saturn, Sega CD, Dreamcast: names from `unowned` the user gave this game.
+                                            #   Xbox: files SigilCryptoError named, to copy as they are.
     companions: Iterable[SigilCompanion] = (),   # Games whose saves this game reads, carried in its unit on a card.
     repair: bool = False,                   # Rebuild what SigilDamagedError named, where sigil can.
     profile: str | None = None,             # Layouts with profiles: the profile whose saves to take.
@@ -406,7 +410,8 @@ writes each save file in pieces and never holds a file or the unit whole.
 ### Refusals
 
 `restore` writes nothing when it raises one of these. `collect` raises
-`SigilDamagedError`, `SigilAmbiguousError`, `SigilIOError` and
+`SigilDamagedError`, `SigilAmbiguousError`, `SigilCryptoError`,
+`SigilNeedsKeyError`, `SigilIOError` and
 `SigilInvalidArgError` naming an option the same way. Every error carries
 `problem`, naming the save, member, files or option at fault when there
 is one. [sync.md](../sync.md#refusals) has when each one
@@ -422,6 +427,8 @@ happens.
 | `SigilAmbiguousError` | more than one card file or profile could take the saves; `profiles` lists the profiles, so ask the user and pass the choice |
 | `SigilDamagedError` | a file the saves are in is damaged; pass `repair=True` once the user agrees |
 | `SigilExistsError` | Dolphin's GCI folder has no free name for a new save, or saves on a shared volume that aren't the game's have a unit save's name; `problem` lists them, one per line. Ask the user and pass the game's in `claimed` |
+| `SigilCryptoError` | an Xbox save has to be signed again for the emulator and sigil can't find every signature in the files `problem` lists, one per line; the game may refuse them. Pass them in `claimed` once the user says to copy them as they are |
+| `SigilNeedsKeyError` | on Xbox, a key to sign the saves again is missing: `problem` names the result's `xbox_signature_key` or the option `eeprom_path` |
 | `SigilIOError` | a file the listing holds won't open, or a member's path would leave the root |
 | `SigilInvalidArgError` | with `problem` set, the emulator needs a setting the call didn't pass and has no default for (`xemu`'s `hdd_path`); ask the user and pass it in `options` |
 

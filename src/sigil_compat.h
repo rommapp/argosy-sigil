@@ -17,6 +17,7 @@
 #define ftello _ftelli64
 
 #define strcasecmp _stricmp
+#define strncasecmp _strnicmp
 
 #ifndef S_ISDIR
 #define S_ISDIR(m) (((m) & _S_IFMT) == _S_IFDIR)

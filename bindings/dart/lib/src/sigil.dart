@@ -80,7 +80,7 @@ SigilResult extract(
       final options =
           _extractOptions(arena, prodKeysPath, prodKeysText, headerKey, filenameFallback, allow3dsHomebrew);
       final result = arena<sigil_result>();
-      result.ref.struct_version = SIGIL_RESULT_V4;
+      result.ref.struct_version = SIGIL_RESULT_V5;
       _check(sigil.sigil_extract_from_path(arena.string(path), platformFromSlug(platform), options, result));
       return _resultOf(result.ref);
     });
@@ -149,7 +149,7 @@ Pointer<sigil_options> _extractOptions(Arena arena, String? prodKeysPath, String
 /// pattern doesn't read in full, [SigilUnknownPlatformException] for "auto".
 SigilResult resultFromId(String platform, String gameId) => using((arena) {
       final result = arena<sigil_result>();
-      result.ref.struct_version = SIGIL_RESULT_V4;
+      result.ref.struct_version = SIGIL_RESULT_V5;
       _check(sigil.sigil_result_from_id(platformFromSlug(platform), arena.string(gameId), result));
       return _resultOf(result.ref);
     });
@@ -168,6 +168,7 @@ SigilResult _resultOf(sigil_result r) => SigilResult(
         n64Header: readChars(r.n64_header, 24),
         n64Md5: readChars(r.n64_md5, 33),
         n64Md5N64: readChars(r.n64_md5_n64, 33),
+        xboxSignatureKey: readChars(r.xbox_signature_key, 33),
       );
 
 /// The base name RetroArch names save files after; docs/save-units.md,
@@ -356,7 +357,7 @@ void _fillSaveRequest(
 ) {
   final result = arena<sigil_result>();
   result.ref
-    ..struct_version = SIGIL_RESULT_V4
+    ..struct_version = SIGIL_RESULT_V5
     ..platform = game.platformSlug.isEmpty ? sigil_platform.SIGIL_PLATFORM_AUTO : platformFromSlug(game.platformSlug)
     ..features = game.features;
   writeChars(result.ref.title_id, 32, game.titleId);
@@ -365,6 +366,7 @@ void _fillSaveRequest(
   writeChars(result.ref.n64_header, 24, game.n64Header);
   writeChars(result.ref.n64_md5, 33, game.n64Md5);
   writeChars(result.ref.n64_md5_n64, 33, game.n64Md5N64);
+  writeChars(result.ref.xbox_signature_key, 33, game.xboxSignatureKey);
 
   final entries = (options ?? const {}).entries.toList();
   final optionArray = arena<sigil_save_option>(entries.isEmpty ? 1 : entries.length);

@@ -653,10 +653,29 @@ static const char *const PSP_SUBDIRS[] = { "PSP/SAVEDATA" };
  * attaches no drive when it is empty). X1 BOX (izzy2lost/xemu at 57bc6d6,
  * SetupWizardActivity.kt), xemu on Android, copies the image the user picks,
  * raw or qcow2, into its files folder as hdd.img. The save root is the
- * folder holding the image. */
+ * folder holding the image. The console's EEPROM is the file `eeprom_path`
+ * names; X1 BOX keeps it as eeprom.bin beside the image
+ * (SettingsActivity.kt resolveEepromFile). */
 static const sigil_layout_shared XEMU_SHARED[] = { S("{xemu_hdd}") };
 static const sigil_layout_shared X1BOX_SHARED[] = { S("{x1box_hdd}") };
-#define ROW_XBOX_DRIVE(l, s) { l, "xbox", NULL, 0, s, COUNT(s), NULL, 0, NULL, NULL, true }
+static const sigil_layout_xbox XEMU_CONSOLE = { true, false, "{xemu_eeprom}" };
+static const sigil_layout_xbox X1BOX_CONSOLE = { true, false, "{x1box_eeprom}" };
+#define ROW_XBOX_DRIVE(l, s, c) { l, "xbox", NULL, 0, s, COUNT(s), NULL, 0, NULL, NULL, c }
+
+/* xbased (crazyriddler/xbased at e560959) runs games on a kernel of its own
+ * that keeps the hard disk as a folder, the save root: `hdd` in its data
+ * folder, or the one its `hdd` setting names. native/kernel/io.c part_dir
+ * puts partition 1, E:, in Partition1/, name_to_host spells the names in it,
+ * and native/kernel/ex.c keeps the EEPROM as eeprom.bin. */
+static const sigil_layout_area XBASED_AREAS[] = {
+    { "Partition1/UDATA/{save_id}/", "UDATA/{save_id}/", SIGIL_SAVE_AREA_DEVICE, false, NULL },
+    { "Partition1/TDATA/{save_id}/", "TDATA/{save_id}/", SIGIL_SAVE_AREA_DEVICE, false, NULL },
+};
+static const sigil_layout_profiles XBASED_FOLDERS = {
+    .top = "Partition1", .areas = XBASED_AREAS, .area_count = COUNT(XBASED_AREAS), .fatx_names = true,
+};
+static const char *const XBASED_SUBDIRS[] = { "Partition1/UDATA", "Partition1/TDATA" };
+static const sigil_layout_xbox XBASED_CONSOLE = { false, true, "eeprom.bin" };
 
 #define ROW_PROFILES(l, p, d, pr) { l, p, NULL, 0, NULL, 0, d, COUNT(d), NULL, &pr }
 
@@ -743,8 +762,9 @@ static const sigil_layout LAYOUTS[] = {
     ROW_PROFILES("ppsspp", "psp", PSP_SUBDIRS, PSP_FOLDERS),
     ROW_PROFILES("ppsspp_standalone", "psp", PSP_SUBDIRS, PSP_FOLDERS),
     ROW_PROFILES("psp_console", "psp", PSP_SUBDIRS, PSP_FOLDERS),
-    ROW_XBOX_DRIVE("xemu", XEMU_SHARED),
-    ROW_XBOX_DRIVE("x1box", X1BOX_SHARED),
+    ROW_XBOX_DRIVE("xemu", XEMU_SHARED, &XEMU_CONSOLE),
+    ROW_XBOX_DRIVE("x1box", X1BOX_SHARED, &X1BOX_CONSOLE),
+    { "xbased", "xbox", NULL, 0, NULL, 0, XBASED_SUBDIRS, COUNT(XBASED_SUBDIRS), NULL, &XBASED_FOLDERS, &XBASED_CONSOLE },
 };
 
 const char *sigil_layout_platform(const char *slug) {
@@ -878,6 +898,7 @@ static void describe(const sigil_layout *row, sigil_layout_info *info) {
         if (p->areas[i].area == SIGIL_SAVE_AREA_ACCOUNT && !p->fixed_profile) info->profiles = 1;
         note_variables(info, p->areas[i].template_);
     }
+    if (row->xbox) note_variables(info, row->xbox->eeprom);
     if (p && p->index) {
         info->profiles = 1;
         info->needs_existing = 1;

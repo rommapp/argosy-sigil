@@ -114,6 +114,7 @@ back in `--claimed` is the same bytes.
 | `n64_header` | string | N64: the cart's internal name. |
 | `n64_md5` | string | N64: the ROM's MD5 in `.z64` order. |
 | `n64_md5_n64` | string | N64: the ROM's MD5 in `.n64` order. |
+| `xbox_signature_key` | string | Xbox: the disc's key for the game's saves, in hex ([xbox](platforms/xbox.md#signatures)). |
 
 ### resolve
 

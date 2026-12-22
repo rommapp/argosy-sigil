@@ -895,6 +895,42 @@ void main() {
     return ZipEncoder().encodeBytes(archive);
   }
 
+  // xbased signs a game's saves with a title key of zeros, so its unit is signed
+  // again with the key a retail console makes from the disc's, which the client
+  // stores with the result.
+  test('a stored Xbox result signs xbased\'s saves', () {
+    Uint8List signed(List<int> key, List<int> data) =>
+        Uint8List.fromList([...data, ...Hmac(sha1, key).convert(data).bytes]);
+    final data = List.generate(64, (i) => i);
+    final root = tempDir().path;
+    final save = File('$root/Partition1/UDATA/4d530004/0A1B2C3D4E5F/check=2Edat')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(signed(List.filled(16, 0), data));
+    expect(
+      () => collect(halo, 'xbased', 'Halo (USA).iso', root),
+      throwsSigil<SigilNeedsKeyException>((e) => e.problem == 'xbox_signature_key'),
+    );
+    final game = SigilResult.persisted(
+      platformSlug: 'xbox',
+      titleId: 'MS-004',
+      saveId: '4D530004',
+      features: 0,
+      xboxSignatureKey: '101112131415161718191A1B1C1D1E1F',
+    );
+    const titleKey = [0x5D, 0x95, 0x94, 0x51, 0x18, 0xEC, 0x31, 0x68, 0x25, 0x75, 0x91, 0xA4, 0x96, 0x50, 0x99, 0xB7];
+    const name = 'UDATA/4d530004/0A1B2C3D4E5F/check.dat';
+    final unit = ZipDecoder().decodeBytes(collect(game, 'xbased', 'Halo (USA).iso', root).data!);
+    expect(unit.findFile(name)!.content, signed(titleKey, data));
+
+    // A file no signature accounts for is named, and copied as it is once the user says so.
+    save.writeAsBytesSync(data);
+    expect(
+      () => collect(game, 'xbased', 'Halo (USA).iso', root),
+      throwsSigil<SigilCryptoException>((e) => e.problem == name),
+    );
+    expect(collect(game, 'xbased', 'Halo (USA).iso', root, claimed: [name]).data, isNotNull);
+  });
+
   test('an Xbox restore without a drive image names the one it needs', () {
     final root = tempDir().path;
     expect(

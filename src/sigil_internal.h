@@ -414,7 +414,7 @@ void sigil_md5_hex(const uint8_t digest[16], char out[33]);
 void sigil_md5_of(const void *data, size_t len, char out[33]);
 
 /* SHA-1 (FIPS 180-4) and HMAC-SHA1 (RFC 2104), for the PSP and Vita PS1
- * card signature. */
+ * card signature and the signatures Xbox games put on their saves. */
 typedef struct {
     uint32_t state[5];
     uint64_t length;
@@ -476,6 +476,9 @@ size_t sigil_save_shared_paths(const sigil_save_request *req, char (*out)[SIGIL_
  * for, as xemu has none for hdd_path. The option's key goes in `key`.
  */
 bool sigil_save_unset_option(const sigil_save_request *req, char key[64]);
+
+/** `template_` with its variables filled in from the request; false when one has no value. */
+bool sigil_save_expand(const sigil_save_request *req, const char *template_, char out[SIGIL_SAVE_PATH_MAX]);
 
 /** The request's value for option `key`, or NULL when it gives none. */
 const char *sigil_save_option_value(const sigil_save_request *req, const char *key);
@@ -581,6 +584,12 @@ int sigil_zip_set_stamps(uint8_t *zip, size_t len, const sigil_zip_stamp *stamps
 
 /** The time and date of each file entry of `zip`, in the order sigil_zip_read_mem gives the files; `*out` is malloc'd. */
 int sigil_zip_get_stamps(const uint8_t *zip, size_t len, sigil_zip_stamp **out, size_t *count);
+
+/** Gives `*zip`, a malloc'd zip sigil_zip_store made, the archive comment `text`. No hash reads it. */
+int sigil_zip_set_comment(uint8_t **zip, size_t *len, const char *text);
+
+/** The archive comment of `zip`, its length in `*n`; not terminated. NULL when it has none. */
+const char *sigil_zip_comment(const uint8_t *zip, size_t len, size_t *n);
 
 /* ---- units as streams (zip_stream.c) ---------------------------------------- */
 
@@ -789,7 +798,7 @@ void sigil_default_save_id(sigil_result *out);
 
 static inline void sigil_result_init(sigil_result *r) {
     memset(r, 0, sizeof(*r));
-    r->struct_version = SIGIL_RESULT_V4;
+    r->struct_version = SIGIL_RESULT_V5;
 }
 
 #endif

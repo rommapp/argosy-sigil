@@ -32,6 +32,7 @@ extern "C" {
 #define SIGIL_RESULT_V2   2u
 #define SIGIL_RESULT_V3   3u
 #define SIGIL_RESULT_V4   4u
+#define SIGIL_RESULT_V5   5u
 #define SIGIL_SAVE_REQUEST_V1 1u
 #define SIGIL_SAVE_UNIT_V1    1u
 #define SIGIL_CARD_LISTING_V1 1u
@@ -238,6 +239,12 @@ typedef struct {
     char           n64_header[24];
     char           n64_md5[33];
     char           n64_md5_n64[33];
+    /* Xbox only (struct_version >= SIGIL_RESULT_V5); empty elsewhere. The
+     * XBE certificate's signature key, 32 uppercase hex digits: a game signs
+     * its saves with a key made from it, so moving them between emulators
+     * that sign differently needs it (docs/platforms/xbox.md, "Signatures").
+     * Store it with the result. */
+    char           xbox_signature_key[33];
 } sigil_result;
 
 typedef struct sigil_io sigil_io;
@@ -739,7 +746,9 @@ typedef struct {
     void                 *write_ctx;
     const char *const    *claimed;          /* Saturn, Sega CD, Dreamcast: names of saves with no known owner that
                                                the user said belong to this game, as collect reported them in `unowned`
-                                               or restore in `problem` with SIGIL_ERR_EXISTS */
+                                               or restore in `problem` with SIGIL_ERR_EXISTS. Xbox: names of
+                                               files the user said to copy as they are, as collect or restore
+                                               reported them in `problem` with SIGIL_ERR_CRYPTO */
     size_t                claimed_count;
     sigil_save_remove_fn  remove;           /* restore: removes a file of the save root, called with write_ctx.
                                                Needed where saves are files of their own (Dolphin's GCI folder,
@@ -832,6 +841,11 @@ typedef struct {
                                                   the unit's stored name; with
                                                   SIGIL_ERR_NO_TARGET, the unit member with no file; with
                                                   SIGIL_ERR_AMBIGUOUS, the candidate files, one per line;
+                                                  with SIGIL_ERR_CRYPTO on Xbox, the files whose signature
+                                                  sigil can't make again, one per line; with
+                                                  SIGIL_ERR_NEEDS_KEY on Xbox, what holds the key it lacks:
+                                                  `xbox_signature_key`, the result's field, `eeprom_path`,
+                                                  the option, or `eeprom.bin`, the file;
                                                   with SIGIL_ERR_INVALID_ARG, the key of the option the
                                                   request lacks, or empty for any other bad request */
     uint32_t  blocks_short;                    /* SIGIL_ERR_NO_SPACE: blocks the save lacked, in the card's block
@@ -931,6 +945,13 @@ SIGIL_API int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_
  *                          give the game has the name of a unit save, so the unit's can't go beside
  *                          it; `problem` names each such save, one per line. Ask the user whether it
  *                          is the game's and pass it in req->claimed: restore then replaces it.
+ *   SIGIL_ERR_CRYPTO       Xbox, between consoles that sign differently: a file holds bytes no
+ *                          signature sigil finds accounts for, so the game may refuse it there, or
+ *                          never signed it; `problem` names each such file, one per line. Ask the
+ *                          user and pass them in req->claimed: they are then copied as they are.
+ *                          Collect refuses the same way.
+ *   SIGIL_ERR_NEEDS_KEY    Xbox: the saves have to be signed again and a key for it is missing;
+ *                          `problem` names what holds it. Collect refuses the same way.
  *   SIGIL_ERR_INVALID_ARG  a file the layout row names comes from an option the request doesn't
  *                          send, or sends empty, and the emulator has no default for (xemu's
  *                          hdd_path); `problem` names the option's key. Collect refuses the same

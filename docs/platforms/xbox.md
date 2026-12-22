@@ -1,7 +1,7 @@
 # Xbox
 
 Status: synced
-Every game's saves live inside one hard-disk image the emulator keeps. Collect reads a game's save folders off the FATX partition inside it; restore writes them back and changes nothing else on the drive.
+Every game's saves live on the console's hard disk, which xemu and X1 BOX keep as one image and xbased as a folder. Collect reads a game's save folders off it; restore writes them back and changes nothing else on the drive. Games sign their saves, and sigil signs them again when they move between emulators that sign differently.
 
 ## Identification
 
@@ -30,6 +30,11 @@ bytes are not `A-Z` (the dashboard, XDK samples) fall back to plain
 8-digit hex in both fields, as Cxbx-Reloaded formats them. That
 directory lives inside a FATX disk image rather than on the host
 filesystem; see [Save layouts](#save-layouts).
+
+Extract also gives the certificate's signature key (16 bytes at `0xC0`) as
+`xbox_signature_key`, empty when the certificate ends before it. A game
+signs its saves with a key made from it, so store it with the result
+([Signatures](#signatures)).
 
 The certificate is addressed by the virtual address the image loads at,
 so its file offset is that address minus the image base. Pass a bare
@@ -62,9 +67,14 @@ A disc image in a `.zip` is read in place; see [Containers](../containers.md).
 |---|---|---|---|
 | `xemu` | | `{xemu_hdd}`: the hard-disk image `hdd_path` names in `xemu.toml` (`[sys.files]`). The option is required: xemu has no default for it and attaches no drive when it is empty, so without it the row names no drive and collect and restore return `SIGIL_ERR_INVALID_ARG` naming `hdd_path`. The save root is the folder holding the image | emulator source (xemu at `v0.8.136`: `config_spec.yml`, `system/vl.c`); drive images xemu wrote, a save restored into another drive and loaded there |
 | `x1box` | | `{x1box_hdd}`: the image X1 BOX (`com.izzy2lost.x1box`) copies into its files folder as `hdd.img`, qcow2 or raw; `hdd_path` names another file | emulator source (izzy2lost/xemu at `57bc6d6`: `SetupWizardActivity.kt`) |
+| `xbased` | `Partition1/UDATA/{save_id}/` and `Partition1/TDATA/{save_id}/`, whole | | emulator source (crazyriddler/xbased at `e560959`: `native/kernel/io.c`, `native/kernel/ex.c`); saves crossed from xemu and back, loaded in both |
 
-Both rows match `xbox` only. `hdd_path` may be the setting as the emulator
-writes it, a whole path: sigil takes the file's name. Which file is the
+The rows match `xbox` only. `hdd_path` may be the setting as the emulator
+writes it, a whole path: sigil takes the file's name. `eeprom_path` names
+the console's EEPROM the same way ([Signatures](#signatures)): xemu's is
+the `eeprom_path` setting beside `hdd_path`, which xemu fills in at its
+first run (`system/vl.c` `get_eeprom_path`), and X1 BOX's is `eeprom.bin`
+beside `hdd.img` (`SettingsActivity.kt` `resolveEepromFile`). Which file is the
 drive comes from the row; whether it is qcow2 or raw is read from its
 first four bytes, as qemu and X1 BOX read it themselves, never from its
 name (X1 BOX keeps either form as `hdd.img`). The image is a file
@@ -86,6 +96,18 @@ run (`HakuxHddSync.kt`), so the image is the place to sync for either
 core. With no image set, hakuX keeps its saves in the app's private
 folder, which a client can't reach.
 
+xbased runs games on a kernel of its own and keeps the drive as a folder:
+`hdd` in its data folder (`~/.local/share/xbased` on Linux,
+`~/Library/Application Support/xbased` on a Mac, beside the program on
+Windows), or the folder its `hdd` setting names. That folder is the save
+root, and E: is `Partition1/` in it (`io.c` `part_dir`). A name a host
+can't hold is written with `=XX` for a byte: `=`, the spaces and dots a
+name ends in, and the first character of a name Windows gives a device
+(`name_to_host`, `name_from_host`). A unit has the console's names. xbased
+looks names up without case, so restore writes into a folder or file that
+is there under another case, and makes a new one in lowercase as the
+kernel does.
+
 Other emulators' Android roots are in [Saves on Android](../saves-on-android.md).
 
 ## Sync
@@ -104,11 +126,16 @@ the lowercase id), so one of its exports restores as a unit does. The two
 differ in what they do with a game's files the zip doesn't hold: X1 BOX
 merges and keeps them, sigil's restore replaces the two folders.
 
+On xbased the unit is the same zip, with sigil's fixed entry time on each
+file, since a save root's listing gives no times. Restore writes the files
+that differ, each through `write`, and then removes the game's files the
+unit doesn't have. The rest of this section is about a drive image.
+
 Restore replaces the game's two folders with the unit's: what the drive
 holds of them goes, the unit's files are written, each with its time, and
 a folder gets the time of the newest file in it. `UDATA` and `TDATA` are
 made when the drive has none, as on the image xemu publishes. No byte of
-a save is converted, and an entry is written the way the console's kernel
+a save but its signatures ([Signatures](#signatures)) is converted, and an entry is written the way the console's kernel
 writes one: the name padded with `0xFF`, a chain ended with `0xFFFFFFFF`,
 the three time stamps alike (checked against entries the kernel wrote in
 xemu). So a restored drive collects to the same unit, byte for byte. Every other
@@ -141,6 +168,9 @@ it as the game saves.
 | Code | When | `problem` |
 |---|---|---|
 | `SIGIL_ERR_INVALID_ARG` | either call on `xemu` with no `hdd_path`, or an empty one: xemu has no default drive, so sigil names none | `hdd_path` |
+| `SIGIL_ERR_NEEDS_KEY` | the saves have to be signed again and a key is missing ([Signatures](#signatures)) | `xbox_signature_key`: the result's field is empty. `eeprom_path`: the option isn't sent, or the save root doesn't hold the file it names |
+| `SIGIL_ERR_CRYPTO` | the saves have to be signed again and a file holds bytes no signature sigil finds accounts for. Ask the user, and pass the files in `claimed` to copy them as they are | each such file, by its name in the unit, one per line |
+| `SIGIL_ERR_DAMAGED` | no console's key opens the EEPROM | the EEPROM |
 | `SIGIL_ERR_NO_TARGET` | restore: the save root holds no drive image. sigil doesn't make one, since the console's other partitions are the user's; a server restoring for a client takes the client's image | the image's file name |
 | `SIGIL_ERR_NO_TARGET` | restore: a file's name can't be a FATX name (over 42 characters, or a character FATX refuses) | the unit member |
 | `SIGIL_ERR_UNSUPPORTED_FORMAT` | restore: two members go to one file, or one folder is spelled two ways. Either call: a qcow2 image using a feature sigil doesn't write (below) | |
@@ -149,9 +179,62 @@ it as the game saves.
 | `SIGIL_ERR_IO` | restore: what sigil staged doesn't read back as the unit, so nothing is written; `write` failed, which leaves the drive as it was; `write_at` failed, which leaves it as [Writing in parts](#writing-in-parts) says; or the file reported written doesn't read back as written (its bytes, or the game's saves on it), and holds what was stored | |
 | `SIGIL_ERR_OOM` | restore without `write_at`: the image is over 2 GiB, which sigil won't hold in memory to write back as one file. A raw image is the whole 8 GB drive, so it restores only through `write_at` | |
 
-Many games sign their saves; "non-roamable" titles also mix in the
-console's key from `eeprom.bin`, so their saves validate only with the
-same EEPROM.
+## Signatures
+
+Many games sign their saves and refuse one whose signature is wrong:
+FlatOut calls it damaged, Panzer Dragoon Orta offers to delete it. The
+signature is `HMAC-SHA1(title key, data)`, and a game that locks its saves
+to the console signs that again with the console's hard-drive key. The
+title key is the first 16 bytes of `HMAC-SHA1(certificate key, signature
+key)`: the signature key is the disc's (`xbox_signature_key`), and the
+certificate key is the same in every retail console. The hard-drive key is
+in the EEPROM.
+
+| Emulator | Title key | Hard-drive key |
+|---|---|---|
+| `xemu`, `x1box` | the console's own kernel makes it from the disc's | from the file `eeprom_path` names; each install makes its own |
+| `xbased` | zeros for every game (`ex.c`) | from `eeprom.bin` in the save root, the same in every install; sigil uses that key while the file isn't there |
+
+So a save made on xemu is refused on xbased and the other way, and a save
+locked to one console is refused on another. sigil makes the signatures
+again:
+
+- The unit holds the saves as a retail console signs them, whichever
+  emulator they come from.
+- When a save is locked to the console, the unit's zip comment names that
+  console's hard-drive key: `sigil xbox-hd-key ` and 32 hex digits. No
+  hash reads the comment. Restore signs the locked saves for the console
+  it writes to. sigil's `state` keeps the unit's key, so collecting a save
+  the game hasn't touched gives the same unit back.
+- On `xemu` and `x1box` with no EEPROM to read, collect gives the saves as
+  they are and no comment. Restore writes a unit without the comment as it
+  is. Saves move between consoles only as far as the game allows, then: one
+  that doesn't lock its saves takes them.
+- `xbased` always needs `xbox_signature_key`. A unit with locked saves
+  needs the comment to go in: without it the lock can't be told from
+  damage, and restore refuses with `SIGIL_ERR_CRYPTO`.
+
+Where a signature sits is the game's choice. sigil looks where the games
+xbased's own importer handles put theirs (`native/app/ui/xemu_import.c`),
+and takes 20 bytes for a signature only when they check under the
+console's keys:
+
+- at the start or the end of the file, or within 40 bytes of either, over
+  the rest of it, with or without the zeros or spaces it is padded with;
+- after a header signed on its own, and in a header, over the blocks that
+  follow it;
+- after each block of a file made of equal blocks;
+- inside the range it signs, its own place zeros while it is signed;
+- in a small file beside the one it signs, alone or with others;
+- in the three files beside a BioWare archive, one for each part of it.
+
+A signature inside another's range is made again first. A file with bytes
+none of them accounts for may hold a signature sigil doesn't find, or
+none: sigil says which file and changes nothing. The files the console
+itself writes (`TitleMeta.xbx`, `TitleImage.xbx`, `SaveMeta.xbx`,
+`SaveImage.xbx`) carry no signature and never stop a restore, and neither
+does downloaded content (`$c`, `$u`), whose `ContentMeta.xbx` is signed
+again.
 
 ## The drive image
 
@@ -260,6 +343,11 @@ a folder's switch, each showing that game's old or new save.
 
 ## Open items
 
+- A save collected from xbased carries no file times, so a game on xemu lists saves that came that way by sigil's fixed time.
+- A signature sigil doesn't find, in bytes another signature covers, isn't reported: the file counts as accounted for, and the game refuses the save after it crosses.
+- Dead or Alive 2 Ultimate encrypts `ups.dat` under the console's network address (xbased `native/kernel/save_mac.c`), which a new signature doesn't change, so that file is always reported.
+- X1 BOX's hakuX core has an EEPROM of its own (`hakux/hdd/eeprom.bin`), so a save a game locked while it ran there checks under neither key sigil reads. It crosses to xemu and back as it is, and to xbased it is refused with `SIGIL_ERR_CRYPTO`.
+- Two games were run on both sides: FlatOut, which locks its saves, and Panzer Dragoon Orta, which doesn't. The other places a signature can sit are tested on made-up files.
 - A file's creation and last-access times aren't carried: the unit holds the last-write time, and restore writes it into all three stamps, as the kernel does for a file it creates. A folder gets the time of its newest file in all three, where the kernel keeps a folder's creation time and moves only its last write.
 - A folder with no file in it isn't carried (X1 BOX's export keeps one as a folder entry). The kernel makes a game's `UDATA` and `TDATA` folders again when the game starts.
 - Restore replaces the game's two folders with the unit's. X1 BOX's own import merges instead and keeps files the zip doesn't hold.

@@ -124,6 +124,12 @@ _RESULT_FIELDS = {
     "n64 md5": ("n64Md5", "n64_md5", "N64MD5", "final String n64Md5;"),
     "n64 md5 in n64 order": ("n64Md5N64", "n64_md5_n64", "N64MD5N64", "final String n64Md5N64;"),
     "n64 goodname": ("n64Goodname", "n64_goodname", "N64GoodName", "final String n64Goodname;"),
+    "xbox signature key": (
+        "xboxSignatureKey",
+        "xbox_signature_key",
+        "XboxSignatureKey",
+        "final String xboxSignatureKey;",
+    ),
 }
 
 _UNIT_FIELDS = {

@@ -161,12 +161,14 @@ class SigilResult {
     this.n64Md5 = '',
     this.n64Md5N64 = '',
     this.n64Goodname = '',
+    this.xboxSignatureKey = '',
   });
 
   /// A result rebuilt from stored columns, or built for a platform that has
   /// no title id. [platformSlug] selects the save layout. [rawSerial] names
   /// pcsx_rearmed's per-disc cards, which follow the boot file as written;
-  /// the `n64*` fields name the standalone N64 emulators' saves.
+  /// the `n64*` fields name the standalone N64 emulators' saves and
+  /// [xboxSignatureKey] signs Xbox ones.
   factory SigilResult.persisted({
     required String platformSlug,
     required String titleId,
@@ -177,6 +179,7 @@ class SigilResult {
     String n64Md5 = '',
     String n64Md5N64 = '',
     String n64Goodname = '',
+    String xboxSignatureKey = '',
   }) =>
       SigilResult(
         titleId: titleId,
@@ -193,6 +196,7 @@ class SigilResult {
         n64Md5: n64Md5,
         n64Md5N64: n64Md5N64,
         n64Goodname: n64Goodname,
+        xboxSignatureKey: xboxSignatureKey,
       );
 
   /// The game's id. A Switch update or DLC gives the id of its game; "" on
@@ -233,6 +237,11 @@ class SigilResult {
   /// header name followed by " (unknown rom)". [extract] leaves it ""; set it
   /// to let restore name a mupen64plus save no file is there for yet.
   final String n64Goodname;
+
+  /// Xbox only: the disc's key for the game's saves, 32 uppercase hex digits.
+  /// Moving signed saves between emulators that sign differently needs it;
+  /// store it with the result.
+  final String xboxSignatureKey;
 
   /// The cart carries a real-time clock.
   bool get hasRtc => features & featureRtc != 0;
@@ -582,11 +591,17 @@ class SigilNotFoundException extends SigilException {
   SigilNotFoundException(super.code, super.message, {super.problem, super.profiles});
 }
 
-/// A Switch XCI or NSP needs keys, and its tickets name no game.
+/// A Switch XCI or NSP needs keys, and its tickets name no game; or an Xbox
+/// game's saves have to be signed again, and [problem] names what holds the
+/// key the call lacks: `xbox_signature_key`, the result's field,
+/// `eeprom_path`, the option, or `eeprom.bin`, the file.
 class SigilNeedsKeyException extends SigilException {
   SigilNeedsKeyException(super.code, super.message, {super.problem, super.profiles});
 }
 
+/// An Xbox save has to be signed again and holds bytes no signature sigil
+/// finds accounts for; [problem] names each such file, one per line. Pass
+/// them in `claimed` once the user says to copy them as they are.
 class SigilCryptoException extends SigilException {
   SigilCryptoException(super.code, super.message, {super.problem, super.profiles});
 }

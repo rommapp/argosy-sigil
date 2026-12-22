@@ -85,7 +85,7 @@ static void check_flags(void) {
         { "mupen64plus_next", "n64", 0, 0 }, { "mupen64plus_standalone", "n64", 0, 1 }, { "m64plus_fz", "n64", 0, 1 },
         { "project64", "n64", 0, 1 }, { "ryujinx", "switch", 1, 1 }, { "eden", "switch", 1, 0 },
         { "skyline", "switch", 0, 0 }, { "cemu", "wiiu", 1, 0 }, { "ppsspp", "psp", 0, 0 }, { "azahar", "3ds", 0, 0 },
-        { "duckstation", "psx", 0, 0 },
+        { "duckstation", "psx", 0, 0 }, { "xbased", "xbox", 0, 0 },
     };
     for (size_t i = 0; i < sizeof(WANT) / sizeof(WANT[0]); i++) {
         const sigil_layout_info *info = find(l, n, WANT[i].id);

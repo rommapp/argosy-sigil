@@ -5,10 +5,13 @@ package sigil
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/hmac"
 	"crypto/md5"
+	"crypto/sha1"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1108,6 +1111,62 @@ func TestAStoredN64ResultFindsTheStandaloneSaves(t *testing.T) {
 		if len(located.Members) != 1 || located.Members[0].Path != want {
 			t.Errorf("%s members = %+v", core, located.Members)
 		}
+	}
+}
+
+// xbased signs a game's saves with a title key of zeros, so its unit is signed
+// again with the key a retail console makes from the disc's, which the client
+// stores with the result.
+func TestAStoredXboxResultSignsXbasedsSaves(t *testing.T) {
+	sign := func(key, data []byte) []byte {
+		mac := hmac.New(sha1.New, key)
+		mac.Write(data)
+		return append(slices.Clone(data), mac.Sum(nil)...)
+	}
+	data := make([]byte, 64)
+	for i := range data {
+		data[i] = byte(i)
+	}
+	root := t.TempDir()
+	save := filepath.Join(root, "Partition1/UDATA/4d530004/0A1B2C3D4E5F/check=2Edat")
+	if err := os.MkdirAll(filepath.Dir(save), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(save, sign(make([]byte, 16), data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	game := PersistedResult("xbox", "MS-004", "4D530004", 0)
+	var pe *ProblemError
+	_, err := Collect(game, "xbased", "Halo (USA).iso", root, nil)
+	if !errors.Is(err, ErrNeedsKey) || !errors.As(err, &pe) || pe.Problem != "xbox_signature_key" {
+		t.Fatalf("without the game's key: %v", err)
+	}
+	game.XboxSignatureKey = "101112131415161718191A1B1C1D1E1F"
+	unit, err := Collect(game, "xbased", "Halo (USA).iso", root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	titleKey, _ := hex.DecodeString("5D95945118EC3168257591A4965099B7")
+	const name = "UDATA/4d530004/0A1B2C3D4E5F/check.dat"
+	archive, err := zip.NewReader(bytes.NewReader(unit.Data), int64(len(unit.Data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := fs.ReadFile(archive, name)
+	if err != nil || !bytes.Equal(got, sign(titleKey, data)) {
+		t.Errorf("the unit isn't signed as a retail console signs: %x, %v", got, err)
+	}
+
+	// A file no signature accounts for is named, and copied as it is once the user says so.
+	if err := os.WriteFile(save, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Collect(game, "xbased", "Halo (USA).iso", root, nil)
+	if !errors.Is(err, ErrCrypto) || !errors.As(err, &pe) || pe.Problem != name {
+		t.Fatalf("an unsigned file: %v", err)
+	}
+	if _, err := Collect(game, "xbased", "Halo (USA).iso", root, &SyncOptions{Claimed: []string{name}}); err != nil {
+		t.Errorf("a claimed file: %v", err)
 	}
 }
 

@@ -155,6 +155,7 @@ section, fails `bindings/python/test_docs.py`.
 | `psp_console` | [psp](psp.md) | PSP games on a PSP, or on a PS Vita (Adrenaline, the PSP emulator) | console |
 | `xemu` | [xbox](xbox.md) | xemu | standalone |
 | `x1box` | [xbox](xbox.md) | X1 BOX | standalone |
+| `xbased` | [xbox](xbox.md) | xbased | standalone |
 
 ## Restore targets
 
@@ -228,3 +229,4 @@ value, and the default is the first listed.
 | `xenia_canary`, `xenia_edge`, `xendroid` | `content/{profile}/{save_id}/00000001/` and `content/{profile}/{save_id}/Headers/00000001/`; device saves under the all-zero XUID | | with `profile` (a unit without an account save needs none) |
 | `ppsspp`, `ppsspp_standalone`, `psp_console` | `PSP/SAVEDATA/{save_id}*/` | | yes |
 | `xemu`, `x1box` | the game's `UDATA/{save_id}/` and `TDATA/{save_id}/` folders on E: inside the hard-disk image `hdd_path` names (`x1box`: `hdd.img` without it), shared | `hdd_path` names the image; `xemu` needs it | on the client: sigil makes no drive image, and refuses with `SIGIL_ERR_NO_TARGET` naming it |
+| `xbased` | `Partition1/UDATA/{save_id}/` and `Partition1/TDATA/{save_id}/`, signed for xbased | | yes, with the result's `xbox_signature_key` |

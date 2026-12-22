@@ -73,9 +73,9 @@ static void load_result_class(JNIEnv *env) {
     g_result_class = global_class(env, "com/nendo/sigil/SigilResult");
     if (!g_result_class) return;
     /* SigilResult(titleId, rawSerial, saveId, platformSlug, source, usage, experimental, features, switchContentType,
-     *             titleVersion, n64Header, n64Md5, n64Md5N64, n64Goodname) */
+     *             titleVersion, n64Header, n64Md5, n64Md5N64, n64Goodname, xboxSignatureKey) */
     g_result_ctor = find_method(env, g_result_class, "<init>",
-        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIZIIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIZIIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
 }
 
 static jclass g_list_class = NULL;
@@ -353,6 +353,7 @@ static jobject new_result(JNIEnv *env, const sigil_result *r) {
     jstring jmd5     = jni_string(env,r->n64_md5);
     jstring jmd5_n64 = jni_string(env,r->n64_md5_n64);
     jstring jgoodname = jni_string(env,"");
+    jstring jxbox    = jni_string(env,r->xbox_signature_key);
 
     return (*env)->NewObject(env, g_result_class, g_result_ctor,
                              jtitle, jraw, jsave_id, jslug,
@@ -361,7 +362,7 @@ static jobject new_result(JNIEnv *env, const sigil_result *r) {
                              (jint)r->features,
                              (jint)r->switch_content_type,
                              (jlong)r->title_version,
-                             jheader, jmd5, jmd5_n64, jgoodname);
+                             jheader, jmd5, jmd5_n64, jgoodname, jxbox);
 }
 
 /* The path, platform and options an extract call passes, held until
@@ -433,7 +434,7 @@ Java_com_nendo_sigil_Sigil_nativeExtract(JNIEnv *env, jclass clazz,
 
     sigil_result r;
     memset(&r, 0, sizeof(r));
-    r.struct_version = SIGIL_RESULT_V4;
+    r.struct_version = SIGIL_RESULT_V5;
     rc = sigil_extract_from_path(a.path, sigil_platform_from_slug(a.slug), &a.opts, &r);
     extract_args_close(env, &a);
 
@@ -487,7 +488,7 @@ Java_com_nendo_sigil_Sigil_nativeResultFromId(JNIEnv *env, jclass clazz,
     int rc = SIGIL_ERR_OOM;
     sigil_result r;
     memset(&r, 0, sizeof(r));
-    r.struct_version = SIGIL_RESULT_V4;
+    r.struct_version = SIGIL_RESULT_V5;
     if (slug && game_id) rc = sigil_result_from_id(sigil_platform_from_slug(slug), game_id, &r);
     if (slug)    jni_free(slug);
     if (game_id) jni_free(game_id);
@@ -885,19 +886,21 @@ static void release_strings(const char **strings, jsize count) {
     free((void *)strings);
 }
 
-/* The stored N64 fields, SigilResult.n64Fields: header, md5 and md5_n64 into
- * `result`, and the goodname returned for the request, freed by the caller;
+/* The stored fields one platform has, SigilResult.platformFields: the N64
+ * header, md5 and md5_n64 and the Xbox signature key into `result`, and the
+ * N64 goodname, the last, returned for the request, freed by the caller;
  * NULL when it is empty. */
-static char *copy_n64_fields(JNIEnv *env, jobjectArray jn64, sigil_result *result) {
+static char *copy_platform_fields(JNIEnv *env, jobjectArray jfields, sigil_result *result) {
     jsize count = 0;
-    const char **n64 = borrow_strings(env, jn64, &count);
-    char *fields[] = { result->n64_header, result->n64_md5, result->n64_md5_n64 };
-    size_t caps[] = { sizeof(result->n64_header), sizeof(result->n64_md5), sizeof(result->n64_md5_n64) };
-    for (jsize i = 0; n64 && i < count && i < 3; i++) {
-        if (n64[i]) snprintf(fields[i], caps[i], "%s", n64[i]);
+    const char **stored = borrow_strings(env, jfields, &count);
+    char *fields[] = { result->n64_header, result->n64_md5, result->n64_md5_n64, result->xbox_signature_key };
+    size_t caps[] = { sizeof(result->n64_header), sizeof(result->n64_md5), sizeof(result->n64_md5_n64),
+                      sizeof(result->xbox_signature_key) };
+    for (jsize i = 0; stored && i < count && i < 4; i++) {
+        if (stored[i]) snprintf(fields[i], caps[i], "%s", stored[i]);
     }
-    char *goodname = n64 && count > 3 && n64[3] && n64[3][0] ? strdup(n64[3]) : NULL;
-    release_strings(n64, count);
+    char *goodname = stored && count > 4 && stored[4] && stored[4][0] ? strdup(stored[4]) : NULL;
+    release_strings(stored, count);
     return goodname;
 }
 
@@ -905,7 +908,7 @@ JNIEXPORT jobject JNICALL
 Java_com_nendo_sigil_Sigil_nativeLocateSaves(JNIEnv *env, jclass clazz,
                                               jstring jlayout, jstring jplatform,
                                               jstring jcontent, jstring jtitle_id, jstring jraw_serial,
-                                              jstring jsave_id, jint features, jobjectArray jn64,
+                                              jstring jsave_id, jint features, jobjectArray jplatform_fields,
                                               jobjectArray jopt_keys, jobjectArray jopt_values,
                                               jobjectArray jlisting, jstring jroot, jstring jprofile,
                                               jobject jaccess) {
@@ -942,12 +945,12 @@ Java_com_nendo_sigil_Sigil_nativeLocateSaves(JNIEnv *env, jclass clazz,
 
     sigil_result result;
     memset(&result, 0, sizeof(result));
-    result.struct_version = SIGIL_RESULT_V4;
+    result.struct_version = SIGIL_RESULT_V5;
     result.features = (uint32_t)features;
     if (title_id) strncpy(result.title_id, title_id, sizeof(result.title_id) - 1);
     if (raw_serial) strncpy(result.raw_serial, raw_serial, sizeof(result.raw_serial) - 1);
     if (save_id)  strncpy(result.save_id, save_id, sizeof(result.save_id) - 1);
-    char *goodname = copy_n64_fields(env, jn64, &result);
+    char *goodname = copy_platform_fields(env, jplatform_fields, &result);
 
     sigil_save_request req;
     memset(&req, 0, sizeof(req));
@@ -1475,7 +1478,7 @@ static jobject other_id_list(JNIEnv *env, const sigil_sync_other_id *items, size
 typedef struct {
     jstring root, layout, platform, content, title_id, raw_serial, save_id, profile, unit_name;
     jint features;
-    jobjectArray n64, opt_keys, opt_values, listing, game_ids, claimed, companion_ids;
+    jobjectArray platform_fields, opt_keys, opt_values, listing, game_ids, claimed, companion_ids;
     jbyteArray state;
     jboolean overwrite_local, repair, writes_parts;
     jobject access;
@@ -1485,7 +1488,8 @@ typedef struct {
 #define SYNC_ARGS                                                                                                  \
     {                                                                                                              \
         .root = jroot, .layout = jlayout, .platform = jplatform, .content = jcontent, .title_id = jtitle_id,        \
-        .raw_serial = jraw_serial, .save_id = jsave_id, .profile = jprofile, .features = features, .n64 = jn64,    \
+        .raw_serial = jraw_serial, .save_id = jsave_id, .profile = jprofile, .features = features,         \
+        .platform_fields = jplatform_fields,                                                                       \
         .opt_keys = jopt_keys, .opt_values = jopt_values, .listing = jlisting, .game_ids = jgame_ids,              \
         .claimed = jclaimed, .companion_ids = jcompanion_ids,                                                      \
         .state = jstate, .overwrite_local = overwrite_local, .repair = repair,                                     \
@@ -1557,13 +1561,13 @@ static bool sync_begin(JNIEnv *env, const sync_args *a, sync_call *c) {
     }
 
     sigil_result *result = &c->result;
-    result->struct_version = SIGIL_RESULT_V4;
+    result->struct_version = SIGIL_RESULT_V5;
     result->features = (uint32_t)a->features;
     result->platform = sigil_platform_from_slug(c->platform);
     if (c->title_id) strncpy(result->title_id, c->title_id, sizeof(result->title_id) - 1);
     if (c->raw_serial) strncpy(result->raw_serial, c->raw_serial, sizeof(result->raw_serial) - 1);
     if (c->save_id) strncpy(result->save_id, c->save_id, sizeof(result->save_id) - 1);
-    c->goodname = copy_n64_fields(env, a->n64, result);
+    c->goodname = copy_platform_fields(env, a->platform_fields, result);
 
     c->actx = access_for(env, a->access, a->root);
     sigil_sync_request *req = &c->req;
@@ -1698,7 +1702,7 @@ JNIEXPORT jobject JNICALL
 Java_com_nendo_sigil_Sigil_nativeSync(JNIEnv *env, jclass clazz,
                                        jbyteArray junit, jstring jroot, jstring jlayout,
                                        jstring jplatform, jstring jcontent, jstring jtitle_id,
-                                       jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jn64,
+                                       jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jplatform_fields,
                                        jobjectArray jopt_keys, jobjectArray jopt_values,
                                        jobjectArray jlisting, jobjectArray jgame_ids,
                                        jbyteArray jstate, jboolean overwrite_local,
@@ -1726,7 +1730,7 @@ JNIEXPORT jobject JNICALL
 Java_com_nendo_sigil_Sigil_nativeCollectTo(JNIEnv *env, jclass clazz,
                                             jstring junit_path, jstring jroot, jstring jlayout,
                                             jstring jplatform, jstring jcontent, jstring jtitle_id,
-                                            jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jn64,
+                                            jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jplatform_fields,
                                             jobjectArray jopt_keys, jobjectArray jopt_values,
                                             jobjectArray jlisting, jobjectArray jgame_ids,
                                             jbyteArray jstate, jboolean overwrite_local,
@@ -1759,7 +1763,7 @@ JNIEXPORT jobject JNICALL
 Java_com_nendo_sigil_Sigil_nativeRestoreFrom(JNIEnv *env, jclass clazz,
                                               jstring junit_path, jstring jroot, jstring jlayout,
                                               jstring jplatform, jstring jcontent, jstring jtitle_id,
-                                              jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jn64,
+                                              jstring jraw_serial, jstring jsave_id, jint features, jobjectArray jplatform_fields,
                                               jobjectArray jopt_keys, jobjectArray jopt_values,
                                               jobjectArray jlisting, jobjectArray jgame_ids,
                                               jbyteArray jstate, jboolean overwrite_local,

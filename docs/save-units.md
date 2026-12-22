@@ -110,7 +110,7 @@ templates, the shared files it may write, and the subfolders it writes
 into. Template variables: `{stem}`, `{romset}` (same as the stem),
 `{content_file}` (the content's file name, extension kept),
 `{title_id}`, `{save_id}`, `{cart_size}`, `{nvram_version}`,
-`{left_index}`, `{right_index}`, `{pcsx2_slot1}`, `{pcsx2_slot2}`, `{xemu_hdd}`, `{x1box_hdd}`, `{dc_vmu_id}`, `{disc_id}`,
+`{left_index}`, `{right_index}`, `{pcsx2_slot1}`, `{pcsx2_slot2}`, `{xemu_hdd}`, `{x1box_hdd}`, `{xemu_eeprom}`, `{x1box_eeprom}`, `{dc_vmu_id}`, `{disc_id}`,
 `{pcsx_serial}`, `{gc_region}`, `{n64_header}`, `{n64_md5_8}`,
 `{n64_md5}`, `{n64_md5_n64}`, `{m64p_save_name}`. A `*` in a template stands for any run
 of characters within one path segment, never a `/`, for a name sigil can
@@ -141,7 +141,11 @@ in PCSX2's `[MemoryCards]` section.
 `{xemu_hdd}` and `{x1box_hdd}` are the file name of `hdd_path`, the
 hard-disk image in xemu's `[sys.files]` section (no default: xemu has none),
 and the image X1 BOX keeps (default `hdd.img`); a value that is a whole
-path gives its last segment.
+path gives its last segment. `{xemu_eeprom}` and `{x1box_eeprom}` are the
+file name of `eeprom_path` in the same way, the console's EEPROM, with no
+default on xemu and `eeprom.bin` on X1 BOX. It is no save: sync reads the
+key locked saves are signed with from it
+([Xbox](platforms/xbox.md#signatures)).
 `{dc_vmu_id}` is the Dreamcast product number (`title_id`) with each of
 ` /\:*?|<>` replaced by `_`, as flycast names a per-game VMU.
 `{disc_id}` is `save_id` with only its letters and digits (`SLUS-01040`

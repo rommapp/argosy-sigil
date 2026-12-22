@@ -19,6 +19,8 @@
 #define XBE_CERT_ADDR_OFF     0x118
 #define XBE_CERT_HEADER       0x0C
 #define XBE_CERT_TITLE_ID_OFF 0x08
+#define XBE_CERT_SIGNATURE_KEY_OFF 0xC0   /* 16 bytes, after the LAN key (xbased at e560959, xbox_data.c) */
+#define XBE_CERT_SIGNATURE_KEY_END 0xD0
 /* Retail certificates run a few hundred bytes. The bound exists so a wild
  * pointer is rejected before it becomes a read offset. */
 #define XBE_CERT_MAX_SIZE     0x1000
@@ -42,8 +44,9 @@ static void xbe_format_title_id(uint32_t title_id, char out[32]) {
 
 /* Reads the certificate of the XBE beginning at `xbe_off`. The certificate is
  * addressed by the virtual address the image would load at, so the file offset
- * is the difference between it and the image base. */
-static int xbe_read_title_id(const sigil_io *io, uint64_t xbe_off, uint32_t *out_id) {
+ * is the difference between it and the image base. `signature_key` gets the
+ * key in uppercase hex, or "" for a certificate too short to hold it. */
+static int xbe_read_certificate(const sigil_io *io, uint64_t xbe_off, uint32_t *out_id, char signature_key[33]) {
     uint8_t header[XBE_HEADER_MIN];
     if (sigil_io_read_exact(io, xbe_off, header, sizeof(header)) != SIGIL_OK) {
         return SIGIL_ERR_IO;
@@ -57,8 +60,8 @@ static int xbe_read_title_id(const sigil_io *io, uint64_t xbe_off, uint32_t *out
     if (cert_addr < base_addr) return SIGIL_ERR_NOT_FOUND;
 
     uint64_t cert_off = xbe_off + (uint64_t)(cert_addr - base_addr);
-    uint8_t cert[XBE_CERT_HEADER];
-    if (sigil_io_read_exact(io, cert_off, cert, sizeof(cert)) != SIGIL_OK) {
+    uint8_t cert[XBE_CERT_SIGNATURE_KEY_END];
+    if (sigil_io_read_exact(io, cert_off, cert, XBE_CERT_HEADER) != SIGIL_OK) {
         return SIGIL_ERR_IO;
     }
 
@@ -68,6 +71,13 @@ static int xbe_read_title_id(const sigil_io *io, uint64_t xbe_off, uint32_t *out
     }
 
     *out_id = sigil_read_le32(cert + XBE_CERT_TITLE_ID_OFF);
+    signature_key[0] = '\0';
+    if (cert_size >= XBE_CERT_SIGNATURE_KEY_END) {
+        if (sigil_io_read_exact(io, cert_off, cert, sizeof(cert)) != SIGIL_OK) return SIGIL_ERR_IO;
+        for (size_t i = 0; i < 16; i++) {
+            snprintf(signature_key + 2 * i, 3, "%02X", cert[XBE_CERT_SIGNATURE_KEY_OFF + i]);
+        }
+    }
     return SIGIL_OK;
 }
 
@@ -102,7 +112,7 @@ int sigil_extract_xbox(const sigil_io *io, const char *filename_hint,
     }
 
     uint32_t title_id;
-    int rc = xbe_read_title_id(io, xbe_off, &title_id);
+    int rc = xbe_read_certificate(io, xbe_off, &title_id, out->xbox_signature_key);
     if (rc != SIGIL_OK) return rc;
 
     xbe_format_title_id(title_id, out->title_id);

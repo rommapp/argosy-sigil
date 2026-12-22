@@ -118,6 +118,11 @@ sigil_add_test(unit_utf8_paths)
 sigil_add_test(unit_sync_xbox)
 target_include_directories(unit_sync_xbox PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(unit_sync_xbox PRIVATE sigil_zlib)
+sigil_add_test(unit_sync_xbased)
+target_include_directories(unit_sync_xbased PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(unit_sync_xbased PRIVATE sigil_zlib)
+sigil_add_test(unit_xbox_seal)
+target_include_directories(unit_xbox_seal PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
 # Checks the save samples against their manifests. It hashes the files with
 # sigil's md5 compiled in directly, so it doesn't link the library it will

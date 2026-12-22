@@ -132,6 +132,7 @@ set(SIGIL_SOURCES
     src/saturn.c
     src/segacd.c
     src/xbox.c
+    src/xbox_seal.c
     src/xdvdfs.c
     src/threeds.c
     src/wiiu_wua.c

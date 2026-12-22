@@ -92,8 +92,8 @@ FEATURE_DEVICE_SAVE: int = lib.SIGIL_FEATURE_DEVICE_SAVE
 class SigilError(Exception):
     """Base error for sigil failures. `code` holds the C error code. After collect or restore,
     `problem` names the save, unit member or files at fault when the error has one (no space,
-    region, damaged, no target, ambiguous, exists, uncollected), the file a restore's write
-    failed on (I/O), or the option the call lacks (invalid argument), decoded as
+    region, damaged, no target, ambiguous, exists, uncollected, crypto), the file a restore's write
+    failed on (I/O), or the option or key the call lacks (invalid argument, needs key), decoded as
     SigilCardEntry.name is. `state` is set when a restore's write failed on a file: store it as
     after a restore that succeeded."""
 
@@ -129,11 +129,15 @@ class SigilNotFoundError(SigilError):
 
 
 class SigilNeedsKeyError(SigilError):
-    pass
+    """A key is missing: a Switch XCI or NSP whose tickets name no game, or an Xbox game's saves that
+    have to be signed again, where `problem` names what holds the key: ``xbox_signature_key``, the
+    result's field, ``eeprom_path``, the option, or ``eeprom.bin``, the file. Nothing was written."""
 
 
 class SigilCryptoError(SigilError):
-    pass
+    """An Xbox save has to be signed again and holds bytes no signature sigil finds accounts for;
+    `problem` names each such file, one per line. Pass them in `claimed` once the user says to copy
+    them as they are: the game may refuse them. Nothing was written."""
 
 
 class SigilOOMError(SigilError):
@@ -328,6 +332,7 @@ class SigilResult:
     n64_md5: str = ""
     n64_md5_n64: str = ""
     n64_goodname: str = ""  # mupen64plus's goodname for the ROM; extract leaves it "" (see persisted)
+    xbox_signature_key: str = ""
 
     @property
     def has_rtc(self) -> bool:
@@ -337,14 +342,15 @@ class SigilResult:
     @classmethod
     def persisted(cls, platform: str, title_id: str, save_id: str, features: int, raw_serial: str = "",
                   n64_header: str = "", n64_md5: str = "", n64_md5_n64: str = "",
-                  n64_goodname: str = "") -> SigilResult:
+                  n64_goodname: str = "", xbox_signature_key: str = "") -> SigilResult:
         """A result rebuilt from stored columns, or built for a platform that has no title id.
 
         ``raw_serial`` names pcsx_rearmed's per-disc cards, which follow the boot file as written.
         The ``n64_*`` fields name the standalone N64 emulators' saves. ``n64_goodname`` is the ROM's
         goodname as mupen64plus-core holds it: the GoodName from mupen64plus.ini, or for a ROM the
         database lacks the header name followed by " (unknown rom)". With it, restore names a
-        mupen64plus save no file is there for yet.
+        mupen64plus save no file is there for yet. ``xbox_signature_key`` signs an Xbox game's saves
+        when they move between emulators that sign differently.
         """
         return cls(
             title_id=title_id,
@@ -361,6 +367,7 @@ class SigilResult:
             n64_md5=n64_md5,
             n64_md5_n64=n64_md5_n64,
             n64_goodname=n64_goodname,
+            xbox_signature_key=xbox_signature_key,
         )
 
 
@@ -573,7 +580,7 @@ def extract(
     opts = _extract_options(keepalive, prod_keys_path, prod_keys_text, header_key, filename_fallback,
                             allow_3ds_homebrew)
     result = ffi.new("sigil_result *")
-    result.struct_version = lib.SIGIL_RESULT_V4
+    result.struct_version = lib.SIGIL_RESULT_V5
 
     rc = lib.sigil_extract_from_path(
         os.fsencode(path), platform_from_slug(platform), opts, result
@@ -669,7 +676,7 @@ def result_from_id(platform: str, game_id: str) -> SigilResult:
     pattern doesn't read in full, and SigilUnknownPlatformError for "auto".
     """
     result = ffi.new("sigil_result *")
-    result.struct_version = lib.SIGIL_RESULT_V4
+    result.struct_version = lib.SIGIL_RESULT_V5
     rc = lib.sigil_result_from_id(platform_from_slug(platform), game_id.encode("utf-8"), result)
     if rc != lib.SIGIL_OK:
         _raise_error(rc)
@@ -691,6 +698,7 @@ def _result_of(result) -> SigilResult:
         n64_header=ffi.string(result.n64_header).decode("utf-8", "replace"),
         n64_md5=ffi.string(result.n64_md5).decode("utf-8", "replace"),
         n64_md5_n64=ffi.string(result.n64_md5_n64).decode("utf-8", "replace"),
+        xbox_signature_key=ffi.string(result.xbox_signature_key).decode("utf-8", "replace"),
     )
 
 
@@ -813,7 +821,7 @@ def _fill_save_request(req, keepalive: list[object], game: SigilResult, core: st
     option_items = list((options or {}).items())
 
     result = ffi.new("sigil_result *")
-    result.struct_version = lib.SIGIL_RESULT_V4
+    result.struct_version = lib.SIGIL_RESULT_V5
     result.title_id = game.title_id.encode("utf-8")
     result.raw_serial = game.raw_serial.encode("utf-8")
     result.save_id = game.save_id.encode("utf-8")
@@ -822,6 +830,7 @@ def _fill_save_request(req, keepalive: list[object], game: SigilResult, core: st
     result.n64_header = game.n64_header.encode("utf-8")
     result.n64_md5 = game.n64_md5.encode("utf-8")
     result.n64_md5_n64 = game.n64_md5_n64.encode("utf-8")
+    result.xbox_signature_key = game.xbox_signature_key.encode("utf-8")
     keepalive.append(result)
 
     req.struct_version = lib.SIGIL_SAVE_REQUEST_V1

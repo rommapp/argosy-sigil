@@ -933,9 +933,12 @@ static void check_names(void) {
         bool xemu = strcmp(rows[i].id, "xemu") == 0, x1box = strcmp(rows[i].id, "x1box") == 0;
         if (!xemu && !x1box) continue;
         found++;
-        CHECK(rows[i].option_count == 1 && strcmp(rows[i].options[0].key, "hdd_path") == 0 &&
+        CHECK(rows[i].option_count == 2 && strcmp(rows[i].options[0].key, "hdd_path") == 0 &&
                   strcmp(rows[i].options[0].default_value, xemu ? "" : "hdd.img") == 0,
               where, "a row doesn't name its drive setting");
+        CHECK(rows[i].option_count == 2 && strcmp(rows[i].options[1].key, "eeprom_path") == 0 &&
+                  strcmp(rows[i].options[1].default_value, xemu ? "" : "eeprom.bin") == 0,
+              where, "a row doesn't name its EEPROM setting");
     }
     CHECK(found == 2, where, "the xemu and x1box rows aren't listed for xbox");
     sigil_layouts_free(rows);
