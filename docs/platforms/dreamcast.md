@@ -1,7 +1,7 @@
 # Dreamcast
 
 Status: synced
-sigil reads the product number from a Dreamcast disc and collects and restores flycast's VMUs, per game and shared.
+sigil reads the product number from a Dreamcast disc and collects and restores flycast's VMUs, per game and shared, and redream's, which are shared.
 
 ## Identification
 
@@ -58,6 +58,7 @@ disc's ([playlists](../identification.md#playlists)). A playlist of
 |---|---|---|---|
 | `flycast` | `{dc_vmu_id}.A1.bin` primary when `reicast_per_content_vmus` = `VMU A1` or `All VMUs`, else the legacy `{stem}.A1.bin` when only that exists; `{dc_vmu_id}.{A2..D2}.bin` (or legacy `{stem}.{port}.bin`) sidecars when `All VMUs` | `vmu_save_{A1..D2}.bin` when `disabled` (default). The core keeps them in `<system>/dc/`, so pass that folder as the save root. Under `VMU A1` the other ports stay there too and don't sync | emulator source |
 | `flycast_standalone` | `{dc_vmu_id}_vmu_save_A1.bin` primary, or the legacy `{content_file}_vmu_save_A1.bin` when only that exists, when `PerGameVmu` = `yes` (default) | `vmu_save_A1.bin` when `PerGameVmu` = `no`; `vmu_save_{A2..D2}.bin` | emulator source |
+| `redream` | | `vmu0.bin`, `vmu1.bin`, `vmu2.bin`, `vmu3.bin`: ports A1, B1, C1, D1 | emulator source, sample |
 
 `{dc_vmu_id}` is the Dreamcast product number (`title_id`) with each of
 ` /\:*?|<>` replaced by `_`, as flycast names a per-game VMU. For
@@ -77,6 +78,13 @@ The legacy per-game name is the content's file name with its extension
 The flycast core copies a legacy `{stem}.A1.bin` to the product-number
 name and deletes the old file, so a client watching the old name sees it
 disappear.
+
+redream keeps one raw 128 KiB VMU per controller port in its app folder,
+so pass that folder as the save root. On macOS it is
+`~/Library/Application Support/redream`. Every game shares the VMUs, and
+there is no per-game setting. Its last public source is `ffb7302`, from 2018; the row
+comes from it, and v1.5.0-1240 still writes the same four files in the
+same form.
 
 ## Sync
 
@@ -111,8 +119,9 @@ Saturn, Sega CD and Dreamcast saves carry no game id. Every save on a
 per-game volume (Beetle Saturn's `<stem>.srm` and `.bcr`, genesis_plus_gx
 with `system_bram` = `per game`, flycast's per-game VMUs) is the game's. On
 a shared volume (genesis_plus_gx's default `scd_U.brm`, Beetle's shared
-volumes, Yaba Sanshiro's `backup.bin`, flycast's `vmu_save_A1.bin`) a save
-belongs to the game the user claimed it for, else to the game the state
+volumes, Yaba Sanshiro's `backup.bin`, flycast's `vmu_save_A1.bin`,
+redream's `vmu0.bin`) a save belongs to the game the user claimed it for,
+else to the game the state
 learned it belongs to, else to the game the save-name table gives it by one
 of the ids in `title_id` or `game_ids` (`src/save_names.c`; Saturn and
 Sega CD product codes as the disc header spells them, Dreamcast product
@@ -132,11 +141,12 @@ saves with `SIGIL_ERR_NO_SPACE`, naming the save. A collect that then
 finds the old saves back sets `restore_again`. Another game's corrupt
 save on a shared VMU stays in place.
 Restore returns `SIGIL_ERR_NO_TARGET` for a VMU port flycast doesn't keep
-per game. On `SIGIL_ERR_NO_SPACE`, `blocks_short` is 0 when other saves
+per game, and for a port's second slot under redream. On
+`SIGIL_ERR_NO_SPACE`, `blocks_short` is 0 when other saves
 hold the blocks a Dreamcast game file must start at.
 
 ## Open items
 
 - The extractor is `experimental`: it hasn't been validated against real-world samples.
 - A `.cdi` container's own layout is not parsed.
-- redream has no layout row.
+- redream's app folder is confirmed on macOS only.

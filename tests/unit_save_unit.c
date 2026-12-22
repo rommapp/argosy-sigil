@@ -510,6 +510,36 @@ static void test_vmu_ports(void) {
     }
 }
 
+/* redream numbers its files by controller port, so each one's device is that
+ * port's first slot, and it has no file for a second slot. */
+static void test_redream_ports(void) {
+    static const struct { int device; const char *file; } PORTS[] = {
+        { SIGIL_DEVICE_VMU_A1, "vmu0.bin" },
+        { SIGIL_DEVICE_VMU_B1, "vmu1.bin" },
+        { SIGIL_DEVICE_VMU_C1, "vmu2.bin" },
+        { SIGIL_DEVICE_VMU_D1, "vmu3.bin" },
+    };
+    sigil_save_request req;
+    memset(&req, 0, sizeof(req));
+    req.struct_version = SIGIL_SAVE_REQUEST_V1;
+    req.layout = "redream";
+    req.platform = "dc";
+    req.content_path = "G.gdi";
+    sigil_volume_target targets[SIGIL_VOLUME_TARGETS_MAX];
+    size_t count = 0;
+    if (sigil_save_volume_targets(&req, targets, &count) != SIGIL_OK || count != 4) {
+        fail("redream ports", "not one file per controller port");
+        return;
+    }
+    for (size_t p = 0; p < 4; p++) {
+        bool found = false;
+        for (size_t t = 0; t < count && !found; t++) {
+            found = (int)targets[t].device == PORTS[p].device && strcmp(targets[t].path, PORTS[p].file) == 0;
+        }
+        if (!found) fail("redream ports", PORTS[p].file);
+    }
+}
+
 #define X3_MAX 10
 
 typedef struct {
@@ -560,6 +590,9 @@ static void test_option_values(void) {
     };
     static const char *const FLYCAST_SA[] = { "T1_vmu_save_A1.bin", "vmu_save_A1.bin", "vmu_save_B1.bin" };
     static const char *const FLYCAST_SA_LEGACY[] = { "G.gdi_vmu_save_A1.bin", "G_vmu_save_A1.bin", "vmu_save_A1.bin" };
+    static const char *const REDREAM[] = {
+        "vmu0.bin", "vmu1.bin", "vmu2.bin", "vmu3.bin", "vmu_save_A1.bin", "T1_vmu_save_A1.bin",
+    };
     static const char *const OPERA[] = {
         "opera/per_game/G.0.srm", "opera/per_game/G.1.srm", "opera/shared/nvram.0.srm", "opera/shared/nvram.1.srm",
     };
@@ -701,6 +734,10 @@ static void test_option_values(void) {
           L(FLYCAST_SA), { 0 }, { "vmu_save_A1.bin", "vmu_save_B1.bin" } },
         { "flycast standalone legacy name keeps the extension", "flycast_standalone", "dc", "G.gdi", { { 0 } },
           L(FLYCAST_SA_LEGACY), { "G.gdi_vmu_save_A1.bin" }, { 0 } },
+        { "redream", "redream", "dc", "G.gdi", { { 0 } }, L(REDREAM), { 0 },
+          { "vmu0.bin", "vmu1.bin", "vmu2.bin", "vmu3.bin" } },
+        { "redream has no per-game setting", "redream", "dc", "G.gdi", { { "PerGameVmu", "yes" } }, L(REDREAM), { 0 },
+          { "vmu0.bin", "vmu1.bin", "vmu2.bin", "vmu3.bin" } },
         { "opera default", "opera", "3do", "G.iso", { { 0 } }, L(OPERA), { "opera/per_game/G.0.srm" }, { 0 } },
         { "opera nvram 1", "opera", "3do", "G.iso", { { "opera_nvram_version", "1" } }, L(OPERA),
           { "opera/per_game/G.1.srm" }, { 0 } },
@@ -1405,6 +1442,7 @@ int main(void) {
     test_gamecube_targets();
     test_option_values();
     test_vmu_ports();
+    test_redream_ports();
     test_psx_saturn();
     test_single_file_cores();
     test_arcade();

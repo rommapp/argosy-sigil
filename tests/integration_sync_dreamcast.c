@@ -10,6 +10,8 @@
 #define STEM        "Gundam Side Story 0079 - Rise from the Ashes (USA)"
 #define PER_GAME    "reicast_per_content_vmus"
 #define GUNDAM_SAVE "GUNDAM_US_01"
+#define TAXI_ID     "MK-51035"
+#define TAXI_SAVE   "CRAZYTAXI_DC"
 #define DCI_TIME    0x10u
 #define DCI_DATA    (VMU_DIR_ENTRY_SIZE + 64u)
 
@@ -873,18 +875,78 @@ static void check_name_table(void) {
     free(nine);
 }
 
-int main(void) {
-    char path[1024];
-    if (corpus_platform_path("dc", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_manifest) != 0) {
-        fprintf(stderr, "SKIP: no dc manifest\n");
-        return TEST_SKIP;
+/* redream's vmu0.bin holds every game's saves: Crazy Taxi's is named for a
+ * claim, and claimed it is a unit flycast's shared VMU takes, whose own
+ * collect goes back into redream. A unit stored as port B's goes to
+ * vmu1.bin, and one from a second slot has no file. */
+static void check_redream(void) {
+    static const char *const CLAIM[] = { TAXI_SAVE };
+    size_t len = 0;
+    uint8_t *vmu = sample("crazy-taxi-redream", &len);
+    if (!vmu) return;
+    mem_root redream = {0}, flycast = {0}, back = {0}, port_b = {0};
+    root_put(&redream, "vmu0.bin", vmu, len);
+    game g;
+    make_game(&g, &redream, "redream", TAXI_ID);
+    sigil_sync_result *held = NULL, *unit = NULL, *crossed = NULL, *again = NULL, *r = NULL;
+    mem_file *f = NULL;
+    if (sigil_collect(&g.req, &held) != SIGIL_OK || held->data || held->unowned_count != 1 ||
+        strcmp(held->unowned[0], TAXI_SAVE) != 0) {
+        fail("redream", "the save on vmu0.bin wasn't named for a claim");
     }
-    if (!corpus_present(&g_manifest, "dc", "gundam-0079-flycast")) {
-        fprintf(stderr, "SKIP: dc samples missing\n");
-        corpus_free(&g_manifest);
-        return TEST_SKIP;
+    g.req.claimed = CLAIM;
+    g.req.claimed_count = 1;
+    if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit->data || strcmp(unit->artifact, "vmu_A1.bin") != 0) {
+        fail("redream", "the claimed save didn't make a unit named for port A");
+        goto done;
     }
+    make_game(&g, &flycast, "flycast", TAXI_ID);
+    if (sigil_restore(&g.req, unit->data, unit->len, &crossed) != SIGIL_OK || flycast.count != 1 ||
+        !(f = root_find(&flycast, "vmu_save_A1.bin")) || !same_save(f->data, vmu, TAXI_SAVE)) {
+        fail("redream", "flycast's shared A1 didn't take the save");
+        goto done;
+    }
+    refresh(&g, &flycast);
+    g.req.state = crossed->state;
+    g.req.state_len = crossed->state_len;
+    if (sigil_collect(&g.req, &again) != SIGIL_OK || !again->data) {
+        fail("redream", "flycast's collect didn't give the save back");
+        goto done;
+    }
+    make_game(&g, &back, "redream", TAXI_ID);
+    if (sigil_restore(&g.req, again->data, again->len, &r) != SIGIL_OK || back.count != 1 ||
+        !(f = root_find(&back, "vmu0.bin")) || !same_save(f->data, vmu, TAXI_SAVE)) {
+        fail("redream", "the save from flycast didn't go into vmu0.bin");
+    }
+    sigil_sync_result_free(r);
+    r = NULL;
+    make_game(&g, &port_b, "redream", TAXI_ID);
+    g.req.unit_name = "vmu_B1.bin";
+    if (sigil_restore(&g.req, unit->data, unit->len, &r) != SIGIL_OK || port_b.count != 1 ||
+        !(f = root_find(&port_b, "vmu1.bin")) || !same_save(f->data, vmu, TAXI_SAVE)) {
+        fail("redream", "port B's unit didn't go into vmu1.bin");
+    }
+    sigil_sync_result_free(r);
+    r = NULL;
+    port_b.writes = 0;
+    g.req.unit_name = "vmu_A2.bin";
+    if (sigil_restore(&g.req, unit->data, unit->len, &r) != SIGIL_ERR_NO_TARGET || port_b.writes != 0) {
+        fail("redream", "a second slot's unit didn't refuse SIGIL_ERR_NO_TARGET, writing nothing");
+    }
+done:
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(again);
+    sigil_sync_result_free(crossed);
+    sigil_sync_result_free(unit);
+    sigil_sync_result_free(held);
+    root_free(&port_b);
+    root_free(&back);
+    root_free(&flycast);
+    root_free(&redream);
+    free(vmu);
+}
 
+static void check_flycast(void) {
     check_per_game_a1();
     check_all_vmus();
     check_argosy_uploads();
@@ -902,6 +964,24 @@ int main(void) {
     check_restore_keeps_layout();
     check_name_table();
     check_no_space();
+}
+
+int main(void) {
+    char path[1024];
+    if (corpus_platform_path("dc", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_manifest) != 0) {
+        fprintf(stderr, "SKIP: no dc manifest\n");
+        return TEST_SKIP;
+    }
+    bool redream = corpus_present(&g_manifest, "dc", "crazy-taxi-redream");
+    bool flycast = corpus_present(&g_manifest, "dc", "gundam-0079-flycast");
+    if (!redream && !flycast) {
+        fprintf(stderr, "SKIP: dc samples missing\n");
+        corpus_free(&g_manifest);
+        return TEST_SKIP;
+    }
+
+    if (redream) check_redream();
+    if (flycast) check_flycast();
 
     corpus_free(&g_manifest);
     printf("dreamcast sync: %d failures\n", g_fails);

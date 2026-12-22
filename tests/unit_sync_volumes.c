@@ -40,6 +40,7 @@ static const plat PLATS[] = {
     { "segacd", SEGACD, "genesis_plus_gx", "segacd", "Game (USA).cue", "scd_U.brm", { NULL, NULL }, { NULL, NULL }, 0,
       120 },
     { "dreamcast", VMU, "flycast", "dc", "Game (USA).cue", "vmu_save_A1.bin", { NULL, NULL }, { NULL, NULL }, 0, 200 },
+    { "redream", VMU, "redream", "dc", "Game (USA).cue", "vmu0.bin", { NULL, NULL }, { NULL, NULL }, 0, 200 },
 };
 
 /* A save to put on a volume: its name, how many blocks it takes, and the

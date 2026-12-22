@@ -110,6 +110,7 @@ section, fails `bindings/python/test_docs.py`.
 | `dolphin_standalone` | [gamecube](gamecube.md) | Dolphin | standalone |
 | `flycast` | [dreamcast](dreamcast.md) | Flycast | libretro core |
 | `flycast_standalone` | [dreamcast](dreamcast.md) | Flycast | standalone |
+| `redream` | [dreamcast](dreamcast.md) | redream | standalone |
 | `yabause` | [saturn](saturn.md) | Yabause | libretro core |
 | `yabasanshiro` | [saturn](saturn.md) | Yaba Sanshiro | libretro core |
 | `mednafen_ngp` | [ngp](ngp.md) | Beetle NeoPop | libretro core |
@@ -208,6 +209,7 @@ value, and the default is the first listed.
 | `dolphin`, `dolphin_standalone` (GameCube) | the game's `.gci` files in `User/GC/{gc_region}/Card A/` (`dolphin_standalone`: `GC/{gc_region}/Card A/`) | `SlotA=1`: `User/GC/MemoryCardA.{gc_region}.raw` (shared), `MemoryCardSize` naming smaller cards (`.59.raw` to `.1019.raw`) | yes; on the client for a raw card |
 | `flycast` | `vmu_save_A1.bin` and the other ports, shared, in the system folder's `dc/` | `reicast_per_content_vmus=VMU A1`: `{dc_vmu_id}.A1.bin`; `=All VMUs`: every port as `{dc_vmu_id}.{port}.bin` | on the client; yes per game |
 | `flycast_standalone` | `{dc_vmu_id}_vmu_save_A1.bin`; other ports `vmu_save_{port}.bin` (shared) | `PerGameVmu=no`: `vmu_save_A1.bin` (shared) | yes for A1; on the client when shared |
+| `redream` | `vmu0.bin` to `vmu3.bin`, ports A1 to D1 (shared) | | on the client |
 | `melonds` | `{stem}.sav` (DS) | | yes |
 | `desmume` | `{stem}.dsv`: the save padded to DeSmuME's size for it, then its footer (DS) | | yes |
 | `opencdi` | `{stem}.srm`: the 8 KiB NVRAM (CD-i) | `opencdi_nvram_mode=shared`: none | yes |
