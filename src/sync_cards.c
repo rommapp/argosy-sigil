@@ -182,6 +182,23 @@ static int compare_other_ids(const void *a, const void *b) {
     return strcmp(((const sigil_sync_other_id *)a)->id, ((const sigil_sync_other_id *)b)->id);
 }
 
+int sigil_sync_other_ids_begin(sigil_sync_result *r, size_t most) {
+    r->other_ids = (sigil_sync_other_id *)calloc(most + 1, sizeof(*r->other_ids));
+    return r->other_ids ? SIGIL_OK : SIGIL_ERR_OOM;
+}
+
+void sigil_sync_other_ids_add(const sigil_sync_request *req, sigil_sync_result *r, const char *id) {
+    if (!id[0] || sigil_sync_owned_by_game(req, id) || sigil_sync_accepted(req, id)) return;
+    size_t k = 0;
+    while (k < r->other_id_count && strcmp(r->other_ids[k].id, id) != 0) k++;
+    if (k == r->other_id_count) snprintf(r->other_ids[r->other_id_count++].id, SIGIL_CARD_OWNER_MAX, "%s", id);
+    r->other_ids[k].saves++;
+}
+
+void sigil_sync_other_ids_end(sigil_sync_result *r) {
+    qsort(r->other_ids, r->other_id_count, sizeof(*r->other_ids), compare_other_ids);
+}
+
 /* A save whose name carries no id (the PS2 system saves BADATA-SYSTEM and
  * BWNETCNF) has none to list. */
 int sigil_sync_other_ids(const sigil_sync_ctx *x, const sigil_sync_cards *cards, sigil_sync_result *r) {
@@ -193,18 +210,12 @@ int sigil_sync_other_ids(const sigil_sync_ctx *x, const sigil_sync_cards *cards,
     sigil_card_listing *listing = NULL;
     int rc = cards->kind->list(own->card, own->format, &listing);
     if (rc != SIGIL_OK) return rc;
-    r->other_ids = (sigil_sync_other_id *)calloc(listing->entry_count + 1, sizeof(*r->other_ids));
-    if (!r->other_ids) rc = SIGIL_ERR_OOM;
+    rc = sigil_sync_other_ids_begin(r, listing->entry_count);
     for (size_t i = 0; i < listing->entry_count && rc == SIGIL_OK; i++) {
-        const char *id = listing->entries[i].owner_id;
-        if (!id[0] || sigil_sync_owned_by_game(x->req, id) || sigil_sync_accepted(x->req, id)) continue;
-        size_t k = 0;
-        while (k < r->other_id_count && strcmp(r->other_ids[k].id, id) != 0) k++;
-        if (k == r->other_id_count) snprintf(r->other_ids[r->other_id_count++].id, SIGIL_CARD_OWNER_MAX, "%s", id);
-        r->other_ids[k].saves++;
+        sigil_sync_other_ids_add(x->req, r, listing->entries[i].owner_id);
     }
     sigil_card_listing_free(listing);
-    if (rc == SIGIL_OK) qsort(r->other_ids, r->other_id_count, sizeof(*r->other_ids), compare_other_ids);
+    if (rc == SIGIL_OK) sigil_sync_other_ids_end(r);
     return rc;
 }
 

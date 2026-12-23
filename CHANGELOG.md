@@ -42,6 +42,11 @@ version keep restoring ([sync.md](docs/sync.md)).
 
 ### Changed
 
+- On a card platform, restore of a unit holding none of the game's saves
+  takes the saves it holds under other ids as the game's, where it was
+  `SIGIL_ERR_NOT_FOUND`, and names those ids in `other_ids` so a client
+  can ask whose they are. A re-release's saves often carry its first
+  release's id. Ids the request lists as companions are never taken.
 - sigil opens no file outside the save root through the request's `open`,
   as it already wrote none: a path a request value leads out of the root
   (an option's file name, a member path) reads as missing. A `profile`

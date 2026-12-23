@@ -540,6 +540,17 @@ int sigil_sync_gather_card_saves(const sigil_sync_ctx *x, sigil_sync_cards *s, s
 bool sigil_sync_cards_hold_id(const void *cards, const char *owner_id);
 /** The ids on the game's own card that are neither the game's nor a companion's, each with its save count. */
 int sigil_sync_other_ids(const sigil_sync_ctx *x, const sigil_sync_cards *cards, sigil_sync_result *r);
+/** Gives r->other_ids room for `most` ids. */
+int sigil_sync_other_ids_begin(sigil_sync_result *r, size_t most);
+/** Counts one save under `id` in r->other_ids, unless it is the game's, a companion's or empty. */
+void sigil_sync_other_ids_add(const sigil_sync_request *req, sigil_sync_result *r, const char *id);
+/** Sorts r->other_ids by id. */
+void sigil_sync_other_ids_end(sigil_sync_result *r);
+/**
+ * A unit holding none of the game's saves: r->other_ids gets the ids its
+ * saves carry that aren't a companion's. SIGIL_ERR_NOT_FOUND when there are none.
+ */
+int sigil_sync_unit_other_ids(const sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r);
 int sigil_sync_place_on_cards(const sigil_sync_ctx *x, sigil_sync_cards *cards, sigil_sync_saves *incoming,
                               sigil_sync_result *r);
 

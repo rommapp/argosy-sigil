@@ -350,9 +350,72 @@ static void check_reads_stay_inside(void) {
     root_free(&root);
 }
 
+/* A unit holding only saves under another id, as a re-release's own saves
+ * carry its first release's id: restore takes them as the game's, an older
+ * copy on the card a conflict as the game's own save would be and replaced
+ * with overwrite_local, the other game's save kept, and names the id in
+ * other_ids. A client that says the id is a companion's gets
+ * SIGIL_ERR_NOT_FOUND and nothing written. */
+static void check_unit_of_another_id(const plat *p) {
+    char where[64];
+    snprintf(where, sizeof(where), "%s, a unit of another id", p->where);
+    const save_spec theirs[] = { { p->companion_save, 2, 0x22 } };
+    const save_spec local[] = { { p->companion_save, 1, 0x11 }, { p->other_save, 2, 0x33 } };
+    size_t unit_len = 0, local_len = 0;
+    uint8_t *unit = card_of(p, theirs, 1, &unit_len), *card = card_of(p, local, 2, &local_len);
+    mem_root root = {0}, fresh = {0};
+    sigil_sync_result *r = NULL;
+    if (!unit || !card) {
+        fail(where, "setup failed");
+        goto done;
+    }
+    root_put(&root, p->card, card, local_len);
+    game g;
+    make_game(&g, p, &root);
+    mem_file *f = NULL;
+    if (sigil_restore(&g.req, unit, unit_len, &r) != SIGIL_ERR_CONFLICT || root.writes != 0) {
+        fail(where, "an older copy on the card wasn't a conflict, as the game's own save is");
+    }
+    sigil_sync_result_free(r);
+    r = NULL;
+    g.req.overwrite_local = 1;
+    if (sigil_restore(&g.req, unit, unit_len, &r) != SIGIL_OK || !(f = root_find(&root, p->card)) ||
+        !same_save(p, f->data, f->len, unit, unit_len, p->companion_save) ||
+        !same_save(p, f->data, f->len, card, local_len, p->other_save)) {
+        fail(where, "restore didn't take the unit's saves as the game's beside the other game's");
+    } else if (r->other_id_count != 1 || strcmp(r->other_ids[0].id, p->companion_id) != 0 || r->other_ids[0].saves != 1) {
+        fail(where, "restore didn't name the id it took as the game's");
+    }
+    sigil_sync_result_free(r);
+    r = NULL;
+
+    make_game(&g, p, &fresh);
+    if (sigil_restore(&g.req, unit, unit_len, &r) != SIGIL_OK || !(f = root_find(&fresh, p->card)) ||
+        !same_save(p, f->data, f->len, unit, unit_len, p->companion_save)) {
+        fail(where, "a fresh card didn't get the unit's saves");
+    }
+    sigil_sync_result_free(r);
+    r = NULL;
+
+    root_put(&root, p->card, card, local_len);
+    root.writes = 0;
+    make_game(&g, p, &root);
+    with_companion(&g, p);
+    if (sigil_restore(&g.req, unit, unit_len, &r) != SIGIL_ERR_NOT_FOUND || root.writes != 0) {
+        fail(where, "a companion's saves alone were restored as the game's");
+    }
+done:
+    sigil_sync_result_free(r);
+    root_free(&root);
+    root_free(&fresh);
+    free(unit);
+    free(card);
+}
+
 int main(void) {
     check_reads_stay_inside();
     for (size_t i = 0; i < sizeof(PLATS) / sizeof(PLATS[0]); i++) {
+        check_unit_of_another_id(&PLATS[i]);
         check_restore_keeps_others(&PLATS[i]);
         check_no_space(&PLATS[i]);
         check_carried_seeds(&PLATS[i]);

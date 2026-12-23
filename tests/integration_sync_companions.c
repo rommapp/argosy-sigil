@@ -257,8 +257,9 @@ static void check_restore(const sigil_sync_result *carrying, const sigil_sync_re
         root_put(&other, MML1_CARD, theirs, PS1_CARD_SIZE);
         make_game(&g, &other, MML1_CUE, "SLUS-99999");
         r = NULL;
-        if (sigil_restore(&g.req, carrying->data, carrying->len, &r) != SIGIL_ERR_NOT_FOUND || other.writes != 0) {
-            fail("companion restore", "a unit holding none of the game's saves was restored");
+        if (sigil_restore(&g.req, carrying->data, carrying->len, &r) != SIGIL_OK || other.writes == 0 ||
+            r->other_id_count != 2) {
+            fail("companion restore", "a unit holding none of the game's saves didn't restore them with both ids named");
         }
         sigil_sync_result_free(r);
         root_free(&other);

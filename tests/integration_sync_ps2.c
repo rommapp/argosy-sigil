@@ -463,19 +463,44 @@ static void check_restore_into_empty_root(const sigil_sync_result *first) {
     root_free(&root);
 }
 
-/* A unit holding none of the game's saves is refused, and nothing is written. */
+/* A unit holding none of the game's saves restores the saves it holds as
+ * the game's and names their ids; listed as companions, they are refused
+ * and nothing is written. */
 static void check_restore_foreign_unit(void) {
     size_t len = 0;
     uint8_t *mc01 = sample("mymc-mc01", &len);
     if (!mc01) return;
-    mem_root root = {0};
+    mem_root root = {0}, held = {0};
     game g;
     make_game(&g, &root, "Ace Combat 04 (USA).iso", "SLUS-20152", false);
     sigil_sync_result *r = NULL;
-    if (sigil_restore(&g.req, mc01, len, &r) != SIGIL_ERR_NOT_FOUND || root.writes != 0) {
-        fail("restore foreign unit", "another game's unit was taken for this game");
+    if (sigil_restore(&g.req, mc01, len, &r) != SIGIL_OK || root.writes == 0 || !r->other_id_count) {
+        fail("restore foreign unit", "another game's unit wasn't restored with its ids named");
     }
+    const char **ids = NULL;
+    sigil_sync_companion *companions = NULL;
+    size_t count = r ? r->other_id_count : 0;
+    if (count) {
+        ids = (const char **)calloc(count, sizeof(*ids));
+        companions = (sigil_sync_companion *)calloc(count, sizeof(*companions));
+    }
+    for (size_t i = 0; ids && companions && i < count; i++) {
+        ids[i] = r->other_ids[i].id;
+        companions[i].game_ids = &ids[i];
+        companions[i].game_id_count = 1;
+    }
+    sigil_sync_result *again = NULL;
+    make_game(&g, &held, "Ace Combat 04 (USA).iso", "SLUS-20152", false);
+    g.req.companions = companions;
+    g.req.companion_count = companions ? count : 0;
+    if (count && (sigil_restore(&g.req, mc01, len, &again) != SIGIL_ERR_NOT_FOUND || held.writes != 0)) {
+        fail("restore foreign unit", "a unit of companions' saves alone was taken for this game");
+    }
+    sigil_sync_result_free(again);
+    free(companions);
+    free(ids);
     sigil_sync_result_free(r);
+    root_free(&held);
     root_free(&root);
     free(mc01);
 }

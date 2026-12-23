@@ -886,7 +886,10 @@ typedef struct {
                                                   the game's, one of game_ids, nor a companion's, sorted, each
                                                   with its save count. Saves whose name carries no id (PS2's
                                                   BADATA-SYSTEM, BWNETCNF) aren't listed. Pass one in
-                                                  `companions` to carry its saves in the game's unit */
+                                                  `companions` to carry its saves in the game's unit.
+                                                  Restore, card platforms: when the unit held none of the
+                                                  game's saves, the ids of the saves it restored as the
+                                                  game's (sigil_restore) */
     size_t    other_id_count;
 } sigil_sync_result;
 
@@ -915,8 +918,11 @@ SIGIL_API int  sigil_collect_to(const sigil_sync_request *req, const sigil_unit_
  * cards carries that id, whatever req->companions lists. Carried saves are left out of
  * identity_hash and the conflict check. A volume platform's unit is the game's saves alone,
  * injected into the volumes as they are. The result describes the unit as received: its
- * content_hash and shape, with `artifact` empty. A unit holding none of the game's saves is
- * SIGIL_ERR_NOT_FOUND. Each of these refusals writes nothing:
+ * content_hash and shape, with `artifact` empty. On a card platform, a unit holding none of the
+ * game's saves restores the saves it holds under ids that aren't a companion's as the game's, as
+ * a re-release's saves carry its first release's id, and names those ids in `other_ids`: ask the
+ * user whose they are and pass each in game_ids or companions next time. A unit holding none of
+ * the game's saves and none of those is SIGIL_ERR_NOT_FOUND. Each of these refusals writes nothing:
  *   SIGIL_ERR_CONFLICT     the saves on disk changed since the last sync and req->overwrite_local is 0.
  *   SIGIL_ERR_UNCOLLECTED  a shared Saturn, Sega CD or Dreamcast volume changed since the last collect
  *                          or restore saw it: call collect for the game that ran last, then restore

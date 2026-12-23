@@ -655,6 +655,20 @@ static int unit_saves(const sigil_sync_ctx *x, const uint8_t *unit, size_t len, 
     return rc;
 }
 
+int sigil_sync_unit_other_ids(const sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r) {
+    sigil_sync_saves saves;
+    size_t sizes[SIGIL_DEVICE_COUNT] = { 0 };
+    sigil_sync_saves_init(&saves, x->kind);
+    int rc = unit_saves(x, unit, len, &saves, sizes);
+    if (rc == SIGIL_OK) rc = sigil_sync_other_ids_begin(r, saves.count);
+    for (size_t i = 0; i < saves.count && rc == SIGIL_OK; i++) {
+        if (saves.items[i].owner == SYNC_OWN_CARRIED) sigil_sync_other_ids_add(x->req, r, saves.items[i].owner_id);
+    }
+    if (rc == SIGIL_OK) sigil_sync_other_ids_end(r);
+    sigil_sync_saves_free(&saves);
+    return rc == SIGIL_OK && r->other_id_count == 0 ? SIGIL_ERR_NOT_FOUND : rc;
+}
+
 int sigil_sync_request_saves(const sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_saves *out,
                              size_t sizes[SIGIL_DEVICE_COUNT], sigil_sync_result *r) {
     sigil_sync_saves_init(out, x->kind);

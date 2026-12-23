@@ -502,6 +502,15 @@ such as PS2's system saves (`BADATA-SYSTEM`, `BWNETCNF`), aren't listed. A
 PCSX2 folder card shows the game only its own, its companions' and the
 system's folders, so it lists none.
 
+A unit holding none of the game's saves, only saves under other ids,
+restores those saves as the game's: a re-release often keeps its first
+release's id on the saves it reads and writes (Resident Evil 2 Dual
+Shock Ver., `SLUS-00748`, loads the original's `SLUS-00421` saves).
+Restore names those ids in `other_ids`, so a client can ask the user
+whose they are and pass each in `game_ids` or `companions` from then on.
+An id the request lists as a companion's is never taken as the game's:
+a unit of a companion's saves alone is `SIGIL_ERR_NOT_FOUND`.
+
 On a volume platform (Saturn, Sega CD, Dreamcast) saves carry no id: a
 companion's saves on a shared volume are told apart by the save-name table
 and claims, as in [Whose saves](#whose-saves), and stay on the volume.

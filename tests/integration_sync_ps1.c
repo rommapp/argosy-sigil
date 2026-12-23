@@ -691,8 +691,8 @@ done:
 
 /* A unit says whose each save is: another game's save inside it is carried
  * onto a card holding none of that id, a unit with none of the game's saves
- * is refused, and so is one holding a broken save. The title id alone names
- * the game's saves. */
+ * restores those as the game's and names their id, and one holding a broken
+ * save is refused. The title id alone names the game's saves. */
 static void check_unit_rules(void) {
     size_t len = 0, mml1_len = 0, mml2_len = 0;
     uint8_t *card = sample("megaman-bad-link-mcd", &len);
@@ -723,21 +723,32 @@ static void check_unit_rules(void) {
     sigil_sync_result_free(r);
     root_free(&root);
 
-    struct { const char *what; const uint8_t *unit; int rc; } REFUSED[] = {
-        { "a unit with none of the game's saves", other, SIGIL_ERR_NOT_FOUND },
-        { "a unit holding a broken save", card, SIGIL_ERR_UNSUPPORTED_FORMAT },
-    };
-    for (size_t i = 0; i < sizeof(REFUSED) / sizeof(REFUSED[0]); i++) {
-        mem_root empty = {0};
-        game h;
-        make_game(&h, &empty, "pcsx_rearmed", MML2_CUE, "SLUS-01334", MEGAMAN, 1);
-        r = NULL;
-        if (sigil_restore(&h.req, REFUSED[i].unit, PS1_CARD_SIZE, &r) != REFUSED[i].rc || empty.writes != 0) {
-            fail("unit rules", REFUSED[i].what);
-        }
-        sigil_sync_result_free(r);
-        root_free(&empty);
+    mem_root fresh = {0};
+    game h;
+    make_game(&h, &fresh, "pcsx_rearmed", MML2_CUE, "SLUS-01334", MEGAMAN, 1);
+    r = NULL;
+    mem_file *f = NULL;
+    size_t got_other = 0;
+    uint8_t *placed_other = NULL;
+    if (sigil_restore(&h.req, other, PS1_CARD_SIZE, &r) != SIGIL_OK || !(f = root_find(&fresh, MML2_CARD)) ||
+        !(placed_other = extract_named(f->data, "BASLUS-00453", &got_other)) || got_other != mml1_len ||
+        memcmp(placed_other, mml1, got_other) != 0) {
+        fail("unit rules", "a unit with none of the game's saves didn't restore its saves");
+    } else if (r->other_id_count != 1 || strcmp(r->other_ids[0].id, "SLUS-00453") != 0) {
+        fail("unit rules", "a unit with none of the game's saves didn't name the id it restored");
     }
+    free(placed_other);
+    sigil_sync_result_free(r);
+    root_free(&fresh);
+
+    mem_root empty = {0};
+    make_game(&h, &empty, "pcsx_rearmed", MML2_CUE, "SLUS-01334", MEGAMAN, 1);
+    r = NULL;
+    if (sigil_restore(&h.req, card, PS1_CARD_SIZE, &r) != SIGIL_ERR_UNSUPPORTED_FORMAT || empty.writes != 0) {
+        fail("unit rules", "a unit holding a broken save");
+    }
+    sigil_sync_result_free(r);
+    root_free(&empty);
 
     mem_root src = {0};
     root_put(&src, MML2_CARD, card, len);

@@ -425,14 +425,42 @@ int sigil_sync_unmarked_len_io(const sigil_io *unit, uint64_t len, uint64_t *out
     return SIGIL_OK;
 }
 
-/* Restore on a card or volume platform. */
+/* `req` with the ids in r->other_ids added to its game_ids; `ids` holds
+ * the list, freed by the caller. */
+static int widened(const sigil_sync_request *req, const sigil_sync_result *r, sigil_sync_request *out,
+                   const char ***ids) {
+    size_t n = req->game_id_count + r->other_id_count;
+    *ids = (const char **)calloc(n ? n : 1, sizeof(**ids));
+    if (!*ids) return SIGIL_ERR_OOM;
+    for (size_t i = 0; i < req->game_id_count; i++) (*ids)[i] = req->game_ids[i];
+    for (size_t i = 0; i < r->other_id_count; i++) (*ids)[req->game_id_count + i] = r->other_ids[i].id;
+    *out = *req;
+    out->game_ids = *ids;
+    out->game_id_count = n;
+    return SIGIL_OK;
+}
+
+/* Restore on a card or volume platform. A card unit holding none of the
+ * game's saves restores the saves it does hold as the game's, as a client
+ * that knows nothing of other_ids expects, and names their ids in
+ * r->other_ids for a client that asks the user whose they are. */
 static int restore_units(sigil_sync_ctx *x, const uint8_t *unit, size_t unit_len, sigil_sync_result *r,
                          char local_identity[33]) {
     const sigil_sync_kind *kind = x->kind;
+    const sigil_sync_request *asked = x->req;
+    sigil_sync_request wide;
+    const char **ids = NULL;
     sigil_sync_saves incoming;
     sigil_sync_saves_init(&incoming, kind);
     size_t sizes[SIGIL_DEVICE_COUNT];
     int rc = sigil_sync_request_saves(x, unit, unit_len, &incoming, sizes, r);
+    if (rc == SIGIL_ERR_NOT_FOUND && kind->has_ids && sigil_sync_unit_other_ids(x, unit, unit_len, r) == SIGIL_OK) {
+        rc = widened(asked, r, &wide, &ids);
+        if (rc == SIGIL_OK) {
+            x->req = &wide;
+            rc = sigil_sync_request_saves(x, unit, unit_len, &incoming, sizes, r);
+        }
+    }
     if (rc == SIGIL_OK) rc = sigil_sync_identity_of(&incoming, r->identity_hash);
     if (rc == SIGIL_OK) {
         r->shape = sigil_read_le32(unit) == 0x04034b50u ? SIGIL_SAVE_SHAPE_MULTI : SIGIL_SAVE_SHAPE_SINGLE;
@@ -440,6 +468,8 @@ static int restore_units(sigil_sync_ctx *x, const uint8_t *unit, size_t unit_len
                            : sigil_sync_restore_volumes(x, &incoming, sizes, r, local_identity);
     }
     sigil_sync_saves_free(&incoming);
+    x->req = asked;
+    free(ids);
     return rc;
 }
 
