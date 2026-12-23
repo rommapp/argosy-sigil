@@ -260,6 +260,8 @@ static void json_result(const sigil_result *r) {
     field_str("n64_header", r->n64_header, &first);
     field_str("n64_md5", r->n64_md5, &first);
     field_str("n64_md5_n64", r->n64_md5_n64, &first);
+    field_str("n64_sha256", r->n64_sha256, &first);
+    field_str("n64_gopher64_name", r->n64_gopher64_name, &first);
     putchar('}');
 }
 
@@ -576,7 +578,7 @@ static int load_game(const cli_args *a, game_ctx *g) {
         if (rc != SIGIL_OK) return print_error(a->command, rc, NULL);
         add_id(g, g->result.title_id);
     } else if (a->platform && platform != SIGIL_PLATFORM_AUTO) {
-        g->result = (sigil_result){ .struct_version = SIGIL_RESULT_V4, .platform = platform };
+        g->result = (sigil_result){ .struct_version = SIGIL_RESULT_V5, .platform = platform };
     } else {
         return usage_error("%s needs --rom, or --platform with or without --id", a->command);
     }

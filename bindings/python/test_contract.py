@@ -123,6 +123,8 @@ _RESULT_FIELDS = {
     "n64 header": ("n64Header", "n64_header", "N64Header", "final String n64Header;"),
     "n64 md5": ("n64Md5", "n64_md5", "N64MD5", "final String n64Md5;"),
     "n64 md5 in n64 order": ("n64Md5N64", "n64_md5_n64", "N64MD5N64", "final String n64Md5N64;"),
+    "n64 sha256": ("n64Sha256", "n64_sha256", "N64SHA256", "final String n64Sha256;"),
+    "n64 gopher64 name": ("n64Gopher64Name", "n64_gopher64_name", "N64Gopher64Name", "final String n64Gopher64Name;"),
     "n64 goodname": ("n64Goodname", "n64_goodname", "N64GoodName", "final String n64Goodname;"),
 }
 

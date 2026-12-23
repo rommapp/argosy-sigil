@@ -328,6 +328,8 @@ class SigilResult:
     n64_md5: str = ""
     n64_md5_n64: str = ""
     n64_goodname: str = ""  # mupen64plus's goodname for the ROM; extract leaves it "" (see persisted)
+    n64_sha256: str = ""
+    n64_gopher64_name: str = ""
 
     @property
     def has_rtc(self) -> bool:
@@ -337,14 +339,15 @@ class SigilResult:
     @classmethod
     def persisted(cls, platform: str, title_id: str, save_id: str, features: int, raw_serial: str = "",
                   n64_header: str = "", n64_md5: str = "", n64_md5_n64: str = "",
-                  n64_goodname: str = "") -> SigilResult:
+                  n64_goodname: str = "", n64_sha256: str = "", n64_gopher64_name: str = "") -> SigilResult:
         """A result rebuilt from stored columns, or built for a platform that has no title id.
 
         ``raw_serial`` names pcsx_rearmed's per-disc cards, which follow the boot file as written.
         The ``n64_*`` fields name the standalone N64 emulators' saves. ``n64_goodname`` is the ROM's
         goodname as mupen64plus-core holds it: the GoodName from mupen64plus.ini, or for a ROM the
         database lacks the header name followed by " (unknown rom)". With it, restore names a
-        mupen64plus save no file is there for yet.
+        mupen64plus save no file is there for yet. ``n64_sha256`` and ``n64_gopher64_name`` name
+        Gopher64's saves.
         """
         return cls(
             title_id=title_id,
@@ -361,6 +364,8 @@ class SigilResult:
             n64_md5=n64_md5,
             n64_md5_n64=n64_md5_n64,
             n64_goodname=n64_goodname,
+            n64_sha256=n64_sha256,
+            n64_gopher64_name=n64_gopher64_name,
         )
 
 
@@ -573,7 +578,7 @@ def extract(
     opts = _extract_options(keepalive, prod_keys_path, prod_keys_text, header_key, filename_fallback,
                             allow_3ds_homebrew)
     result = ffi.new("sigil_result *")
-    result.struct_version = lib.SIGIL_RESULT_V4
+    result.struct_version = lib.SIGIL_RESULT_V5
 
     rc = lib.sigil_extract_from_path(
         os.fsencode(path), platform_from_slug(platform), opts, result
@@ -669,7 +674,7 @@ def result_from_id(platform: str, game_id: str) -> SigilResult:
     pattern doesn't read in full, and SigilUnknownPlatformError for "auto".
     """
     result = ffi.new("sigil_result *")
-    result.struct_version = lib.SIGIL_RESULT_V4
+    result.struct_version = lib.SIGIL_RESULT_V5
     rc = lib.sigil_result_from_id(platform_from_slug(platform), game_id.encode("utf-8"), result)
     if rc != lib.SIGIL_OK:
         _raise_error(rc)
@@ -691,6 +696,8 @@ def _result_of(result) -> SigilResult:
         n64_header=ffi.string(result.n64_header).decode("utf-8", "replace"),
         n64_md5=ffi.string(result.n64_md5).decode("utf-8", "replace"),
         n64_md5_n64=ffi.string(result.n64_md5_n64).decode("utf-8", "replace"),
+        n64_sha256=ffi.string(result.n64_sha256).decode("utf-8", "replace"),
+        n64_gopher64_name=ffi.string(result.n64_gopher64_name).decode("utf-8", "replace"),
     )
 
 
@@ -813,7 +820,7 @@ def _fill_save_request(req, keepalive: list[object], game: SigilResult, core: st
     option_items = list((options or {}).items())
 
     result = ffi.new("sigil_result *")
-    result.struct_version = lib.SIGIL_RESULT_V4
+    result.struct_version = lib.SIGIL_RESULT_V5
     result.title_id = game.title_id.encode("utf-8")
     result.raw_serial = game.raw_serial.encode("utf-8")
     result.save_id = game.save_id.encode("utf-8")
@@ -822,6 +829,8 @@ def _fill_save_request(req, keepalive: list[object], game: SigilResult, core: st
     result.n64_header = game.n64_header.encode("utf-8")
     result.n64_md5 = game.n64_md5.encode("utf-8")
     result.n64_md5_n64 = game.n64_md5_n64.encode("utf-8")
+    result.n64_sha256 = game.n64_sha256.encode("utf-8")
+    result.n64_gopher64_name = game.n64_gopher64_name.encode("utf-8")
     keepalive.append(result)
 
     req.struct_version = lib.SIGIL_SAVE_REQUEST_V1

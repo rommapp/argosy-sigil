@@ -195,6 +195,11 @@ type Result struct {
 	N64Header string
 	N64MD5    string
 	N64MD5N64 string
+	// N64SHA256 is the ROM's SHA-256 in .z64 byte order, uppercase, and
+	// N64Gopher64Name the name Gopher64 puts before it in a save's file
+	// name. Gopher64 names saves from them; store them with the result.
+	N64SHA256       string
+	N64Gopher64Name string
 	// N64GoodName is the ROM's goodname as mupen64plus-core holds it: the
 	// GoodName from mupen64plus.ini, or for a ROM the database lacks the
 	// header name followed by " (unknown rom)". Extract leaves it empty; set
@@ -323,7 +328,7 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 	defer release()
 
 	var cresult C.sigil_result
-	cresult.struct_version = C.SIGIL_RESULT_V4
+	cresult.struct_version = C.SIGIL_RESULT_V5
 	rc := C.sigil_extract_from_path(cpath, C.sigil_platform(platform), coptions, &cresult)
 	if err := errFromCode(rc); err != nil {
 		return nil, err
@@ -440,7 +445,7 @@ func ResultFromID(platform Platform, gameID string) (*Result, error) {
 	defer C.free(unsafe.Pointer(cid))
 
 	var cresult C.sigil_result
-	cresult.struct_version = C.SIGIL_RESULT_V4
+	cresult.struct_version = C.SIGIL_RESULT_V5
 	if err := errFromCode(C.sigil_result_from_id(C.sigil_platform(platform), cid, &cresult)); err != nil {
 		return nil, err
 	}
@@ -463,6 +468,8 @@ func resultOf(cresult *C.sigil_result) *Result {
 		N64Header:         C.GoString(&cresult.n64_header[0]),
 		N64MD5:            C.GoString(&cresult.n64_md5[0]),
 		N64MD5N64:         C.GoString(&cresult.n64_md5_n64[0]),
+		N64SHA256:         C.GoString(&cresult.n64_sha256[0]),
+		N64Gopher64Name:   C.GoString(&cresult.n64_gopher64_name[0]),
 	}
 }
 
@@ -872,7 +879,7 @@ func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core,
 		creq.profile = a.str(profile)
 	}
 	cresult := (*C.sigil_result)(a.alloc(C.sizeof_sigil_result))
-	cresult.struct_version = C.SIGIL_RESULT_V4
+	cresult.struct_version = C.SIGIL_RESULT_V5
 	cresult.features = C.uint32_t(game.Features)
 	cresult.platform = C.sigil_platform(game.Platform)
 	copyChars(cresult.title_id[:], game.TitleID)
@@ -881,6 +888,8 @@ func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core,
 	copyChars(cresult.n64_header[:], game.N64Header)
 	copyChars(cresult.n64_md5[:], game.N64MD5)
 	copyChars(cresult.n64_md5_n64[:], game.N64MD5N64)
+	copyChars(cresult.n64_sha256[:], game.N64SHA256)
+	copyChars(cresult.n64_gopher64_name[:], game.N64Gopher64Name)
 
 	creq.struct_version = C.SIGIL_SAVE_REQUEST_V1
 	creq.layout = a.str(core)

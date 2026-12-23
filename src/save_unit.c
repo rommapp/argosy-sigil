@@ -223,6 +223,11 @@ static const sigil_result *n64_result(const sigil_save_request *req) {
     return req->result && req->result->struct_version >= SIGIL_RESULT_V4 ? req->result : NULL;
 }
 
+/* The Gopher64 fields of a result new enough to carry them, else NULL. */
+static const sigil_result *n64_result_v5(const sigil_save_request *req) {
+    return req->result && req->result->struct_version >= SIGIL_RESULT_V5 ? req->result : NULL;
+}
+
 /* mupen64plus names a save with the MD5's first eight digits. */
 static void n64_md5_8(const sigil_save_request *req, char md5_8[9]) {
     const sigil_result *r = n64_result(req);
@@ -355,6 +360,10 @@ static const char *variable_value(const expand_ctx *ctx, const char *name, size_
     if (len == 14 && strncmp(name, "m64p_save_name", 14) == 0) return ctx->m64p_save_name;
     if (len == 7 && strncmp(name, "n64_md5", 7) == 0) return n64_result(req) ? req->result->n64_md5 : NULL;
     if (len == 11 && strncmp(name, "n64_md5_n64", 11) == 0) return n64_result(req) ? req->result->n64_md5_n64 : NULL;
+    if (len == 10 && strncmp(name, "n64_sha256", 10) == 0) return n64_result_v5(req) ? req->result->n64_sha256 : NULL;
+    if (len == 17 && strncmp(name, "n64_gopher64_name", 17) == 0) {
+        return n64_result_v5(req) ? req->result->n64_gopher64_name : NULL;
+    }
     if (len == 9 && strncmp(name, "cart_size", 9) == 0) {
         const gpgx_cart *cart = gpgx_cart_for(req);
         return cart ? cart->name : NULL;

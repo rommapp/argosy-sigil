@@ -103,6 +103,71 @@ static int expect_header(const char *label, const uint8_t name[20], const char *
     return 0;
 }
 
+/* The ROM's SHA-256 in .z64 order from any dump's byte order, as Gopher64
+ * hashes it after putting the dump in .z64 order (src/device.rs swap_rom,
+ * src/device/cart/rom.rs calculate_hash at gopher64 922368c). The digest of
+ * build_z64(rom, "NSME", 1) is Python's hashlib.sha256 over the same bytes. */
+static int expect_sha256(void) {
+    static const char WANT[] = "E705EA9A110B6C9AD32B9C90136DC6A838A49DB210755DD8D030F1DEB23C643C";
+    static const byte_order ORDERS[] = { ORDER_Z64, ORDER_V64, ORDER_N64 };
+    static const char *const NAMES[] = { "game.z64", "game.v64", "game.n64" };
+    int fails = 0;
+    for (size_t i = 0; i < 3; i++) {
+        uint8_t rom[ROM_LEN];
+        build_z64(rom, "NSME", 0x01);
+        reorder(rom, ORDERS[i]);
+        sigil_result r;
+        if (extract(rom, NAMES[i], SIGIL_PLATFORM_AUTO, &r) != SIGIL_OK || r.struct_version < SIGIL_RESULT_V5 ||
+            strcmp(r.n64_sha256, WANT) != 0) {
+            fprintf(stderr, "FAIL sha256 of %s: %s\n", NAMES[i], r.n64_sha256);
+            fails++;
+        }
+    }
+    return fails;
+}
+
+/* The name Gopher64 puts before the hash (src/ui/storage.rs get_game_name
+ * and init, src/device/cart/rom.rs init at gopher64 922368c), and the files
+ * the gopher64 layout expects for a game with none on disk yet. */
+static int expect_gopher64_name(const char *label, const uint8_t name[20], const char *code, const char *want) {
+    uint8_t rom[ROM_LEN];
+    build_z64(rom, "NSME", 0);
+    memcpy(rom + 0x20, name, 20);
+    memcpy(rom + 0x3B, code, 4);
+    sigil_result r;
+    if (extract(rom, "game.z64", SIGIL_PLATFORM_AUTO, &r) != SIGIL_OK || strcmp(r.n64_gopher64_name, want) != 0) {
+        fprintf(stderr, "FAIL %s: gopher64 name '%s' want '%s'\n", label, r.n64_gopher64_name, want);
+        return 1;
+    }
+    sigil_save_request req;
+    memset(&req, 0, sizeof(req));
+    req.struct_version = SIGIL_SAVE_REQUEST_V1;
+    req.layout = "gopher64";
+    req.platform = "n64";
+    req.content_path = "game.z64";
+    req.result = &r;
+    static const char *const NOTHING[1] = { NULL };
+    req.listing = NOTHING;
+    sigil_save_unit *u = NULL;
+    if (sigil_save_resolve(&req, &u) != SIGIL_OK || !u) {
+        fprintf(stderr, "FAIL %s: resolve\n", label);
+        return 1;
+    }
+    static const char *const EXTS[] = { ".eep", ".sra", ".fla", ".mpk" };
+    int fails = u->member_count != 0 || u->expected_count != (*want ? 4u : 0u);
+    for (size_t i = 0; !fails && *want && i < 4; i++) {
+        char path[256];
+        snprintf(path, sizeof(path), "saves/%s-%s%s", want, r.n64_sha256, EXTS[i]);
+        if (strcmp(u->expected[i].path, path) != 0) fails = 1;
+    }
+    if (fails) {
+        for (size_t i = 0; i < u->expected_count; i++) fprintf(stderr, "  expected %s\n", u->expected[i].path);
+        fprintf(stderr, "FAIL %s: the files Gopher64 would create\n", label);
+    }
+    sigil_save_unit_free(u);
+    return fails;
+}
+
 int main(void) {
     int fails = 0;
     fails += expect_code("z64 by extension", ORDER_Z64, "Super Mario 64 (USA).z64", SIGIL_PLATFORM_AUTO, "NSME", "NSME");
@@ -116,6 +181,29 @@ int main(void) {
     fails += expect_header("katakana header", (const uint8_t *)"\xc4\xde\xd7\xb4\xd3\xdd   \0\0\0\0\0\0\0\0\0\0\0", "");
     fails += expect_header("header padded with NULs", (const uint8_t *)"ZELDA\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", "ZELDA");
     fails += expect_header("header with inner spaces", (const uint8_t *)"THE LEGEND OF ZELDA ", "THE LEGEND OF ZELDA");
+
+    fails += expect_sha256();
+    fails += expect_gopher64_name("gopher64 header", (const uint8_t *)"SUPER MARIO 64      ", "NSME", "SUPER MARIO 64");
+    fails += expect_gopher64_name("gopher64 drops punctuation", (const uint8_t *)"DR.MARIO 64         ", "NN6E",
+                                  "DRMARIO 64");
+    fails += expect_gopher64_name("gopher64 keeps _ - and inner spaces", (const uint8_t *)"F-ZERO X . KART_64  ", "NFZE",
+                                  "F-ZERO X  KART_64");
+    fails += expect_gopher64_name("gopher64 trims after dropping", (const uint8_t *)". !ZELDA!\0\0\0\0\0\0\0\0\0\0\0",
+                                  "NZLE", "ZELDA");
+    fails += expect_gopher64_name("gopher64 drops a character outside ASCII",
+                                  (const uint8_t *)"ZELDA \xe3\x82\xbc\0\0\0\0\0\0\0\0\0\0\0", "NZLE", "ZELDA");
+    fails += expect_gopher64_name("gopher64 katakana header takes the game id",
+                                  (const uint8_t *)"\xc4\xde\xd7\xb4\xd3\xdd   \0\0\0\0\0\0\0\0\0\0\0", "NDOJ", "NDO");
+    fails += expect_gopher64_name("gopher64 header of punctuation takes the game id",
+                                  (const uint8_t *)"!!!! ....          ", "NSMJ", "NSM");
+    fails += expect_gopher64_name("gopher64 header of NULs takes the game id",
+                                  (const uint8_t *)"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", "NSMJ", "NSM");
+    fails += expect_gopher64_name("gopher64 game id with a NUL is UNK",
+                                  (const uint8_t *)"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", "\0\0\0\0", "UNK");
+    fails += expect_gopher64_name("gopher64 game id that isn't UTF-8 names nothing",
+                                  (const uint8_t *)"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", "N\xff\xfe" "E", "");
+    fails += expect_gopher64_name("gopher64 game id holding a slash names nothing",
+                                  (const uint8_t *)"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", "N/AE", "");
 
     uint8_t rom[ROM_LEN];
     memset(rom, 0xFF, sizeof(rom));

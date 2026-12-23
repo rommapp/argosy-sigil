@@ -55,7 +55,21 @@ static void upper_hex(sigil_md5 *m, char out[33]) {
     for (char *c = out; *c; c++) *c = (char)toupper((unsigned char)*c);
 }
 
-/* The whole ROM's MD5 in .z64 order and in .n64 order. */
+static void upper_hex_sha256(sigil_sha256 *s, char out[65]) {
+    static const char HEX[] = "0123456789ABCDEF";
+    uint8_t digest[32];
+    sigil_sha256_final(s, digest);
+    for (size_t i = 0; i < sizeof(digest); i++) {
+        out[2 * i] = HEX[digest[i] >> 4];
+        out[2 * i + 1] = HEX[digest[i] & 0xF];
+    }
+    out[64] = '\0';
+}
+
+/* The whole ROM's MD5 in .z64 order and in .n64 order, and its SHA-256 in
+ * .z64 order. Gopher64 hashes the ROM as it runs it (src/device/cart/rom.rs
+ * init and calculate_hash at gopher64 922368c): after src/device.rs swap_rom
+ * has put a .v64 or .n64 dump in .z64 order, and before patches::apply. */
 static int n64_hashes(const sigil_io *io, n64_order order, sigil_result *out) {
     uint8_t *z64 = (uint8_t *)malloc(N64_HASH_CHUNK);
     uint8_t *n64 = (uint8_t *)malloc(N64_HASH_CHUNK);
@@ -67,6 +81,8 @@ static int n64_hashes(const sigil_io *io, n64_order order, sigil_result *out) {
     sigil_md5 mz, mn;
     sigil_md5_init(&mz);
     sigil_md5_init(&mn);
+    sigil_sha256 sz;
+    sigil_sha256_init(&sz);
     int rc = SIGIL_OK;
     for (uint64_t off = 0;;) {
         size_t got = 0;
@@ -77,6 +93,7 @@ static int n64_hashes(const sigil_io *io, n64_order order, sigil_result *out) {
         z64_to_n64(n64, got);
         sigil_md5_update(&mz, z64, got);
         sigil_md5_update(&mn, n64, got);
+        sigil_sha256_update(&sz, z64, got);
         off += got;
     }
     free(z64);
@@ -84,7 +101,64 @@ static int n64_hashes(const sigil_io *io, n64_order order, sigil_result *out) {
     if (rc != SIGIL_OK) return rc;
     upper_hex(&mz, out->n64_md5);
     upper_hex(&mn, out->n64_md5_n64);
+    upper_hex_sha256(&sz, out->n64_sha256);
     return SIGIL_OK;
+}
+
+/* Whether `len` bytes at `p` are well-formed UTF-8 (The Unicode Standard,
+ * table 3-7), as Rust's str::from_utf8 requires. */
+static bool utf8_valid(const uint8_t *p, size_t len) {
+    for (size_t i = 0; i < len;) {
+        uint8_t c = p[i];
+        size_t n = c < 0x80 ? 1 : c >= 0xC2 && c <= 0xDF ? 2 : c >= 0xE0 && c <= 0xEF ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
+        if (n == 0 || i + n > len) return false;
+        uint8_t lo = 0x80, hi = 0xBF;
+        if (c == 0xE0) lo = 0xA0;
+        else if (c == 0xED) hi = 0x9F;
+        else if (c == 0xF0) lo = 0x90;
+        else if (c == 0xF4) hi = 0x8F;
+        for (size_t k = 1; k < n; k++) {
+            uint8_t b = p[i + k];
+            if (b < (k == 1 ? lo : 0x80) || b > (k == 1 ? hi : 0xBF)) return false;
+        }
+        i += n;
+    }
+    return true;
+}
+
+/* The name Gopher64 puts before the hash in a save's file name
+ * (src/ui/storage.rs get_game_name and init, src/device/cart/rom.rs init at
+ * gopher64 922368c): the header name's 20 bytes read as UTF-8, every
+ * character outside [a-zA-Z0-9_ -] removed and then whitespace trimmed at
+ * both ends; when they aren't UTF-8 or that leaves nothing, the game id,
+ * the three bytes at 0x3B read as UTF-8, or "UNK" when they hold a NUL.
+ * Gopher64 unwraps that read, so for a game id that isn't UTF-8 it stops
+ * and writes no save; sigil leaves the name empty then, and for an id
+ * holding '/', which no file name can. */
+static void n64_gopher64_name(const uint8_t *h, char out[24]) {
+    size_t n = 0;
+    if (utf8_valid(h + N64_NAME, N64_NAME_LEN)) {
+        for (size_t i = 0; i < N64_NAME_LEN; i++) {
+            uint8_t c = h[N64_NAME + i];
+            bool kept = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+                        c == ' ' || c == '-';
+            if (kept) out[n++] = (char)c;
+        }
+        size_t start = 0;
+        while (start < n && out[start] == ' ') start++;
+        while (n > start && out[n - 1] == ' ') n--;
+        memmove(out, out + start, n - start);
+        n -= start;
+    }
+    out[n] = '\0';
+    if (n) return;
+    const uint8_t *id = h + N64_GAME_CODE;
+    if (memchr(id, '\0', 3)) {
+        snprintf(out, 24, "%s", "UNK");
+    } else if (utf8_valid(id, 3) && !memchr(id, '/', 3)) {
+        memcpy(out, id, 3);
+        out[3] = '\0';
+    }
 }
 
 /* The header name with trailing spaces and NULs dropped, or "" when it holds
@@ -131,6 +205,7 @@ int sigil_extract_n64(const sigil_io *io, const char *filename_hint, const sigil
         out->raw_serial[N64_CODE_LEN] = '\0';
     }
     n64_header_name(header, out->n64_header);
+    n64_gopher64_name(header, out->n64_gopher64_name);
     int rc = n64_hashes(io, order, out);
     if (rc != SIGIL_OK) return rc;
     out->source = SIGIL_SOURCE_BINARY;

@@ -40,6 +40,7 @@ emulator's source (2026-09-28).
 | Dolphin, GCI folder | `.gci` | Host thread, 1 s after writes stop | After 1 s |
 | Dolphin, raw card | `.raw` | Host thread, every 15 s | After 15 s |
 | PPSSPP | `SAVEDATA/` | Written at save time | Yes |
+| Gopher64 | `.eep`, `.sra`, `.fla`, `.mpk` in `saves/` | 1 s of emulated time after the last write, and at exit; each write truncates the file first (`src/ui/storage.rs` `schedule_save` and `write_save` at `922368c`). Android pause behaviour unconfirmed | Only if the game ran about 1 s after saving |
 
 ## Consequences for a sync client
 

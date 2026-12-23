@@ -909,6 +909,12 @@ final class sigil_result extends ffi.Struct {
 
   @ffi.Array.multi([33])
   external ffi.Array<ffi.Char> n64_md5_n64;
+
+  @ffi.Array.multi([65])
+  external ffi.Array<ffi.Char> n64_sha256;
+
+  @ffi.Array.multi([24])
+  external ffi.Array<ffi.Char> n64_gopher64_name;
 }
 
 final class sigil_io extends ffi.Struct {
@@ -1457,6 +1463,8 @@ const int SIGIL_RESULT_V2 = 2;
 const int SIGIL_RESULT_V3 = 3;
 
 const int SIGIL_RESULT_V4 = 4;
+
+const int SIGIL_RESULT_V5 = 5;
 
 const int SIGIL_SAVE_REQUEST_V1 = 1;
 

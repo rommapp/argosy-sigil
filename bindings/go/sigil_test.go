@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/md5"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -1020,9 +1021,36 @@ func TestExtractReadsTheN64FieldsStandaloneEmulatorsNameSavesBy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sha := sha256.Sum256(rom)
 	if r.TitleID != "NTEA" || r.N64Header != "1080 SNOWBOARDING" || r.N64MD5 != strings.ToUpper(md5hex(rom)) ||
-		r.N64MD5N64 != strings.ToUpper(md5hex(n64Order)) {
+		r.N64MD5N64 != strings.ToUpper(md5hex(n64Order)) || r.N64SHA256 != strings.ToUpper(hex.EncodeToString(sha[:])) ||
+		r.N64Gopher64Name != "1080 SNOWBOARDING" {
 		t.Errorf("result = %+v", r)
+	}
+}
+
+func TestAStoredN64ResultFindsAndNamesGopher64Saves(t *testing.T) {
+	sum := sha256.Sum256(n64Rom())
+	sha := strings.ToUpper(hex.EncodeToString(sum[:]))
+	game := PersistedResult("n64", "NTEA", "NTEA", 0)
+	game.N64SHA256 = sha
+	game.N64Gopher64Name = "1080 SNOWBOARDING"
+	listing := []string{"saves/Renamed-" + sha + ".eep", "saves/Other-" + strings.Repeat("0", 64) + ".eep"}
+	located, err := LocateSaves(game, "gopher64", "1080.z64", &LocateOptions{Listing: listing})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(located.Members) != 1 || located.Members[0].Path != listing[0] {
+		t.Errorf("members = %+v", located.Members)
+	}
+	want := []string{"saves/1080 SNOWBOARDING-" + sha + ".sra", "saves/1080 SNOWBOARDING-" + sha + ".fla",
+		"saves/1080 SNOWBOARDING-" + sha + ".mpk"}
+	var got []string
+	for _, m := range located.Expected {
+		got = append(got, m.Path)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("expected = %v, want %v", got, want)
 	}
 }
 

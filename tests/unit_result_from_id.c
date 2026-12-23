@@ -12,7 +12,7 @@ static int expect(sigil_platform platform, const char *id, const char *want_titl
     memset(&r, 0xAB, sizeof(r));
     int rc = sigil_result_from_id(platform, id, &r);
     if (rc != SIGIL_OK || r.source != SIGIL_SOURCE_ID || r.platform != platform
-        || r.struct_version != SIGIL_RESULT_V4 || strcmp(r.title_id, want_title) != 0
+        || r.struct_version != SIGIL_RESULT_V5 || strcmp(r.title_id, want_title) != 0
         || strcmp(r.raw_serial, want_serial) != 0 || strcmp(r.save_id, want_save) != 0
         || r.usage != want_usage) {
         fprintf(stderr, "FAIL %s: rc=%d source=%d platform=%d title_id='%s' raw_serial='%s' save_id='%s' usage=%d\n",

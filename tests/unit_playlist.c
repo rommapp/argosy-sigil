@@ -104,7 +104,7 @@ static int expect_discs(const char *playlist, sigil_platform hint, int want_rc, 
     for (size_t i = 0; !failed && i < count; i++) {
         sigil_platform p = want[i][0] ? want_platform : SIGIL_PLATFORM_AUTO;
         if (strcmp(discs[i].title_id, want[i]) != 0 || discs[i].platform != p
-            || discs[i].struct_version != SIGIL_RESULT_V4) {
+            || discs[i].struct_version != SIGIL_RESULT_V5) {
             fprintf(stderr, "FAIL %s: disc %zu title_id='%s' platform=%d (want '%s', %d)\n", label, i,
                     discs[i].title_id, (int)discs[i].platform, want[i], (int)p);
             failed = 1;

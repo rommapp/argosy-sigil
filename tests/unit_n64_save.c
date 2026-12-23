@@ -37,11 +37,11 @@ static void check_formatted_pak(void) {
     if (pak[0x101] != 0x71 || pak[0x10B] != 0x03 || pak[0x1FF] != 0x03 || pak[0x108] != 0) fail("formatted pak", "index");
     if (memcmp(pak + 0x100, pak + 0x200, 0x100) != 0) fail("formatted pak", "index backup");
     n64_save *s = new_save();
-    n64_take(s, N64_PAK1, pak, N64_PAK_SIZE);
+    n64_take(s, N64_PAK1, pak, N64_PAK_SIZE, N64_WORD_SWAPPED);
     if (s->present[N64_PAK1]) fail("formatted pak", "a pak with no notes counts as used");
     pak[0x10B] = 0x05;   /* inode 5 now a note's first page */
     pak[0x500] = 0x42;
-    n64_take(s, N64_PAK1, pak, N64_PAK_SIZE);
+    n64_take(s, N64_PAK1, pak, N64_PAK_SIZE, N64_WORD_SWAPPED);
     if (!s->present[N64_PAK1]) fail("formatted pak", "a pak with a note counts as unused");
     free(pak);
     free(s);
@@ -103,11 +103,36 @@ static void check_sram_order(void) {
     const uint8_t word[4] = { 0x44, 0x33, 0x22, 0x11 };
     memcpy(disk + 8, word, 4);
     n64_save *s = new_save();
-    n64_take(s, N64_SRAM, disk, N64_SRAM_SIZE);
+    n64_take(s, N64_SRAM, disk, N64_SRAM_SIZE, N64_WORD_SWAPPED);
     if (!s->present[N64_SRAM] || s->sram[8] != 0x11 || s->sram[11] != 0x44) fail("sram", "neutral is bus order");
     uint8_t *back = (uint8_t *)malloc(N64_SRAM_SIZE);
-    if (n64_give(s, N64_SRAM, back) != N64_SRAM_SIZE || memcmp(back, disk, N64_SRAM_SIZE) != 0) {
+    if (n64_give(s, N64_SRAM, back, N64_WORD_SWAPPED) != N64_SRAM_SIZE || memcmp(back, disk, N64_SRAM_SIZE) != 0) {
         fail("sram", "doesn't go back to the bytes it came from");
+    }
+    free(back);
+    free(disk);
+    free(s);
+}
+
+/* Gopher64 keeps SRAM and flash in bus order: they are taken and given back as they are. */
+static void check_bus_order(void) {
+    uint8_t *disk = (uint8_t *)malloc(N64_FLASH_SIZE);
+    memset(disk, 0xFF, N64_FLASH_SIZE);
+    const uint8_t word[4] = { 0x11, 0x22, 0x33, 0x44 };
+    memcpy(disk + 8, word, 4);
+    n64_save *s = new_save();
+    n64_take(s, N64_SRAM, disk, N64_SRAM_SIZE, N64_BUS_ORDER);
+    n64_take(s, N64_FLASH, disk, N64_FLASH_SIZE, N64_BUS_ORDER);
+    if (!s->present[N64_SRAM] || memcmp(s->sram + 8, word, 4) != 0 || memcmp(s->flash + 8, word, 4) != 0) {
+        fail("bus order", "taken as it is");
+    }
+    uint8_t *back = (uint8_t *)malloc(N64_FLASH_SIZE);
+    if (n64_give(s, N64_SRAM, back, N64_BUS_ORDER) != N64_SRAM_SIZE || memcmp(back, disk, N64_SRAM_SIZE) != 0 ||
+        n64_give(s, N64_FLASH, back, N64_BUS_ORDER) != N64_FLASH_SIZE || memcmp(back, disk, N64_FLASH_SIZE) != 0) {
+        fail("bus order", "given back as it came");
+    }
+    if (n64_give(s, N64_SRAM, back, N64_WORD_SWAPPED) != N64_SRAM_SIZE || back[8] != 0x44 || back[11] != 0x11) {
+        fail("bus order", "given to a word-swapped file swapped");
     }
     free(back);
     free(disk);
@@ -118,10 +143,10 @@ static void check_sram_order(void) {
 static void check_presence(void) {
     n64_save *s = new_save();
     uint8_t zeros[64] = { 0 };
-    n64_take(s, N64_FLASH, zeros, sizeof(zeros));
+    n64_take(s, N64_FLASH, zeros, sizeof(zeros), N64_WORD_SWAPPED);
     if (s->present[N64_FLASH]) fail("presence", "0x00 holes count as used");
     uint8_t written[5] = { 0, 0, 0, 0, 0x5A };
-    n64_take(s, N64_FLASH, written, sizeof(written));
+    n64_take(s, N64_FLASH, written, sizeof(written), N64_WORD_SWAPPED);
     if (!s->present[N64_FLASH] || s->flash[7] != 0x5A || s->flash[8] != 0xFF) {
         fail("presence", "a short flash file, padded with 0xFF, swapped");
     }
@@ -134,14 +159,14 @@ static void check_eeprom_size(void) {
     memset(eep, 0xFF, sizeof(eep));
     eep[3] = 0x10;
     n64_save *s = new_save();
-    n64_take(s, N64_EEPROM, eep, sizeof(eep));
+    n64_take(s, N64_EEPROM, eep, sizeof(eep), N64_WORD_SWAPPED);
     if (s->eeprom_len != N64_EEPROM_4K || !s->present[N64_EEPROM]) fail("eeprom", "blank tail reads as 4 Kbit");
     eep[0x600] = 0x20;
-    n64_take(s, N64_EEPROM, eep, sizeof(eep));
+    n64_take(s, N64_EEPROM, eep, sizeof(eep), N64_WORD_SWAPPED);
     if (s->eeprom_len != N64_EEPROM_MAX) fail("eeprom", "data past 0x200 reads as 16 Kbit");
-    n64_take(s, N64_EEPROM, eep, N64_EEPROM_4K);
+    n64_take(s, N64_EEPROM, eep, N64_EEPROM_4K, N64_WORD_SWAPPED);
     uint8_t back[N64_EEPROM_MAX];
-    if (n64_give(s, N64_EEPROM, back) != N64_EEPROM_MAX || back[3] != 0x10 || back[0x200] != 0xFF) {
+    if (n64_give(s, N64_EEPROM, back, N64_WORD_SWAPPED) != N64_EEPROM_MAX || back[3] != 0x10 || back[0x200] != 0xFF) {
         fail("eeprom", "given back at 0x800 padded with 0xFF");
     }
     if (n64_take_neutral(s, N64_EEPROM, eep, 0x400) || n64_take_neutral(s, N64_SRAM, eep, 0x200)) {
@@ -197,6 +222,7 @@ int main(void) {
     check_formatted_pak();
     check_pak_valid();
     check_sram_order();
+    check_bus_order();
     check_presence();
     check_eeprom_size();
     check_blob();

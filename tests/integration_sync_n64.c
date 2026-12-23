@@ -9,6 +9,7 @@
 #define TEST_SKIP 77
 #define MD5    "ABCDEF0123456789ABCDEF0123456789"
 #define MD5_N64 "0123456789ABCDEF0123456789ABCDEF"
+#define SHA256 "00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF"
 
 static int g_fails = 0;
 
@@ -31,12 +32,14 @@ typedef struct {
 
 static void make_game(game *g, mem_root *root, const char *layout, const char *header, const char *code) {
     memset(g, 0, sizeof(*g));
-    g->result.struct_version = SIGIL_RESULT_V4;
+    g->result.struct_version = SIGIL_RESULT_V5;
     g->result.platform = SIGIL_PLATFORM_N64;
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", code);
     snprintf(g->result.n64_header, sizeof(g->result.n64_header), "%s", header);
     snprintf(g->result.n64_md5, sizeof(g->result.n64_md5), "%s", MD5);
     snprintf(g->result.n64_md5_n64, sizeof(g->result.n64_md5_n64), "%s", MD5_N64);
+    snprintf(g->result.n64_sha256, sizeof(g->result.n64_sha256), "%s", SHA256);
+    snprintf(g->result.n64_gopher64_name, sizeof(g->result.n64_gopher64_name), "%s", header);
     g->ids[0] = code;
     g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
@@ -161,14 +164,18 @@ static void check_regions(void) {
     }
 }
 
-/* One game's files laid out as `layout` keeps them, cut from a libretro .srm. */
+/* One game's files laid out as `layout` keeps them, cut from a libretro .srm;
+ * Gopher64's SRAM and flash in bus order. */
 static void put_split(mem_root *root, const char *layout, const uint8_t *blob, const char *header) {
     char dir[160], name[160], path[400];
     bool pj64 = strcmp(layout, "project64") == 0, fz = strcmp(layout, "m64plus_fz") == 0;
+    bool g64 = strcmp(layout, "gopher64") == 0;
     if (pj64) snprintf(dir, sizeof(dir), "Save/%s-%s/", header, MD5_N64);
     else if (fz) snprintf(dir, sizeof(dir), "GameData/%s (U) %s/SramData/", header, MD5);
+    else if (g64) snprintf(dir, sizeof(dir), "%s", "saves/");
     else snprintf(dir, sizeof(dir), "%s", "");
     if (pj64 || fz) snprintf(name, sizeof(name), "%s", header);
+    else if (g64) snprintf(name, sizeof(name), "%s-%s", header, SHA256);
     else snprintf(name, sizeof(name), "%s-%.8s", header, MD5);
     n64_save *s = (n64_save *)calloc(1, sizeof(*s));
     n64_take_blob(s, blob, N64_BLOB_SIZE);
@@ -182,15 +189,22 @@ static void put_split(mem_root *root, const char *layout, const uint8_t *blob, c
         if (pak && !pj64) root_put(root, path, blob + 0x800, N64_PAKS * N64_PAK_SIZE);
         else if (pak) root_put(root, path, blob + 0x800 + (size_t)(r - N64_PAK1) * N64_PAK_SIZE, N64_PAK_SIZE);
         else if (r == N64_EEPROM) root_put(root, path, blob, N64_EEPROM_MAX);
-        else root_put(root, path, blob + (r == N64_SRAM ? 0x20800 : 0x28800), r == N64_SRAM ? N64_SRAM_SIZE : N64_FLASH_SIZE);
+        else {
+            size_t len = r == N64_SRAM ? N64_SRAM_SIZE : N64_FLASH_SIZE;
+            uint8_t *file = (uint8_t *)malloc(len);
+            memcpy(file, blob + (r == N64_SRAM ? 0x20800 : 0x28800), len);
+            if (g64) n64_swap32(file, len);
+            root_put(root, path, file, len);
+            free(file);
+        }
     }
     free(s);
 }
 
-/* mupen64plus and Project64 files of a save give the same unit as the .srm. */
+/* mupen64plus, Project64 and Gopher64 files of a save give the same unit as the .srm. */
 static void check_every_form(void) {
     static const char *const IDS[] = { "cruisn-usa-mupen64plus-next", "majora-builtin", "ssb-mupen64plus-next", "sm64-retroarch" };
-    static const char *const LAYOUTS[] = { "mupen64plus_standalone", "m64plus_fz", "project64" };
+    static const char *const LAYOUTS[] = { "mupen64plus_standalone", "m64plus_fz", "project64", "gopher64" };
     for (size_t i = 0; i < sizeof(IDS) / sizeof(IDS[0]); i++) {
         size_t len = 0;
         uint8_t *blob = sample(IDS[i], &len);

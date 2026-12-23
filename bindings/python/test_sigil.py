@@ -124,6 +124,8 @@ def test_extract_reads_the_n64_fields_standalone_emulators_name_saves_by(tmp_pat
     assert result.n64_header == "1080 SNOWBOARDING"
     assert result.n64_md5 == hashlib.md5(rom).hexdigest().upper()
     assert result.n64_md5_n64 == hashlib.md5(n64_order).hexdigest().upper()
+    assert result.n64_sha256 == hashlib.sha256(rom).hexdigest().upper()
+    assert result.n64_gopher64_name == "1080 SNOWBOARDING"
 
 
 def test_a_stored_n64_result_finds_the_standalone_saves(tmp_path):
@@ -136,6 +138,19 @@ def test_a_stored_n64_result_finds_the_standalone_saves(tmp_path):
     assert [m.path for m in mupen.members] == ["1080 Snowboarding (JU) [!]-FA27089C.eep"]
     pj64 = sigil.locate_saves(game, "project64", "1080.z64", listing=listing)
     assert [m.path for m in pj64.members] == [listing[2]]
+
+
+def test_a_stored_n64_result_finds_and_names_gopher64_saves():
+    sha = hashlib.sha256(_n64_rom()).hexdigest().upper()
+    game = sigil.SigilResult.persisted("n64", "NTEA", "NTEA", 0, n64_sha256=sha,
+                                       n64_gopher64_name="1080 SNOWBOARDING")
+    listing = [f"saves/Renamed-{sha}.eep", "saves/Other-" + "0" * 64 + ".eep"]
+    unit = sigil.locate_saves(game, "gopher64", "1080.z64", listing=listing)
+    assert [m.path for m in unit.members] == [listing[0]]
+    assert [m.path for m in unit.expected] == [
+        f"saves/1080 SNOWBOARDING-{sha}.sra", f"saves/1080 SNOWBOARDING-{sha}.fla",
+        f"saves/1080 SNOWBOARDING-{sha}.mpk",
+    ]
 
 
 def test_a_goodname_names_the_first_mupen64plus_save():

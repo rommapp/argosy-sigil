@@ -73,9 +73,9 @@ static void load_result_class(JNIEnv *env) {
     g_result_class = global_class(env, "com/nendo/sigil/SigilResult");
     if (!g_result_class) return;
     /* SigilResult(titleId, rawSerial, saveId, platformSlug, source, usage, experimental, features, switchContentType,
-     *             titleVersion, n64Header, n64Md5, n64Md5N64, n64Goodname) */
+     *             titleVersion, n64Header, n64Md5, n64Md5N64, n64Goodname, n64Sha256, n64Gopher64Name) */
     g_result_ctor = find_method(env, g_result_class, "<init>",
-        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIZIIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIZIIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
 }
 
 static jclass g_list_class = NULL;
@@ -353,6 +353,8 @@ static jobject new_result(JNIEnv *env, const sigil_result *r) {
     jstring jmd5     = jni_string(env,r->n64_md5);
     jstring jmd5_n64 = jni_string(env,r->n64_md5_n64);
     jstring jgoodname = jni_string(env,"");
+    jstring jsha256  = jni_string(env,r->n64_sha256);
+    jstring jgopher64 = jni_string(env,r->n64_gopher64_name);
 
     return (*env)->NewObject(env, g_result_class, g_result_ctor,
                              jtitle, jraw, jsave_id, jslug,
@@ -361,7 +363,7 @@ static jobject new_result(JNIEnv *env, const sigil_result *r) {
                              (jint)r->features,
                              (jint)r->switch_content_type,
                              (jlong)r->title_version,
-                             jheader, jmd5, jmd5_n64, jgoodname);
+                             jheader, jmd5, jmd5_n64, jgoodname, jsha256, jgopher64);
 }
 
 /* The path, platform and options an extract call passes, held until
@@ -433,7 +435,7 @@ Java_com_nendo_sigil_Sigil_nativeExtract(JNIEnv *env, jclass clazz,
 
     sigil_result r;
     memset(&r, 0, sizeof(r));
-    r.struct_version = SIGIL_RESULT_V4;
+    r.struct_version = SIGIL_RESULT_V5;
     rc = sigil_extract_from_path(a.path, sigil_platform_from_slug(a.slug), &a.opts, &r);
     extract_args_close(env, &a);
 
@@ -487,7 +489,7 @@ Java_com_nendo_sigil_Sigil_nativeResultFromId(JNIEnv *env, jclass clazz,
     int rc = SIGIL_ERR_OOM;
     sigil_result r;
     memset(&r, 0, sizeof(r));
-    r.struct_version = SIGIL_RESULT_V4;
+    r.struct_version = SIGIL_RESULT_V5;
     if (slug && game_id) rc = sigil_result_from_id(sigil_platform_from_slug(slug), game_id, &r);
     if (slug)    jni_free(slug);
     if (game_id) jni_free(game_id);
@@ -885,18 +887,20 @@ static void release_strings(const char **strings, jsize count) {
     free((void *)strings);
 }
 
-/* The stored N64 fields, SigilResult.n64Fields: header, md5 and md5_n64 into
- * `result`, and the goodname returned for the request, freed by the caller;
- * NULL when it is empty. */
+/* The stored N64 fields, SigilResult.n64Fields: header, md5, md5_n64,
+ * sha256 and the Gopher64 name into `result`, and the goodname returned for
+ * the request, freed by the caller; NULL when it is empty. */
 static char *copy_n64_fields(JNIEnv *env, jobjectArray jn64, sigil_result *result) {
     jsize count = 0;
     const char **n64 = borrow_strings(env, jn64, &count);
-    char *fields[] = { result->n64_header, result->n64_md5, result->n64_md5_n64 };
-    size_t caps[] = { sizeof(result->n64_header), sizeof(result->n64_md5), sizeof(result->n64_md5_n64) };
-    for (jsize i = 0; n64 && i < count && i < 3; i++) {
+    char *fields[] = { result->n64_header, result->n64_md5, result->n64_md5_n64, result->n64_sha256,
+                       result->n64_gopher64_name };
+    size_t caps[] = { sizeof(result->n64_header), sizeof(result->n64_md5), sizeof(result->n64_md5_n64),
+                      sizeof(result->n64_sha256), sizeof(result->n64_gopher64_name) };
+    for (jsize i = 0; n64 && i < count && i < 5; i++) {
         if (n64[i]) snprintf(fields[i], caps[i], "%s", n64[i]);
     }
-    char *goodname = n64 && count > 3 && n64[3] && n64[3][0] ? strdup(n64[3]) : NULL;
+    char *goodname = n64 && count > 5 && n64[5] && n64[5][0] ? strdup(n64[5]) : NULL;
     release_strings(n64, count);
     return goodname;
 }
@@ -942,7 +946,7 @@ Java_com_nendo_sigil_Sigil_nativeLocateSaves(JNIEnv *env, jclass clazz,
 
     sigil_result result;
     memset(&result, 0, sizeof(result));
-    result.struct_version = SIGIL_RESULT_V4;
+    result.struct_version = SIGIL_RESULT_V5;
     result.features = (uint32_t)features;
     if (title_id) strncpy(result.title_id, title_id, sizeof(result.title_id) - 1);
     if (raw_serial) strncpy(result.raw_serial, raw_serial, sizeof(result.raw_serial) - 1);
@@ -1557,7 +1561,7 @@ static bool sync_begin(JNIEnv *env, const sync_args *a, sync_call *c) {
     }
 
     sigil_result *result = &c->result;
-    result->struct_version = SIGIL_RESULT_V4;
+    result->struct_version = SIGIL_RESULT_V5;
     result->features = (uint32_t)a->features;
     result->platform = sigil_platform_from_slug(c->platform);
     if (c->title_id) strncpy(result->title_id, c->title_id, sizeof(result->title_id) - 1);

@@ -789,7 +789,7 @@ void sigil_default_save_id(sigil_result *out);
 
 static inline void sigil_result_init(sigil_result *r) {
     memset(r, 0, sizeof(*r));
-    r->struct_version = SIGIL_RESULT_V4;
+    r->struct_version = SIGIL_RESULT_V5;
 }
 
 #endif
