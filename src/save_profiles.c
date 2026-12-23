@@ -483,7 +483,7 @@ static int read_root_file(const sigil_profile_root *p, const char *base_path, si
     *data = NULL;
     *len = 0;
     if (!p->req->open || !to_root(p, base_path, path) || !sigil_save_listed(p->req, path)) return SIGIL_OK;
-    sigil_io *io = p->req->open(p->req->open_ctx, path);
+    sigil_io *io = sigil_save_open_raw(p->req->open, p->req->open_ctx, path);
     if (!io) return SIGIL_ERR_IO;
     int rc = sigil_bram_read_all(io, cap, data, len);
     sigil_io_close(io);
@@ -613,12 +613,14 @@ static void name_from(int format, const uint8_t *data, size_t len, char out[SIGI
     }
 }
 
-/* An id in the form the emulator names a profile's folder. Xenia lists a
- * folder named by 16 uppercase hex digits (profile_manager.cc FindProfiles,
- * its regex [0-9A-F]{16}: Edge at 4ad875a, Canary at 27d11a2, XenDroid at
- * 779680a); any other folder is one it never reads. The all-zero XUID, which
+/* An id in the form the emulator names a profile's folder: one folder name,
+ * so no request's id leads out of the save root. Xenia lists a folder named
+ * by 16 uppercase hex digits (profile_manager.cc FindProfiles, its regex
+ * [0-9A-F]{16}: Edge at 4ad875a, Canary at 27d11a2, XenDroid at 779680a);
+ * any other folder is one it never reads. The all-zero XUID, which
  * FindProfiles also skips, is the row's device folder (device_folder_name). */
 static bool id_fits(int format, const char *id) {
+    if (strpbrk(id, "/\\:") || strcmp(id, ".") == 0 || strcmp(id, "..") == 0) return false;
     if (format != SIGIL_PROFILES_XENIA) return true;
     if (strlen(id) != 16) return false;
     for (size_t i = 0; i < 16; i++) {

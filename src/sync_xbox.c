@@ -209,7 +209,7 @@ static void drive_close(drive *v) {
 static int drive_open_path(const sigil_sync_request *req, const char *path, drive *v, char problem[SIGIL_SAVE_PATH_MAX]) {
     memset(v, 0, sizeof(*v));
     snprintf(v->path, sizeof(v->path), "%s", path);
-    v->io = req->save.open(req->save.open_ctx, path);
+    v->io = sigil_save_open_raw(req->save.open, req->save.open_ctx, path);
     if (!v->io) return SIGIL_ERR_IO;
     int rc = sigil_disk_open(v->io, &v->disk);
     if (rc == SIGIL_OK) rc = sigil_fatx_open(v->disk, &v->fs);
@@ -677,7 +677,7 @@ static int stage_game(sigil_fatx *fs, const char *id, const file_list *in, sigil
 
 /* The file at `path` holds exactly `data`, read through a fresh open. */
 static bool file_holds(const sigil_sync_request *req, const char *path, const uint8_t *data, size_t len) {
-    sigil_io *io = req->save.open(req->save.open_ctx, path);
+    sigil_io *io = sigil_save_open_raw(req->save.open, req->save.open_ctx, path);
     if (!io) return false;
     uint8_t *chunk = (uint8_t *)malloc(COMPARE_CHUNK);
     bool same = chunk && io->size && io->size(io->ctx) == (int64_t)len;
@@ -732,7 +732,7 @@ static int write_parts(const sigil_sync_ctx *x, drive *v) {
     part_writer w = { x->req, v->path, NULL, NULL };
     int rc = sigil_disk_runs(v->disk, true, write_part, &w);
     if (rc != SIGIL_OK) return SIGIL_ERR_IO;
-    w.io = x->req->save.open(x->req->save.open_ctx, v->path);
+    w.io = sigil_save_open_raw(x->req->save.open, x->req->save.open_ctx, v->path);
     w.chunk = (uint8_t *)malloc(COMPARE_CHUNK);
     rc = w.io && w.chunk ? sigil_disk_runs(v->disk, false, check_part, &w) : SIGIL_ERR_IO;
     free(w.chunk);
@@ -746,7 +746,7 @@ static int write_parts(const sigil_sync_ctx *x, drive *v) {
  * whole file. The drive's stream is closed first, since a client may replace
  * or reopen the file it had open. */
 static int write_drive(const sigil_sync_ctx *x, drive *v, const char *id, const char *identity) {
-    int rc = sigil_sync_path_inside(v->path) ? SIGIL_OK : SIGIL_ERR_IO;
+    int rc = sigil_save_path_inside(v->path) ? SIGIL_OK : SIGIL_ERR_IO;
     if (rc == SIGIL_OK && x->req->write_at) {
         sigil_fatx_close(v->fs);
         v->fs = NULL;

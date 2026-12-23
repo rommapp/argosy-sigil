@@ -116,7 +116,7 @@ static sigil_io *decompressed(const sigil_io *io) {
 }
 
 sigil_io *sigil_save_open(sigil_save_open_fn open, void *ctx, const char *path) {
-    sigil_io *io = open ? open(ctx, path) : NULL;
+    sigil_io *io = sigil_save_open_raw(open, ctx, path);
     uint8_t head[SIGIL_RZIP_HEADER_SIZE];
     size_t got = 0;
     if (!io || sigil_io_read_upto(io, 0, head, sizeof(head), &got) != SIGIL_OK || !sigil_rzip_is(head, got)) return io;

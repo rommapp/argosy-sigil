@@ -497,6 +497,16 @@ size_t sigil_gpgx_cart_values(const char **out, size_t cap);
 /** A layout region option's values, the default first, at most `cap`; returns how many. */
 size_t sigil_region_option_values(const char **out, size_t cap);
 
+/** `path` lies under the save root: relative, with no ".." segment and no drive letter. */
+bool sigil_save_path_inside(const char *path);
+
+/**
+ * `path` opened through the caller's `open` as it is, with no RZIP
+ * decoding; NULL when `open` gives none or `path` would leave the save
+ * root, which no request value can make sigil read.
+ */
+sigil_io *sigil_save_open_raw(sigil_save_open_fn open, void *ctx, const char *path);
+
 /** File `path` is in the request's listing; false for a folder path, one ending in '/'. */
 bool sigil_save_listed(const sigil_save_request *req, const char *path);
 

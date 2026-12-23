@@ -40,6 +40,14 @@ version keep restoring ([sync.md](docs/sync.md)).
   ROM identified again before Gopher64's saves can be found or an Xbox
   save signed again.
 
+### Changed
+
+- sigil opens no file outside the save root through the request's `open`,
+  as it already wrote none: a path a request value leads out of the root
+  (an option's file name, a member path) reads as missing. A `profile`
+  that isn't one folder name (`..`, or holding `/`, `\` or `:`) is
+  `SIGIL_ERR_INVALID_ARG`.
+
 ## 2.0.0
 
 [Migrating to 2.0](docs/migrating-to-v2.md) walks through the changes

@@ -25,7 +25,7 @@ int sigil_rzip_decode(const uint8_t *data, size_t len, size_t cap, uint8_t **out
 /**
  * Opens a save file through `open`: an RZIP file comes back as a stream
  * over its uncompressed bytes, any other file as `open` gives it. NULL when
- * `open` gives none.
+ * `open` gives none or `path` would leave the save root (sigil_save_open_raw).
  */
 sigil_io *sigil_save_open(sigil_save_open_fn open, void *ctx, const char *path);
 

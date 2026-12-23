@@ -324,7 +324,34 @@ done:
     free(own);
 }
 
+/* A card name an option gives can't make collect read a card outside the
+ * save root, though the caller's open would give it. */
+static void check_reads_stay_inside(void) {
+    const plat *p = &PLATS[1];
+    const save_spec saves[] = { { p->game_save, 1, 0x11 } };
+    size_t len = 0;
+    uint8_t *card = card_of(p, saves, 1, &len);
+    mem_root root = {0};
+    if (!card) {
+        fail("reads stay inside", "setup failed");
+        return;
+    }
+    root_put(&root, "memcards/../../outside.ps2", card, len);
+    free(card);
+    game g;
+    make_game(&g, p, &root);
+    g.req.save.layout = "pcsx2_standalone";
+    g.option.key = "Slot1_Filename";
+    g.option.value = "../../outside.ps2";
+    sigil_sync_result *r = NULL;
+    int rc = sigil_collect(&g.req, &r);
+    if (rc == SIGIL_OK && r && r->data) fail("reads stay inside", "collect read a card outside the save root");
+    sigil_sync_result_free(r);
+    root_free(&root);
+}
+
 int main(void) {
+    check_reads_stay_inside();
     for (size_t i = 0; i < sizeof(PLATS) / sizeof(PLATS[0]); i++) {
         check_restore_keeps_others(&PLATS[i]);
         check_no_space(&PLATS[i]);

@@ -407,6 +407,21 @@ bool sigil_save_expand(const sigil_save_request *req, const char *template_, cha
 
 /* ---- listing --------------------------------------------------------------- */
 
+bool sigil_save_path_inside(const char *path) {
+    if (!path[0] || path[0] == '/' || path[0] == '\\' || path[1] == ':') return false;
+    for (const char *s = path; *s;) {
+        size_t n = strcspn(s, "/\\");
+        if (n == 2 && s[0] == '.' && s[1] == '.') return false;
+        s += n;
+        if (*s) s++;
+    }
+    return true;
+}
+
+sigil_io *sigil_save_open_raw(sigil_save_open_fn open, void *ctx, const char *path) {
+    return open && sigil_save_path_inside(path) ? open(ctx, path) : NULL;
+}
+
 bool sigil_save_listed(const sigil_save_request *req, const char *path) {
     size_t n = strlen(path);
     if (n && path[n - 1] == '/') return false;

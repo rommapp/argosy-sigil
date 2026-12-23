@@ -415,7 +415,7 @@ static int read_empty_folders(const sigil_sync_ctx *x, const profile_sync *s, in
         if (device && !under_device(entries[i].name)) continue;
         if (sigil_profile_place(&s->root, entries[i].name, &f, &skip) != SIGIL_OK || skip) continue;
         if (holds_member(u, f.path)) continue;
-        if (!sigil_sync_path_inside(f.path)) rc = SIGIL_ERR_IO;
+        if (!sigil_save_path_inside(f.path)) rc = SIGIL_ERR_IO;
         else snprintf(u->empty[u->empty_count++], SIGIL_SAVE_PATH_MAX, "%s", f.path);
     }
     free(entries);
@@ -467,7 +467,7 @@ static int read_unit(const sigil_sync_ctx *x, profile_sync *s, const sigil_io *u
         u->areas[i] = skip ? SIGIL_SAVE_AREA_NONE : f.area;
         u->folders[i] = skip ? NULL : f.folder;
         if (!skip) u->carried[area_index(f.area)] = true;
-        if (u->paths[i][0] && !sigil_sync_path_inside(u->paths[i])) return SIGIL_ERR_IO;
+        if (u->paths[i][0] && !sigil_save_path_inside(u->paths[i])) return SIGIL_ERR_IO;
         if (u->paths[i][0] && placed_twice(u, i)) return SIGIL_ERR_UNSUPPORTED_FORMAT;
         rc = in_folder_form(u, i, &f, skip, s->root.profile, &mixed);
         if (rc != SIGIL_OK) return rc;

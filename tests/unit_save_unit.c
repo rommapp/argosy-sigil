@@ -1452,7 +1452,36 @@ static void test_members_hash(void) {
     }
 }
 
+/* A profile id the request gives is one folder name: one that would lead
+ * out of its folder is refused before any path is built from it. */
+static void test_profile_ids(void) {
+    static const char *const LISTING[] = { "nand/user/save/0000000000000000/0123456789ABCDEF0123456789ABCDEF/0100000000010000/save.bin" };
+    static const char *const BAD[] = { "../..", "..", ".", "a/b", "a\\b", "C:" };
+    sigil_result result;
+    memset(&result, 0, sizeof(result));
+    result.struct_version = SIGIL_RESULT_V5;
+    result.platform = SIGIL_PLATFORM_SWITCH;
+    snprintf(result.title_id, sizeof(result.title_id), "0100000000010000");
+    snprintf(result.save_id, sizeof(result.save_id), "0100000000010000");
+    for (size_t i = 0; i < sizeof(BAD) / sizeof(BAD[0]); i++) {
+        sigil_save_request req;
+        memset(&req, 0, sizeof(req));
+        req.struct_version = SIGIL_SAVE_REQUEST_V1;
+        req.layout = "eden";
+        req.platform = "switch";
+        req.content_path = "G.nsp";
+        req.result = &result;
+        req.listing = LISTING;
+        req.listing_count = 1;
+        req.profile = BAD[i];
+        sigil_save_unit *u = NULL;
+        if (sigil_save_resolve(&req, &u) != SIGIL_ERR_INVALID_ARG) fail("profile ids", BAD[i]);
+        sigil_save_unit_free(u);
+    }
+}
+
 int main(void) {
+    test_profile_ids();
     test_stem();
     test_default_layout();
     test_segacd();

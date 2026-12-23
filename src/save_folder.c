@@ -474,7 +474,7 @@ static bool root_ready(sigil_save_folder *f, bool create) {
 }
 
 static bool relative_ok(const char *rel) {
-    if (!sigil_sync_path_inside(rel)) return false;
+    if (!sigil_save_path_inside(rel)) return false;
 #ifdef _WIN32
     if (strchr(rel, ':')) return false;
 #endif
