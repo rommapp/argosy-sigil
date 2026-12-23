@@ -70,6 +70,8 @@ class SigilResult {
   final String n64Header;        // N64 only. The cart's name; "" when not plain ASCII.
   final String n64Md5;           // N64 only. The ROM's MD5 in .z64 byte order, uppercase.
   final String n64Md5N64;        // N64 only. The same in .n64 byte order, as Project64 hashes it.
+  final String n64Sha256;        // N64 only. The ROM's SHA-256 in .z64 byte order, uppercase.
+  final String n64Gopher64Name;  // N64 only. The name Gopher64 puts before that hash.
 }
 ```
 
@@ -111,6 +113,8 @@ SigilResult.persisted({
   String n64Md5N64 = '',
   String n64Goodname = '',       // optional. mupen64plus's goodname for the ROM; restore then
                                  //   names its first save. See save-units.md, {m64p_save_name}.
+  String n64Sha256 = '',
+  String n64Gopher64Name = '',
 })
 ```
 

@@ -114,6 +114,8 @@ back in `--claimed` is the same bytes.
 | `n64_header` | string | N64: the cart's internal name. |
 | `n64_md5` | string | N64: the ROM's MD5 in `.z64` order. |
 | `n64_md5_n64` | string | N64: the ROM's MD5 in `.n64` order. |
+| `n64_sha256` | string | N64: the ROM's SHA-256 in `.z64` order. |
+| `n64_gopher64_name` | string | N64: the name Gopher64 puts before that hash in a save's file name. |
 
 ### resolve
 

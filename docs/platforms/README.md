@@ -128,6 +128,7 @@ section, fails `bindings/python/test_docs.py`.
 | `parallel_n64` | [n64](n64.md) | ParaLLEl N64 | libretro core |
 | `mupen64plus_standalone` | [n64](n64.md) | mupen64plus, RMG, simple64 | standalone |
 | `m64plus_fz` | [n64](n64.md) | M64Plus FZ | standalone |
+| `gopher64` | [n64](n64.md) | Gopher64 | standalone |
 | `project64` | [n64](n64.md) | Project64 | standalone |
 | `eden` | [switch](switch.md) | Eden | standalone |
 | `citron` | [switch](switch.md) | Citron | standalone |
@@ -216,6 +217,7 @@ value, and the default is the first listed.
 | `mupen64plus_next`, `parallel_n64` | `{stem}.srm` | | yes |
 | `mupen64plus_standalone` | `*-{n64_md5_8}.eep`, `.sra`, `.fla`, `.mpk` | | one of the game's files |
 | `m64plus_fz` | `GameData/*{n64_md5}/SramData/*.eep`, `.sra`, `.fla`, `.mpk` | | one of the game's files |
+| `gopher64` | `saves/{n64_gopher64_name}-{n64_sha256}.eep`, `.sra`, `.fla`, `.mpk`; a file of the game already there keeps its name | | yes |
 | `project64` | `Save/*-{n64_md5_n64}/*.eep`, `.sra`, `.fla`, `*_Cont_<n>.mpk` | `Unique Game Dir=0`: `Save/{n64_header}.eep` and the rest | one of the game's files; yes with `Unique Game Dir=0` |
 | `eden`, `citron`, `sudachi`, `yuzu`, `lemon` | `nand/user/save/0000000000000000/{profile}/{save_id}/`; device saves under the all-zero user | | with `profile` (a device save needs none) |
 | `skyline`, `strato` | `switch/nand/user/save/0000000000000000/<fixed user>/{save_id}/`; device saves under the all-zero user | | yes |

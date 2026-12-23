@@ -12,6 +12,9 @@ package com.nendo.sigil
  * from mupen64plus.ini, or for a ROM the database lacks the header name followed by " (unknown rom)".
  * Extraction leaves it ""; set it ([persisted] or copy) to let restore name a mupen64plus save no
  * file is there for yet.
+ * @property n64Sha256 N64 only: the ROM's SHA-256 in .z64 byte order, uppercase, as Gopher64 computes it.
+ * @property n64Gopher64Name N64 only: the name Gopher64 puts before that hash in a save's file name.
+ * Gopher64 names saves from these two; store them with the result.
  */
 data class SigilResult(
     val titleId: String,
@@ -27,9 +30,12 @@ data class SigilResult(
     val n64Header: String = "",
     val n64Md5: String = "",
     val n64Md5N64: String = "",
-    val n64Goodname: String = ""
+    val n64Goodname: String = "",
+    val n64Sha256: String = "",
+    val n64Gopher64Name: String = ""
 ) {
-    internal val n64Fields: Array<String> get() = arrayOf(n64Header, n64Md5, n64Md5N64, n64Goodname)
+    internal val n64Fields: Array<String>
+        get() = arrayOf(n64Header, n64Md5, n64Md5N64, n64Sha256, n64Gopher64Name, n64Goodname)
 
     val source: Source get() = Source.fromCode(sourceCode)
     val usage: Usage get() = Usage.fromCode(usageCode)
@@ -107,10 +113,13 @@ data class SigilResult(
             n64Header: String = "",
             n64Md5: String = "",
             n64Md5N64: String = "",
-            n64Goodname: String = ""
+            n64Goodname: String = "",
+            n64Sha256: String = "",
+            n64Gopher64Name: String = ""
         ) = SigilResult(
             titleId, rawSerial, saveId, platformSlug, Source.Binary.code, Usage.FolderExact.code, false, features,
-            n64Header = n64Header, n64Md5 = n64Md5, n64Md5N64 = n64Md5N64, n64Goodname = n64Goodname
+            n64Header = n64Header, n64Md5 = n64Md5, n64Md5N64 = n64Md5N64, n64Goodname = n64Goodname,
+            n64Sha256 = n64Sha256, n64Gopher64Name = n64Gopher64Name
         )
     }
 }

@@ -1154,6 +1154,7 @@ static void test_alternates(void) {
 #define N64_MD5_N64 "10C93DD78B695CD32B6938534ED0EDD5"
 #define FZ_GAME     "GameData/1080 SNOWBOARDING (JU) FA27089C425DBAB99F19245C5C997613/"
 #define PJ64_GAME   "Save/1080 SNOWBOARDING-" N64_MD5_N64 "/"
+#define N64_SHA256  "1C2E5E7B0F4D3A6B8C9D0E1F2A3B4C5D6E7F8091A2B3C4D5E6F708192A3B4C5D"
 
 static void expect_n64(const char *what, const char *layout, uint32_t version, const char *header,
                        const sigil_save_option *opts, size_t opt_count, const char *const *listing, size_t listing_count,
@@ -1166,6 +1167,8 @@ static void expect_n64(const char *what, const char *layout, uint32_t version, c
     snprintf(result.n64_header, sizeof(result.n64_header), "%s", header);
     snprintf(result.n64_md5, sizeof(result.n64_md5), "%s", N64_MD5);
     snprintf(result.n64_md5_n64, sizeof(result.n64_md5_n64), "%s", N64_MD5_N64);
+    snprintf(result.n64_sha256, sizeof(result.n64_sha256), "%s", N64_SHA256);
+    snprintf(result.n64_gopher64_name, sizeof(result.n64_gopher64_name), "%s", header);
     sigil_save_request req;
     memset(&req, 0, sizeof(req));
     req.struct_version = SIGIL_SAVE_REQUEST_V1;
@@ -1306,6 +1309,22 @@ static void test_n64_standalone(void) {
 
     expect_n64("a result from before the N64 fields", "mupen64plus_standalone", SIGIL_RESULT_V3, "1080 SNOWBOARDING",
                NULL, 0, mupen, 6, NULL, 0);
+
+    const char *g64[] = {
+        "saves/1080 SNOWBOARDING-" N64_SHA256 ".eep", "saves/1080 SNOWBOARDING-" N64_SHA256 ".mpk",
+        "saves/Renamed-" N64_SHA256 ".sra", "saves/1080 SNOWBOARDING-" N64_SHA256 ".img",
+        "saves/1080 SNOWBOARDING-" N64_SHA256 ".romsave", "states/1080 SNOWBOARDING-" N64_SHA256 ".state0",
+        "saves/1080 SNOWBOARDING-1C2E5E7B0F4D3A6B8C9D0E1F2A3B4C5D6E7F8091A2B3C4D5E6F708192A3B4C5E.fla",
+        "saves/sub/1080 SNOWBOARDING-" N64_SHA256 ".fla", "1080 SNOWBOARDING-" N64_SHA256 ".eep",
+    };
+    const char *g64_want[] = {
+        "saves/1080 SNOWBOARDING-" N64_SHA256 ".eep", "saves/Renamed-" N64_SHA256 ".sra",
+        "saves/1080 SNOWBOARDING-" N64_SHA256 ".mpk",
+    };
+    expect_n64("gopher64 by the hash suffix", "gopher64", SIGIL_RESULT_V5, "1080 SNOWBOARDING", NULL, 0, g64, 9, g64_want,
+               3);
+    expect_n64("gopher64 from a result before the Gopher64 fields", "gopher64", SIGIL_RESULT_V4, "1080 SNOWBOARDING",
+               NULL, 0, g64, 9, NULL, 0);
 }
 
 static void test_bsnes_files(void) {

@@ -112,7 +112,8 @@ into. Template variables: `{stem}`, `{romset}` (same as the stem),
 `{title_id}`, `{save_id}`, `{cart_size}`, `{nvram_version}`,
 `{left_index}`, `{right_index}`, `{pcsx2_slot1}`, `{pcsx2_slot2}`, `{xemu_hdd}`, `{x1box_hdd}`, `{dc_vmu_id}`, `{disc_id}`,
 `{pcsx_serial}`, `{gc_region}`, `{n64_header}`, `{n64_md5_8}`,
-`{n64_md5}`, `{n64_md5_n64}`, `{m64p_save_name}`. A `*` in a template stands for any run
+`{n64_md5}`, `{n64_md5_n64}`, `{n64_sha256}`, `{n64_gopher64_name}`,
+`{m64p_save_name}`. A `*` in a template stands for any run
 of characters within one path segment, never a `/`, for a name sigil can
 only partly spell: every listed file that fits is a member. When none is
 listed, the member is expected under the full name the row gives for a
@@ -161,7 +162,9 @@ The `{n64_*}` variables come from the result's N64 fields:
 `n64_md5` as mupen64plus names a save, `{n64_md5}` the whole of
 `n64_md5`, uppercase, as M64Plus FZ names a game's folder, and
 `{n64_md5_n64}` is `n64_md5_n64` as Project64 names one. A result older
-than `SIGIL_RESULT_V4` has none of them.
+than `SIGIL_RESULT_V4` has none of them. `{n64_sha256}` and
+`{n64_gopher64_name}` are `n64_sha256` and `n64_gopher64_name`, as
+Gopher64 names a save; a result older than `SIGIL_RESULT_V5` has neither.
 `{m64p_save_name}` is the name mupen64plus-core gives a save under its
 default `SaveFilenameFormat` (`src/main/main.c` `get_save_filename` at
 `eb40331`), from the request's `n64_goodname` and `{n64_md5_8}`: the

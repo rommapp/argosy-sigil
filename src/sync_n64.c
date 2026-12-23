@@ -3,7 +3,8 @@
  * zip of the regions the game uses (n64_save.h), or for a game using one
  * region that region's own file; the files on disk are the emulator's own:
  * the libretro cores' one .srm, mupen64plus's .eep, .sra, .fla and four-pak
- * .mpk, or Project64's with a .mpk per controller. */
+ * .mpk, Project64's with a .mpk per controller, or Gopher64's with SRAM and
+ * flash in bus order. */
 #include "sync_internal.h"
 #include "n64_save.h"
 
@@ -21,12 +22,40 @@ typedef struct {
 /* The game's files on disk, one slot per kind: the .srm, each region's own
  * file, and mupen64plus's four-pak .mpk. */
 typedef struct {
-    n64_file blob;
-    n64_file region[N64_REGION_COUNT];
-    n64_file paks;
-    bool     per_controller;   /* Project64: a .mpk per controller, <name>_Cont_<n>.mpk */
-    char     base[SIGIL_SAVE_PATH_MAX];   /* a present file's path without its extension, or "" */
+    n64_file  blob;
+    n64_file  region[N64_REGION_COUNT];
+    n64_file  paks;
+    bool      per_controller;   /* Project64: a .mpk per controller, <name>_Cont_<n>.mpk */
+    n64_order order;            /* how the layout's .sra and .fla hold SRAM and flash */
+    char      base[SIGIL_SAVE_PATH_MAX];   /* a present file's path without its extension, or "" */
 } n64_files;
+
+/* How a layout's emulator keeps its own files, where that differs from
+ * mupen64plus's one four-pak .mpk and word-swapped .sra and .fla.
+ * Project64 keeps a .mpk per controller (Mempak.cpp). Gopher64 keeps SRAM
+ * and flash in the order the N64 reads them (gopher64 922368c,
+ * src/device/cart/sram.rs): dma_read_sram stores each byte at its bus
+ * offset, taking it from RDRAM through device.byte_swap (src/device.rs
+ * Device::new), write_mem_sram stores a word with to_be_bytes, and
+ * flashram_command copies the page a DMA filled the same way; write_save
+ * in src/ui/storage.rs writes those bytes as they are. */
+typedef struct {
+    const char *layout;
+    bool        per_controller;
+    n64_order   order;
+} n64_form;
+
+static n64_form form_of(const char *layout) {
+    static const n64_form FORMS[] = {
+        { "project64", true, N64_WORD_SWAPPED },
+        { "gopher64", false, N64_BUS_ORDER },
+    };
+    for (size_t i = 0; layout && i < sizeof(FORMS) / sizeof(FORMS[0]); i++) {
+        if (strcmp(FORMS[i].layout, layout) == 0) return FORMS[i];
+    }
+    n64_form plain = { NULL, false, N64_WORD_SWAPPED };
+    return plain;
+}
 
 /* The pak a Project64 <name>_Cont_<n>.mpk holds, or -1. */
 static int controller_of(const char *path) {
@@ -57,7 +86,9 @@ static n64_file *slot_for(n64_files *f, file_kind kind, int region) {
  * present files of one kind are SIGIL_ERR_AMBIGUOUS, both in `problem`. */
 static int files_of(const sigil_sync_request *req, n64_files *f, char problem[SIGIL_SAVE_PATH_MAX]) {
     memset(f, 0, sizeof(*f));
-    f->per_controller = req->save.layout && strcmp(req->save.layout, "project64") == 0;
+    n64_form form = form_of(req->save.layout);
+    f->per_controller = form.per_controller;
+    f->order = form.order;
     sigil_save_unit *unit = NULL;
     int rc = sigil_save_resolve(&req->save, &unit);
     if (rc != SIGIL_OK) return rc;
@@ -107,7 +138,7 @@ static int read_local(const sigil_sync_request *req, const n64_files *f, n64_sav
         rc = read_into(req, f->paks.path, &data, &len);
         for (size_t p = 0; rc == SIGIL_OK && p < N64_PAKS; p++) {
             size_t at = p * N64_PAK_SIZE;
-            n64_take(s, N64_PAK1 + (int)p, data + (len > at ? at : 0), len > at ? len - at : 0);
+            n64_take(s, N64_PAK1 + (int)p, data + (len > at ? at : 0), len > at ? len - at : 0, f->order);
         }
         free(data);
     }
@@ -115,7 +146,7 @@ static int read_local(const sigil_sync_request *req, const n64_files *f, n64_sav
         if (!f->region[r].present) continue;
         data = NULL;
         rc = read_into(req, f->region[r].path, &data, &len);
-        if (rc == SIGIL_OK) n64_take(s, r, data, len);
+        if (rc == SIGIL_OK) n64_take(s, r, data, len, f->order);
         free(data);
     }
     return rc;
@@ -199,7 +230,8 @@ int sigil_sync_collect_n64(sigil_sync_ctx *x, sigil_sync_result *r) {
 
 /* ---- restore ------------------------------------------------------------------ */
 
-/* An emulator's file named `name` into `s`, as its name says what it holds. */
+/* An emulator's file named `name` into `s`, as its name says what it holds,
+ * SRAM and flash word-swapped as mupen64plus and Project64 keep them. */
 static int take_file(n64_save *s, const char *name, const uint8_t *data, size_t len) {
     int region = -1;
     switch (kind_of(name, &region)) {
@@ -209,11 +241,11 @@ static int take_file(n64_save *s, const char *name, const uint8_t *data, size_t 
     case FILE_PAKS:
         for (size_t p = 0; p < N64_PAKS; p++) {
             size_t at = p * N64_PAK_SIZE;
-            n64_take(s, N64_PAK1 + (int)p, data + (len > at ? at : 0), len > at ? len - at : 0);
+            n64_take(s, N64_PAK1 + (int)p, data + (len > at ? at : 0), len > at ? len - at : 0, N64_WORD_SWAPPED);
         }
         return SIGIL_OK;
     case FILE_REGION:
-        n64_take(s, region, data, len);
+        n64_take(s, region, data, len, N64_WORD_SWAPPED);
         return SIGIL_OK;
     default:
         return SIGIL_ERR_UNSUPPORTED_FORMAT;
@@ -299,7 +331,7 @@ static int read_lone(const uint8_t *unit, size_t len, const char *name, n64_save
     if (kind == LONE_ANY || (h.kind != LONE_ANY && h.kind != kind)) return SIGIL_ERR_UNSUPPORTED_FORMAT;
     switch (kind) {
     case LONE_EEPROM:
-        n64_take(s, N64_EEPROM, unit, len);
+        n64_take(s, N64_EEPROM, unit, len, N64_BUS_ORDER);
         return SIGIL_OK;
     case LONE_SRAM:
         return take_lone(s, N64_SRAM, unit, len, h.swapped);
@@ -307,7 +339,9 @@ static int read_lone(const uint8_t *unit, size_t len, const char *name, n64_save
         return take_lone(s, N64_FLASH, unit, len, h.swapped);
     default:
         if (len == N64_PAK_SIZE) return take_lone(s, h.pak, unit, len, false);
-        for (size_t p = 0; p < N64_PAKS; p++) n64_take(s, N64_PAK1 + (int)p, unit + p * N64_PAK_SIZE, N64_PAK_SIZE);
+        for (size_t p = 0; p < N64_PAKS; p++) {
+            n64_take(s, N64_PAK1 + (int)p, unit + p * N64_PAK_SIZE, N64_PAK_SIZE, N64_BUS_ORDER);
+        }
         return SIGIL_OK;
     }
 }
@@ -376,7 +410,7 @@ static int plan_region(n64_writes *w, const n64_files *f, const n64_save *s, int
     if (!new_path(file, f->base, tail, path)) return SIGIL_ERR_NO_TARGET;
     uint8_t *data = (uint8_t *)malloc(N64_FLASH_SIZE);
     if (!data) return SIGIL_ERR_OOM;
-    return add_write(w, path, data, n64_give(s, region, data));
+    return add_write(w, path, data, n64_give(s, region, data, f->order));
 }
 
 /* mupen64plus's .mpk: the unit's paks, and for each it lacks the pak already
@@ -398,7 +432,7 @@ static int plan_paks(const sigil_sync_request *req, n64_writes *w, const n64_fil
     for (int p = 0; p < (int)N64_PAKS && rc == SIGIL_OK; p++) {
         uint8_t *at = data + (size_t)p * N64_PAK_SIZE;
         bool keep = old && old_len >= (size_t)(p + 1) * N64_PAK_SIZE && (lone || !local->present[N64_PAK1 + p]);
-        if (s->present[N64_PAK1 + p]) n64_give(s, N64_PAK1 + p, at);
+        if (s->present[N64_PAK1 + p]) n64_give(s, N64_PAK1 + p, at, f->order);
         else if (keep) memcpy(at, old + (size_t)p * N64_PAK_SIZE, N64_PAK_SIZE);
         else n64_pak_formatted(at);
     }

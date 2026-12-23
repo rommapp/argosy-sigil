@@ -7,6 +7,23 @@ them; a patch fixes behaviour without changing any of them. Every binding
 releases in lockstep with the C library, and units collected by an older
 version keep restoring ([sync.md](docs/sync.md)).
 
+## Unreleased
+
+### Added
+
+- The `gopher64` layout: Gopher64's `.eep`, `.sra`, `.fla` and `.mpk` in
+  its `saves/` folder, collected into the same N64 unit as the other
+  emulators' files and restored with SRAM and flash in the byte order
+  Gopher64 keeps them ([n64](docs/platforms/n64.md)).
+- `SIGIL_RESULT_V5`: the result gains `n64_sha256`, the ROM's SHA-256 in
+  `.z64` order, and `n64_gopher64_name`, the name Gopher64 gives the
+  game's saves. Gopher64 names its files from both; store them with the
+  other N64 fields. Every binding sets V5 and carries them (`n64_sha256`
+  and `n64_gopher64_name` in Python, `N64SHA256` and `N64Gopher64Name` in
+  Go, `n64Sha256` and `n64Gopher64Name` in Kotlin and Dart). The struct
+  grows by the two fields: a C caller that allocates `sigil_result` itself
+  and sets V5 needs the new header; V4 and older keep working as before.
+
 ## 2.0.0
 
 [Migrating to 2.0](docs/migrating-to-v2.md) walks through the changes

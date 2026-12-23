@@ -34,7 +34,7 @@ int sigil_extract_from_path(
     sigil_platform hint,          /* required. SIGIL_PLATFORM_PSP etc., or sigil_platform_from_slug(slug).
                                      SIGIL_PLATFORM_AUTO sniffs the extension; a bare .iso or .zip needs one. */
     const sigil_options *opts,    /* optional, NULL for defaults. */
-    sigil_result *out             /* required. struct_version = SIGIL_RESULT_V4. */
+    sigil_result *out             /* required. struct_version = SIGIL_RESULT_V5. */
 );                                /* SIGIL_ERR_* when nothing identified the file. */
 
 typedef struct {
@@ -77,6 +77,8 @@ typedef struct {
     char n64_header[24];          /* N64 only. The cart's name; "" when not plain ASCII. */
     char n64_md5[33];             /* N64 only. The ROM's MD5 in .z64 byte order, uppercase. */
     char n64_md5_n64[33];         /* N64 only. The same in .n64 byte order, as Project64 hashes it. */
+    char n64_sha256[65];          /* N64 only (V5). The ROM's SHA-256 in .z64 byte order, uppercase. */
+    char n64_gopher64_name[24];   /* N64 only (V5). The name Gopher64 puts before that hash. */
 } sigil_result;
 ```
 
@@ -105,7 +107,7 @@ later, or build one for a platform sigil cannot extract (Nintendo DS
 returns `SIGIL_ERR_UNKNOWN_PLATFORM`), by filling a zeroed result:
 
 ```c
-sigil_result game = { .struct_version = SIGIL_RESULT_V4, .features = stored_features };
+sigil_result game = { .struct_version = SIGIL_RESULT_V5, .features = stored_features };
 strncpy(game.title_id, stored_title_id, sizeof(game.title_id) - 1);       /* or leave "" */
 strncpy(game.save_id, stored_save_id, sizeof(game.save_id) - 1);          /* or leave "" */
 strncpy(game.raw_serial, stored_raw_serial, sizeof(game.raw_serial) - 1); /* pcsx_rearmed's serial cards */

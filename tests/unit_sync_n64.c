@@ -38,12 +38,22 @@ typedef struct {
     sigil_save_option  options[1];
 } game;
 
+#define MD5    "ABCDEF0123456789ABCDEF0123456789"
+#define SHA256 "00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF"
+#define G64    "saves/GAME-" SHA256
+#define M64P   "GAME-ABCDEF01"
+#define OTHER_ROM "saves/GAME-0000000000000000000000000000000000000000000000000000000000000000"
+
 static void make_game(game *g, mem_root *root, const char *layout) {
     memset(g, 0, sizeof(*g));
-    g->result.struct_version = SIGIL_RESULT_V4;
+    g->result.struct_version = SIGIL_RESULT_V5;
     g->result.platform = SIGIL_PLATFORM_N64;
     snprintf(g->result.title_id, sizeof(g->result.title_id), "%s", "NXXE");
     snprintf(g->result.n64_header, sizeof(g->result.n64_header), "%s", "GAME");
+    snprintf(g->result.n64_md5, sizeof(g->result.n64_md5), "%s", MD5);
+    snprintf(g->result.n64_sha256, sizeof(g->result.n64_sha256), "%s", SHA256);
+    snprintf(g->result.n64_gopher64_name, sizeof(g->result.n64_gopher64_name), "%s", "GAME");
+    g->req.save.n64_goodname = "GAME (unknown rom)";
     g->ids[0] = "NXXE";
     g->req.struct_version = SIGIL_SYNC_REQUEST_V5;
     g->req.save.struct_version = SIGIL_SAVE_REQUEST_V1;
@@ -494,6 +504,246 @@ static void check_project64_files(void) {
     }
 }
 
+/* ---- Gopher64 ----------------------------------------------------------------- */
+
+/* One save type's file as Gopher64 and mupen64plus keep it, by name tail. */
+typedef struct {
+    const char *tail;
+    uint8_t    *g64;    /* Gopher64's bytes: SRAM and flash in bus order */
+    uint8_t    *m64p;   /* mupen64plus's: SRAM and flash each 32-bit word reversed */
+    size_t      len;
+} g64_file;
+
+/* A game's four files: a 4 Kbit EEPROM padded to 0x800 with 0xFF as
+ * Gopher64 keeps it (src/device/cart.rs format_eeprom at gopher64 922368c),
+ * SRAM, flash, and four paks in one .mpk; then a .mpk with only pak 1 in
+ * use, the others formatted. */
+static void g64_files(g64_file out[5]) {
+    static const char *const TAILS[] = { ".eep", ".sra", ".fla", ".mpk" };
+    static const size_t LENS[] = { N64_EEPROM_MAX, N64_SRAM_SIZE, N64_FLASH_SIZE, N64_PAKS * N64_PAK_SIZE };
+    for (size_t i = 0; i < 4; i++) {
+        out[i].tail = TAILS[i];
+        out[i].len = LENS[i];
+        out[i].g64 = (uint8_t *)malloc(LENS[i]);
+        out[i].m64p = (uint8_t *)malloc(LENS[i]);
+    }
+    memset(out[0].g64, 0xFF, N64_EEPROM_MAX);
+    pattern(out[0].g64, N64_EEPROM_4K, 0x11);
+    pattern(out[1].g64, N64_SRAM_SIZE, 0x22);
+    pattern(out[2].g64, N64_FLASH_SIZE, 0x33);
+    for (size_t p = 0; p < N64_PAKS; p++) used_pak(out[3].g64 + p * N64_PAK_SIZE, (uint8_t)(0x50 + p));
+    out[4] = out[3];
+    out[4].g64 = (uint8_t *)malloc(N64_PAKS * N64_PAK_SIZE);
+    out[4].m64p = (uint8_t *)malloc(N64_PAKS * N64_PAK_SIZE);
+    used_pak(out[4].g64, 0x50);
+    for (size_t p = 1; p < N64_PAKS; p++) n64_pak_formatted(out[4].g64 + p * N64_PAK_SIZE);
+    memcpy(out[4].m64p, out[4].g64, N64_PAKS * N64_PAK_SIZE);
+    for (size_t i = 0; i < 4; i++) memcpy(out[i].m64p, out[i].g64, LENS[i]);
+    n64_swap32(out[1].m64p, N64_SRAM_SIZE);
+    n64_swap32(out[2].m64p, N64_FLASH_SIZE);
+}
+
+static void g64_files_free(g64_file f[5]) {
+    for (size_t i = 0; i < 5; i++) {
+        free(f[i].g64);
+        free(f[i].m64p);
+    }
+}
+
+static sigil_sync_result *collect_layout(mem_root *root, const char *layout) {
+    game g;
+    make_game(&g, root, layout);
+    sigil_sync_result *r = NULL;
+    if (sigil_collect(&g.req, &r) != SIGIL_OK) {
+        sigil_sync_result_free(r);
+        r = NULL;
+    }
+    return r;
+}
+
+static int restore_layout(mem_root *root, const char *layout, const sigil_sync_result *unit) {
+    game g;
+    make_game(&g, root, layout);
+    stored_as(&g, unit->artifact);
+    sigil_sync_result *r = NULL;
+    int rc = sigil_restore(&g.req, unit->data, unit->len, &r);
+    sigil_sync_result_free(r);
+    return rc;
+}
+
+static bool holds(mem_root *root, const char *path, const uint8_t *want, size_t len) {
+    mem_file *f = root_find(root, path);
+    return f && f->len == len && memcmp(f->data, want, len) == 0;
+}
+
+/* Gopher64's files collect into the unit mupen64plus's give; that unit
+ * restores to mupen64plus with SRAM and flash word-swapped, and the unit
+ * mupen64plus's files give restores to Gopher64 as the files it began as,
+ * named saves/{name}-{SHA-256}. Each type alone does the same as a lone
+ * unit. */
+static void check_gopher64_round_trip(void) {
+    g64_file f[5];
+    g64_files(f);
+    for (size_t only = 0; only <= 4; only++) {
+        char where[64], path[SIGIL_SAVE_PATH_MAX];
+        snprintf(where, sizeof(where), "gopher64 %s", only < 4 ? f[only].tail : "all four");
+        mem_root g64 = {0}, m64p = {0}, back = {0};
+        const g64_file *files[4] = { &f[0], &f[1], &f[2], only == 3 ? &f[4] : &f[3] };
+        for (size_t i = 0; i < 4; i++) {
+            if (only < 4 && i != only) continue;
+            snprintf(path, sizeof(path), G64 "%s", files[i]->tail);
+            root_put(&g64, path, files[i]->g64, files[i]->len);
+        }
+        sigil_sync_result *unit = collect_layout(&g64, "gopher64");
+        if (!unit || unit->shape != (only < 4 ? SIGIL_SAVE_SHAPE_SINGLE : SIGIL_SAVE_SHAPE_MULTI)) {
+            fail(where, "collect from Gopher64's files");
+        } else if (restore_layout(&m64p, "mupen64plus_standalone", unit) != SIGIL_OK) {
+            fail(where, "restore to mupen64plus");
+        } else {
+            for (size_t i = 0; i < 4; i++) {
+                if (only < 4 && i != only) continue;
+                snprintf(path, sizeof(path), M64P "%s", files[i]->tail);
+                if (!holds(&m64p, path, files[i]->m64p, files[i]->len)) {
+                    fprintf(stderr, "  %s\n", path);
+                    fail(where, "mupen64plus's file isn't the save as mupen64plus keeps it");
+                }
+            }
+            sigil_sync_result *again = collect_layout(&m64p, "mupen64plus_standalone");
+            if (!again || strcmp(again->identity_hash, unit->identity_hash) != 0) {
+                fail(where, "mupen64plus's files give another unit than Gopher64's");
+            } else if (restore_layout(&back, "gopher64", again) != SIGIL_OK) {
+                fail(where, "restore to Gopher64");
+            } else {
+                size_t want = only < 4 ? 1 : 4;
+                if (back.count != want) fail(where, "restore to Gopher64 wrote another set of files");
+                for (size_t i = 0; i < 4; i++) {
+                    if (only < 4 && i != only) continue;
+                    snprintf(path, sizeof(path), G64 "%s", files[i]->tail);
+                    if (!holds(&back, path, files[i]->g64, files[i]->len)) {
+                        fprintf(stderr, "  %s\n", path);
+                        fail(where, "Gopher64's file didn't come back as it began");
+                    }
+                }
+            }
+            sigil_sync_result_free(again);
+        }
+        sigil_sync_result_free(unit);
+        root_free(&g64);
+        root_free(&m64p);
+        root_free(&back);
+    }
+    g64_files_free(f);
+}
+
+/* Units from other layouts restore to Gopher64 with SRAM and flash in bus
+ * order: a libretro .srm's zip, the neutral sram member, an earlier sigil's
+ * raw mupen64plus .sra, and a zip of mupen64plus's files from before sigil.
+ * A 0x200 EEPROM goes to Gopher64 at 0x800, padded with 0xFF. */
+static void check_units_to_gopher64(void) {
+    g64_file f[5];
+    g64_files(f);
+
+    uint8_t *blob = blank_srm();
+    memcpy(blob + AT_SRAM, f[1].m64p, N64_SRAM_SIZE);
+    memcpy(blob + AT_FLASH, f[2].m64p, N64_FLASH_SIZE);
+    sigil_sync_result *zip = collect_srm(blob);
+    mem_root root = {0};
+    if (!zip || restore_layout(&root, "gopher64", zip) != SIGIL_OK || !holds(&root, G64 ".sra", f[1].g64, N64_SRAM_SIZE) ||
+        !holds(&root, G64 ".fla", f[2].g64, N64_FLASH_SIZE) || root.count != 2) {
+        fail("srm unit to gopher64", "SRAM and flash aren't in bus order");
+    }
+    sigil_sync_result_free(zip);
+    root_free(&root);
+    free(blob);
+
+    static const char *const SRAM_NAMES[] = { "sram", "Game (USA).sra" };
+    const uint8_t *const SRAM_BYTES[] = { f[1].g64, f[1].m64p };
+    for (size_t n = 0; n < COUNT(SRAM_NAMES); n++) {
+        mem_root one = {0};
+        game g;
+        make_game(&g, &one, "gopher64");
+        stored_as(&g, SRAM_NAMES[n]);
+        sigil_sync_result *r = NULL;
+        if (sigil_restore(&g.req, SRAM_BYTES[n], N64_SRAM_SIZE, &r) != SIGIL_OK ||
+            !holds(&one, G64 ".sra", f[1].g64, N64_SRAM_SIZE)) {
+            fprintf(stderr, "  %s\n", SRAM_NAMES[n]);
+            fail("lone sram to gopher64", "SRAM isn't in bus order");
+        }
+        sigil_sync_result_free(r);
+        root_free(&one);
+    }
+
+    sigil_zip_member files[2] = {
+        { .name = M64P ".sra", .data = f[1].m64p, .len = N64_SRAM_SIZE },
+        { .name = M64P ".eep", .data = f[0].g64, .len = N64_EEPROM_4K },
+    };
+    uint8_t *old = NULL;
+    size_t old_len = 0;
+    mem_root from_zip = {0};
+    game g;
+    make_game(&g, &from_zip, "gopher64");
+    stored_as(&g, "Game (USA).zip");
+    sigil_sync_result *r = NULL;
+    if (sigil_zip_store(files, 2, &old, &old_len) != SIGIL_OK || sigil_restore(&g.req, old, old_len, &r) != SIGIL_OK ||
+        !holds(&from_zip, G64 ".sra", f[1].g64, N64_SRAM_SIZE) || !holds(&from_zip, G64 ".eep", f[0].g64, N64_EEPROM_MAX)) {
+        fail("zip of mupen64plus files to gopher64", "SRAM in bus order and EEPROM at 0x800");
+    }
+    sigil_sync_result_free(r);
+    root_free(&from_zip);
+    free(old);
+
+    mem_root eep = {0};
+    make_game(&g, &eep, "gopher64");
+    stored_as(&g, "eeprom");
+    r = NULL;
+    if (sigil_restore(&g.req, f[0].g64, N64_EEPROM_4K, &r) != SIGIL_OK || !holds(&eep, G64 ".eep", f[0].g64, N64_EEPROM_MAX)) {
+        fail("4 Kbit eeprom to gopher64", "Gopher64's .eep is 0x800, padded with 0xFF");
+    }
+    sigil_sync_result_free(r);
+    root_free(&eep);
+    g64_files_free(f);
+}
+
+/* A new Gopher64 file takes the name Gopher64 spells for the ROM, whatever
+ * another file there is named, and a file of another ROM's hash stays as
+ * it is; a result from before the Gopher64 fields spells none, so restore
+ * refuses naming the member. */
+static void check_gopher64_names(void) {
+    uint8_t sram[N64_SRAM_SIZE];
+    pattern(sram, sizeof(sram), 0x21);
+    mem_root beside = {0};
+    uint8_t eep[N64_EEPROM_MAX];
+    memset(eep, 0xFF, sizeof(eep));
+    pattern(eep, N64_EEPROM_4K, 0x10);
+    root_put(&beside, "saves/Other Name-" SHA256 ".eep", eep, sizeof(eep));
+    uint8_t other[N64_SRAM_SIZE];
+    pattern(other, sizeof(other), 0x77);
+    root_put(&beside, OTHER_ROM ".sra", other, sizeof(other));
+    game g;
+    make_game(&g, &beside, "gopher64");
+    stored_as(&g, "sram");
+    sigil_sync_result *r = NULL;
+    if (sigil_restore(&g.req, sram, sizeof(sram), &r) != SIGIL_OK || !holds(&beside, G64 ".sra", sram, sizeof(sram)) ||
+        !holds(&beside, "saves/Other Name-" SHA256 ".eep", eep, sizeof(eep)) ||
+        !holds(&beside, OTHER_ROM ".sra", other, sizeof(other)) || beside.count != 3) {
+        fail("gopher64 beside other files", "the new file isn't named as Gopher64 names it");
+    }
+    sigil_sync_result_free(r);
+    root_free(&beside);
+
+    mem_root old = {0};
+    make_game(&g, &old, "gopher64");
+    g.result.struct_version = SIGIL_RESULT_V4;
+    stored_as(&g, "sram");
+    r = NULL;
+    if (sigil_restore(&g.req, sram, sizeof(sram), &r) != SIGIL_ERR_NO_TARGET || !r || strcmp(r->problem, "sram") != 0 ||
+        old.writes) {
+        fail("gopher64 from a v4 result", "a file sigil can't name wasn't refused");
+    }
+    sigil_sync_result_free(r);
+    root_free(&old);
+}
+
 int main(void) {
     check_collect_lone();
     check_two_types_zip();
@@ -504,6 +754,9 @@ int main(void) {
     check_other_sizes();
     check_other_decoration();
     check_project64_files();
+    check_gopher64_round_trip();
+    check_units_to_gopher64();
+    check_gopher64_names();
     printf("n64 sync: %d failures\n", g_fails);
     return g_fails ? 1 : 0;
 }

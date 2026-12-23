@@ -78,6 +78,8 @@ type Result struct {
     N64Header         string             // N64 only. The cart's name; "" when not plain ASCII.
     N64MD5            string             // N64 only. The ROM's MD5 in .z64 byte order, uppercase.
     N64MD5N64         string             // N64 only. The same in .n64 byte order, as Project64 hashes it.
+    N64SHA256         string             // N64 only. The ROM's SHA-256 in .z64 byte order, uppercase.
+    N64Gopher64Name   string             // N64 only. The name Gopher64 puts before that hash.
 }
 ```
 

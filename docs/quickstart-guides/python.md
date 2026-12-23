@@ -60,6 +60,8 @@ SigilResult(
     n64_header: str,            # N64 only. The cart's name; "" when not plain ASCII.
     n64_md5: str,               # N64 only. The ROM's MD5 in .z64 byte order, uppercase.
     n64_md5_n64: str,           # N64 only. The same in .n64 byte order, as Project64 hashes it.
+    n64_sha256: str,            # N64 only. The ROM's SHA-256 in .z64 byte order, uppercase.
+    n64_gopher64_name: str,     # N64 only. The name Gopher64 puts before that hash.
 )
 ```
 
@@ -101,6 +103,8 @@ sigil.SigilResult.persisted(
     n64_md5_n64: str = "",
     n64_goodname: str = "",  # optional. mupen64plus's goodname for the ROM; restore then names its
                              #   first save. See save-units.md, {m64p_save_name}.
+    n64_sha256: str = "",
+    n64_gopher64_name: str = "",
 ) -> SigilResult
 ```
 

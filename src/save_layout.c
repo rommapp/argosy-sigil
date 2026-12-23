@@ -632,6 +632,23 @@ static const sigil_layout_member PROJECT64_MEMBERS[] = {
 };
 static const char *const PROJECT64_SUBDIRS[] = { "Save" };
 
+/* Gopher64 (src/ui/storage.rs init at 922368c): saves/{name}-{hash}.eep,
+ * .sra, .fla and one .mpk holding all four controller paks, in its data
+ * folder (src/ui/android.rs get_dirs: Android/data/io.github.gopher64.gopher64/
+ * files/data). {hash} is the .z64-order ROM's SHA-256 in uppercase hex
+ * (src/device/cart/rom.rs calculate_hash), so the suffix is what sigil
+ * matches; a new file is named in full from {n64_gopher64_name}. */
+#define M_G64(ext, r) \
+    { .template_ = "saves/*-{n64_sha256}" ext, .role = SIGIL_SAVE_ROLE_##r, \
+      .new_name = "saves/{n64_gopher64_name}-{n64_sha256}" ext }
+static const sigil_layout_member GOPHER64_MEMBERS[] = {
+    M_G64(".eep", PRIMARY),
+    M_G64(".sra", PRIMARY),
+    M_G64(".fla", PRIMARY),
+    M_G64(".mpk", SIDECAR),
+};
+static const char *const GOPHER64_SUBDIRS[] = { "saves" };
+
 /* PSP games on PPSSPP (Core/Dialog/SavedataParam.cpp, ms0:/PSP/SAVEDATA/),
  * whose libretro core makes the frontend's save folder the memory stick
  * (libretro/libretro.cpp), and on a PSP or a Vita's PSP emulator (ux0:pspemu/).
@@ -716,6 +733,7 @@ static const sigil_layout LAYOUTS[] = {
     ROW("mupen64plus_standalone", "n64", MUPEN64PLUS_MEMBERS),
     ROW_DIRS("m64plus_fz", "n64", M64PLUS_FZ_MEMBERS, M64PLUS_FZ_SUBDIRS),
     ROW_DIRS("project64", "n64", PROJECT64_MEMBERS, PROJECT64_SUBDIRS),
+    ROW_DIRS("gopher64", "n64", GOPHER64_MEMBERS, GOPHER64_SUBDIRS),
     ROW_PROFILES("eden", "switch", YUZU_SUBDIRS, YUZU_PROFILES),
     ROW_PROFILES("citron", "switch", YUZU_SUBDIRS, YUZU_PROFILES),
     ROW_PROFILES("sudachi", "switch", YUZU_SUBDIRS, YUZU_PROFILES),

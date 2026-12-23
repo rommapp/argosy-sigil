@@ -41,8 +41,8 @@ uint8_t *n64_region_bytes(n64_save *s, int region, size_t *len) {
     }
 }
 
-static bool swapped(int region) {
-    return region == N64_SRAM || region == N64_FLASH;
+static bool swapped(int region, n64_order order) {
+    return order == N64_WORD_SWAPPED && (region == N64_SRAM || region == N64_FLASH);
 }
 
 void n64_swap32(uint8_t *data, size_t len) {
@@ -111,7 +111,7 @@ static bool pak_used(const uint8_t *pak) {
     return false;
 }
 
-void n64_take(n64_save *s, int region, const uint8_t *data, size_t len) {
+void n64_take(n64_save *s, int region, const uint8_t *data, size_t len, n64_order order) {
     size_t full = full_size(region);
     uint8_t *buf = region == N64_EEPROM ? s->eeprom
                  : region == N64_SRAM   ? s->sram
@@ -120,7 +120,7 @@ void n64_take(n64_save *s, int region, const uint8_t *data, size_t len) {
     size_t n = len < full ? len : full;
     memcpy(buf, data, n);
     memset(buf + n, 0xFF, full - n);
-    if (swapped(region)) n64_swap32(buf, full);
+    if (swapped(region, order)) n64_swap32(buf, full);
     if (region == N64_EEPROM) {
         s->eeprom_len = written(buf + N64_EEPROM_4K, N64_EEPROM_MAX - N64_EEPROM_4K) ? N64_EEPROM_MAX : N64_EEPROM_4K;
         s->present[region] = written(buf, s->eeprom_len);
@@ -146,16 +146,16 @@ void n64_take_blob(n64_save *s, const uint8_t *blob, size_t len) {
     };
     for (int r = 0; r < N64_REGION_COUNT; r++) {
         size_t have = len > AT[r] ? len - AT[r] : 0;
-        n64_take(s, r, blob + (have ? AT[r] : 0), have < full_size(r) ? have : full_size(r));
+        n64_take(s, r, blob + (have ? AT[r] : 0), have < full_size(r) ? have : full_size(r), N64_WORD_SWAPPED);
     }
 }
 
-size_t n64_give(const n64_save *s, int region, uint8_t *out) {
+size_t n64_give(const n64_save *s, int region, uint8_t *out, n64_order order) {
     size_t full = full_size(region), len = 0;
     const uint8_t *src = n64_region_bytes((n64_save *)s, region, &len);
     memset(out, 0xFF, full);
     memcpy(out, src, len);
-    if (swapped(region)) n64_swap32(out, full);
+    if (swapped(region, order)) n64_swap32(out, full);
     return full;
 }
 
@@ -171,7 +171,7 @@ int n64_give_blob(const n64_save *s, const uint8_t *existing, size_t existing_le
     for (int r = 0; r < N64_REGION_COUNT; r++) {
         size_t full = full_size(r);
         if (s->present[r]) {
-            n64_give(s, r, out + at);
+            n64_give(s, r, out + at, N64_WORD_SWAPPED);
         } else if (old && (keep_absent || !old->present[r])) {
             memcpy(out + at, existing + at, full);
         } else if (r >= N64_PAK1 && r <= N64_PAK4) {

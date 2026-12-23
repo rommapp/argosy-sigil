@@ -32,6 +32,7 @@ extern "C" {
 #define SIGIL_RESULT_V2   2u
 #define SIGIL_RESULT_V3   3u
 #define SIGIL_RESULT_V4   4u
+#define SIGIL_RESULT_V5   5u
 #define SIGIL_SAVE_REQUEST_V1 1u
 #define SIGIL_SAVE_UNIT_V1    1u
 #define SIGIL_CARD_LISTING_V1 1u
@@ -238,6 +239,17 @@ typedef struct {
     char           n64_header[24];
     char           n64_md5[33];
     char           n64_md5_n64[33];
+    /* N64 only (struct_version >= SIGIL_RESULT_V5); empty elsewhere.
+     * n64_sha256: the ROM's SHA-256 in big-endian (.z64) byte order,
+     * uppercase hex, as Gopher64 computes it. n64_gopher64_name: the name
+     * Gopher64 puts before that hash in a save's file name: the header name
+     * at 0x20 with every character but ASCII letters, digits, '_', ' ' and
+     * '-' dropped and spaces trimmed at both ends, or, when that leaves
+     * nothing or the header isn't UTF-8, the three bytes at 0x3B, or "UNK"
+     * when they hold a NUL. Empty when Gopher64 would stop on the ROM (those
+     * three bytes aren't UTF-8) or the name would hold a '/'. */
+    char           n64_sha256[65];
+    char           n64_gopher64_name[24];
 } sigil_result;
 
 typedef struct sigil_io sigil_io;

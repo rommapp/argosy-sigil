@@ -34,6 +34,13 @@ typedef struct {
     bool    present[N64_REGION_COUNT];
 } n64_save;
 
+/* How an emulator's own files keep SRAM and flash. EEPROM and controller
+ * paks are in the order the N64 reads them in every one of them. */
+typedef enum {
+    N64_WORD_SWAPPED = 0,   /* each 32-bit word byte-reversed: the libretro cores, mupen64plus, Project64 */
+    N64_BUS_ORDER           /* the order the N64 reads them: Gopher64 */
+} n64_order;
+
 /** The neutral member name of `region`: "eeprom", "pak1".., "sram", "flash". */
 const char *n64_region_name(int region);
 /** The region a neutral member name stands for, or -1. */
@@ -54,12 +61,12 @@ void n64_pak_formatted(uint8_t out[N64_PAK_SIZE]);
 bool n64_pak_valid(const uint8_t pak[N64_PAK_SIZE]);
 
 /**
- * Takes one region from an emulator's file (`data`, `len` bytes, the order
- * the emulators store it). A short file reads as 0xFF past its end, as
- * Project64 leaves its files. Marks the region present when the game wrote
- * to it: any byte other than 0x00 and 0xFF, or for a pak an index entry in use.
+ * Takes one region from an emulator's file (`data`, `len` bytes, SRAM and
+ * flash in `order`). A short file reads as 0xFF past its end, as Project64
+ * leaves its files. Marks the region present when the game wrote to it: any
+ * byte other than 0x00 and 0xFF, or for a pak an index entry in use.
  */
-void n64_take(n64_save *s, int region, const uint8_t *data, size_t len);
+void n64_take(n64_save *s, int region, const uint8_t *data, size_t len, n64_order order);
 
 /**
  * Takes a neutral member as given: bus order, present. False when its size
@@ -71,11 +78,11 @@ bool n64_take_neutral(n64_save *s, int region, const uint8_t *data, size_t len);
 void n64_take_blob(n64_save *s, const uint8_t *blob, size_t len);
 
 /**
- * The region as an emulator stores it, at its full size: SRAM and flash
- * word-swapped, EEPROM at 0x800 padded with 0xFF. `out` holds the region's
- * full size.
+ * The region as an emulator stores it, at its full size: SRAM and flash in
+ * `order`, EEPROM at 0x800 padded with 0xFF. `out` holds the region's full
+ * size.
  */
-size_t n64_give(const n64_save *s, int region, uint8_t *out);
+size_t n64_give(const n64_save *s, int region, uint8_t *out, n64_order order);
 
 /**
  * A libretro .srm holding `s`. Regions `s` lacks keep their bytes from

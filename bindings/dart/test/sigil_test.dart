@@ -610,6 +610,8 @@ void main() {
     expect(r.n64Header, '1080 SNOWBOARDING');
     expect(r.n64Md5, md5hex(rom).toUpperCase());
     expect(r.n64Md5N64, md5hex(n64Order).toUpperCase());
+    expect(r.n64Sha256, sha256.convert(rom).toString().toUpperCase());
+    expect(r.n64Gopher64Name, '1080 SNOWBOARDING');
   });
 
   test('extract refuses a file nothing identifies', () {
@@ -668,6 +670,26 @@ void main() {
     expect(locateSaves(game, 'mupen64plus_standalone', '1080.z64', listing: listing).members.map((m) => m.path),
         [listing[0]]);
     expect(locateSaves(game, 'project64', '1080.z64', listing: listing).members.map((m) => m.path), [listing[2]]);
+  });
+
+  test('a stored N64 result finds and names Gopher64 saves', () {
+    final sha = 'E9E4D1B6C2F0A31A1D9F0B54A08C2B0E6F7D4C3B2A1908F7E6D5C4B3A2918070';
+    final game = SigilResult.persisted(
+      platformSlug: 'n64',
+      titleId: 'NTEA',
+      saveId: 'NTEA',
+      features: 0,
+      n64Sha256: sha,
+      n64Gopher64Name: '1080 SNOWBOARDING',
+    );
+    final listing = ['saves/Renamed-$sha.eep', 'saves/Other-${'0' * 64}.eep'];
+    final unit = locateSaves(game, 'gopher64', '1080.z64', listing: listing);
+    expect(unit.members.map((m) => m.path), [listing[0]]);
+    expect(unit.expected.map((m) => m.path), [
+      'saves/1080 SNOWBOARDING-$sha.sra',
+      'saves/1080 SNOWBOARDING-$sha.fla',
+      'saves/1080 SNOWBOARDING-$sha.mpk',
+    ]);
   });
 
   test('a goodname names the first mupen64plus save', () {
