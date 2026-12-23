@@ -132,7 +132,10 @@ static const gpgx_cart GPGX_CARTS[] = {
 
 /* The core options template variables read, with the value each takes when
  * the request gives none: the emulator's own default. xemu has none for
- * hdd_path, so {xemu_hdd} has no value until the request sends it. Beetle
+ * hdd_path, so {xemu_hdd} has no value until the request sends it, and
+ * {xemu_eeprom} has none either: xemu makes the EEPROM beside xemu.toml,
+ * which need not be the save root, and writes its path in the setting
+ * (system/vl.c get_eeprom_path at v0.8.136). Beetle
  * PSX's card indexes take the build's prefix: beetle_psx_ on the software
  * core, beetle_psx_hw_ otherwise. */
 typedef struct {
@@ -152,6 +155,8 @@ static const variable_option VARIABLE_OPTIONS[] = {
     { "right_index", "memcard_right_index", "1", true, false },
     { "xemu_hdd", "hdd_path", NULL, false, true },
     { "x1box_hdd", "hdd_path", "hdd.img", false, true },
+    { "xemu_eeprom", "eeprom_path", NULL, false, true },
+    { "x1box_eeprom", "eeprom_path", "eeprom.bin", false, true },
 };
 
 const char *sigil_save_variable_option(const char *layout, const char *var, size_t len, char key[64],
@@ -392,6 +397,12 @@ static bool expand_template(const expand_ctx *ctx, const char *template_, char *
     }
     out[n] = '\0';
     return n > 0;
+}
+
+bool sigil_save_expand(const sigil_save_request *req, const char *template_, char out[SIGIL_SAVE_PATH_MAX]) {
+    expand_ctx ctx;
+    expand_ctx_init(&ctx, req);
+    return expand_template(&ctx, template_, out, SIGIL_SAVE_PATH_MAX);
 }
 
 /* ---- listing --------------------------------------------------------------- */

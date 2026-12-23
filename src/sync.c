@@ -10,13 +10,14 @@ static sigil_sync_result *new_result(void) {
 }
 
 /* Gives the caller the result on success and with each refusal that reports
- * through it (a conflict, the save, file or volume at fault, the option a
- * request lacks, the unit whose stored name and bytes disagree); frees it
+ * through it (a conflict, the save, file or volume at fault, the option or
+ * key a request lacks, the unit whose stored name and bytes disagree); frees it
  * otherwise. */
 static int hand_back(sigil_sync_result *r, int rc, sigil_sync_result **out) {
     bool reports = rc == SIGIL_OK || rc == SIGIL_ERR_CONFLICT || rc == SIGIL_ERR_NO_SPACE || rc == SIGIL_ERR_REGION ||
                    rc == SIGIL_ERR_DAMAGED || rc == SIGIL_ERR_NO_TARGET || rc == SIGIL_ERR_AMBIGUOUS ||
-                   rc == SIGIL_ERR_EXISTS || rc == SIGIL_ERR_UNCOLLECTED ||
+                   rc == SIGIL_ERR_EXISTS || rc == SIGIL_ERR_UNCOLLECTED || rc == SIGIL_ERR_CRYPTO ||
+                   rc == SIGIL_ERR_NEEDS_KEY ||
                    ((rc == SIGIL_ERR_INVALID_ARG || rc == SIGIL_ERR_UNSUPPORTED_FORMAT || rc == SIGIL_ERR_IO) &&
                     r && r->problem[0]);
     if (reports && r) *out = r;
@@ -214,9 +215,9 @@ static bool cdi_nvram(const sigil_sync_request *req) {
 }
 
 /* Saves kept as plain files: a layout with profiles, a cartridge's, or the
- * folders on an Xbox drive image. */
+ * folders an Xbox game keeps. */
 static bool plain_files(const sigil_sync_request *req, const sigil_layout *layout) {
-    return layout->profiles || layout->xbox_drive || cart_platform(req);
+    return layout->profiles || layout->xbox || cart_platform(req);
 }
 
 /* The kind for the request: saves kept as plain files need nothing from a
@@ -225,7 +226,7 @@ static const sigil_sync_kind *kind_for(const sigil_sync_request *req, const sigi
                                        sigil_sync_kind *files) {
     if (!plain_files(req, layout)) return sigil_sync_kind_for(req);
     memset(files, 0, sizeof(*files));
-    files->platform = layout->profiles || layout->xbox_drive ? layout->platform : cart_platform(req);
+    files->platform = layout->profiles || layout->xbox ? layout->platform : cart_platform(req);
     files->has_ids = true;
     return req->companion_count ? NULL : files;
 }
@@ -274,8 +275,8 @@ static int collect_unit(const sigil_sync_request *req, int unit_to, const sigil_
     if (rc == SIGIL_OK) rc = options_given(req, r);
     if (rc == SIGIL_OK) rc = sigil_save_alternates(&req->save, &r->alternates, &r->alternate_count);
     if (rc == SIGIL_OK) {
-        rc = layout->profiles ? sigil_sync_collect_profiles(&x, layout->profiles, r)
-           : layout->xbox_drive ? sigil_sync_collect_xbox(&x, r)
+        rc = layout->xbox     ? sigil_sync_collect_xbox(&x, layout, r)
+           : layout->profiles ? sigil_sync_collect_profiles(&x, layout->profiles, r)
            : n64_cart(req)    ? sigil_sync_collect_n64(&x, r)
            : nds_cart(req)    ? sigil_sync_collect_nds(&x, r)
            : sega_cart(req)   ? sigil_sync_collect_genesis(&x, r)
@@ -462,7 +463,7 @@ static int read_whole(const sigil_io *io, uint64_t len, uint8_t **out) {
 static int restore_saves(sigil_sync_ctx *x, const sigil_layout *layout, const sigil_io *unit, uint64_t len,
                          const uint8_t *data, uint64_t saves_len, sigil_sync_result *r, char local_identity[33]) {
     const sigil_sync_request *req = x->req;
-    if (layout->profiles) {
+    if (layout->profiles && !layout->xbox) {
         sigil_range_view view;
         sigil_io saves;
         sigil_io_over_range(&saves, &view, unit, 0, saves_len);
@@ -473,7 +474,7 @@ static int restore_saves(sigil_sync_ctx *x, const sigil_layout *layout, const si
     const uint8_t *bytes = data ? data : held;
     size_t sl = (size_t)saves_len;
     if (rc == SIGIL_OK) {
-        rc = layout->xbox_drive ? sigil_sync_restore_xbox(x, bytes, sl, r, local_identity)
+        rc = layout->xbox     ? sigil_sync_restore_xbox(x, layout, bytes, sl, r, local_identity)
            : n64_cart(req)    ? sigil_sync_restore_n64(x, bytes, sl, r, local_identity)
            : nds_cart(req)    ? sigil_sync_restore_nds(x, bytes, sl, r, local_identity)
            : sega_cart(req)   ? sigil_sync_restore_genesis(x, bytes, sl, r, local_identity)

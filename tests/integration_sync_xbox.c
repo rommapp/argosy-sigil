@@ -4,8 +4,9 @@
  * each title, and a title's saves restore into another drive, and into the
  * blank image, with that drive's own saves and everything else on it left
  * as they were. The images are read back by xbox_drive.h, not by sigil.
- * Each check runs when its own samples are present (have), and the test
- * skips when none ran. */
+ * Saves xbased wrote cross to xemu and come back as they were. Each check
+ * runs when its own samples are present (have), and the test skips when
+ * none ran. */
 #include "save_corpus.h"
 #include "sync_internal.h"
 #include "mem_root.h"
@@ -41,6 +42,7 @@ typedef struct {
     sigil_sync_request req;
     sigil_result       result;
     sigil_save_option  option;
+    sigil_save_option  console[2];
 } game;
 
 static void make_game(game *g, mem_root *root, const char *save_id) {
@@ -263,6 +265,81 @@ static void stop_each(const sigil_sync_result *unit, const char *owner, const ch
     free(img);
 }
 
+/* Points the game at xbased's folder, or at xemu's drive with its EEPROM. */
+static void sign_for(game *g, mem_root *root, const char *layout, const char *save_id) {
+    make_game(g, root, save_id);
+    root->exclusive = 0;
+    g->result.struct_version = SIGIL_RESULT_V5;
+    /* Any key does: what xbased wrote is signed with a title key of zeros. */
+    snprintf(g->result.xbox_signature_key, sizeof(g->result.xbox_signature_key), "101112131415161718191A1B1C1D1E1F");
+    g->req.save.layout = layout;
+    g->req.remove = root_remove;
+    g->console[0] = g->option;
+    g->console[1] = (sigil_save_option){ "eeprom_path", "eeprom.bin" };
+    g->req.save.options = g->console;
+    g->req.save.option_count = strcmp(layout, "xemu") == 0 ? 2 : 0;
+}
+
+/* The saves of xbased sample `id` go into the image xemu publishes, signed
+ * for the console of `EEPROM`, and from there into an empty xbased folder,
+ * where each file is the one xbased wrote. `locked` says whether the game
+ * locks them to the console. */
+static void cross(const char *id, const char *owner, bool locked) {
+    static const uint8_t EEPROM[48] = {
+        0x13, 0xF7, 0xCD, 0x04, 0xA5, 0x83, 0x0D, 0xD0, 0x1D, 0x44, 0xE6, 0xA7, 0x59, 0xD4, 0x40, 0x47,
+        0xC1, 0x68, 0x7E, 0xD0, 0x19, 0xD1, 0x6D, 0x63, 0x95, 0x29, 0x71, 0x03, 0x9E, 0x92, 0xAB, 0x18,
+        0x12, 0xF6, 0x85, 0x08, 0x03, 0x2B, 0x9F, 0x22, 0xFE, 0x22, 0xE1, 0xBF, 0x4F, 0x28, 0x47, 0x22,
+    };
+    if (!have(id, "xemu-blank")) return;
+    mem_root from = {0}, xemu = {0}, back = {0};
+    size_t files = 0;
+    for (size_t row = 0; row < g_manifest.nrows; row++) {
+        if (strcmp(corpus_get(&g_manifest, row, "id"), id) != 0) continue;
+        const char *path = corpus_get(&g_manifest, row, "path");
+        size_t len = 0;
+        unsigned char *data = corpus_sample(&g_manifest, "xbox", id, path, &len);
+        if (!data) { fail(id, path); continue; }
+        root_put(&from, path, data, len);
+        free(data);
+        files += strcmp(path, "eeprom.bin") != 0;
+    }
+    uint8_t eeprom[256] = {0};
+    memcpy(eeprom, EEPROM, sizeof(EEPROM));
+    root_put(&xemu, "eeprom.bin", eeprom, sizeof(eeprom));
+    if (!load_sample(&xemu, "xemu-blank")) fail(id, "no drive to restore into");
+    game g;
+    sigil_sync_result *unit = NULL, *there = NULL, *r = NULL;
+    size_t comment = 0;
+    sign_for(&g, &from, "xbased", owner);
+    if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit || !unit->data) fail(id, "collect failed");
+    else if ((sigil_zip_comment(unit->data, unit->len, &comment) && comment) != locked) fail(id, "the unit's lock isn't the game's");
+    sign_for(&g, &xemu, "xemu", owner);
+    if (unit && (sigil_restore(&g.req, unit->data, unit->len, &r) != SIGIL_OK || xemu.writes != 1)) fail(id, "restore into xemu failed");
+    sigil_sync_result_free(r);
+    r = NULL;
+    if (sigil_collect(&g.req, &there) != SIGIL_OK || !there || !there->data) fail(id, "collect from xemu failed");
+    else if (unit && (strcmp(there->identity_hash, unit->identity_hash) == 0) == locked) {
+        fail(id, "only a locked save changes from one console to another");
+    }
+    sign_for(&g, &back, "xbased", owner);
+    if (there && sigil_restore(&g.req, there->data, there->len, &r) != SIGIL_OK) fail(id, "restore into xbased failed");
+    size_t same = 0;
+    for (size_t row = 0; row < g_manifest.nrows; row++) {
+        const char *path = corpus_get(&g_manifest, row, "path");
+        if (strcmp(corpus_get(&g_manifest, row, "id"), id) != 0 || strcmp(path, "eeprom.bin") == 0) continue;
+        const mem_file *was = root_find(&from, path), *now = root_find(&back, path);
+        if (was && now && was->len == now->len && memcmp(was->data, now->data, was->len) == 0) same++;
+        else fail(id, path);
+    }
+    if (!files || same != files || back.count != files) fail(id, "the folder isn't the one xbased wrote");
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(there);
+    sigil_sync_result_free(unit);
+    root_free(&from);
+    root_free(&xemu);
+    root_free(&back);
+}
+
 int main(void) {
     char path[1024];
     if (corpus_platform_path("xbox", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_manifest) != 0 ||
@@ -299,6 +376,9 @@ int main(void) {
     stop_each(flatout, "454D0009", "flatout-cabinetos", "xemu-blank", "FlatOut into the blank image");
     stop_each(orta, "53450007", "orta-xemu", "flatout-cabinetos", "Orta into FlatOut's drive");
     stop_each(orta, "53450007", "orta-xemu", "xemu-blank", "Orta into the blank image");
+
+    cross("flatout-xbased", "454D0009", true);
+    cross("orta-xbased", "53450007", false);
 
     sigil_sync_result_free(flatout);
     sigil_sync_result_free(orta);

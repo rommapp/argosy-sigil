@@ -65,6 +65,7 @@ SigilResult(
     n64Md5N64: String,                    // N64 only. The same in .n64 byte order, as Project64 hashes it.
     n64Sha256: String,                    // N64 only. The ROM's SHA-256 in .z64 byte order, uppercase.
     n64Gopher64Name: String,              // N64 only. The name Gopher64 puts before that hash.
+    xboxSignatureKey: String,             // Xbox only. The disc's key for the game's saves, in hex.
 )
 ```
 
@@ -90,8 +91,8 @@ A Switch XCI or NSP needs keys unless it carries a ticket: without them
 open the content (a key file older than the dump, or a wrong header key)
 `KEYS_INCOMPATIBLE`; `extract` returns null for both.
 
-Store `titleId`, `saveId`, `rawSerial`, `platformSlug`, `features` and,
-for N64, the three `n64*` fields. Rebuild the result from them later, or
+Store `titleId`, `saveId`, `rawSerial`, `platformSlug`, `features`,
+for N64 the three `n64*` fields and for Xbox `xboxSignatureKey`. Rebuild the result from them later, or
 build one for a platform sigil cannot extract (Nintendo DS returns null):
 
 ```kotlin
@@ -108,6 +109,8 @@ SigilResult.persisted(
                               //   first save. See save-units.md, {m64p_save_name}.
     n64Sha256: String = "",
     n64Gopher64Name: String = "",
+    xboxSignatureKey: String = "", // optional. The stored Xbox field; xbased's saves need it, and
+                              //   saves locked to a console do to move to another.
 ): SigilResult
 ```
 
@@ -331,6 +334,7 @@ Sigil.collect(
                                             //   which Sigil.extractDiscs reads from the playlist.
     state: ByteArray? = null,               // What the last call returned for this platform and emulator.
     claimed: List<String> = emptyList(),    // Saturn, Sega CD, Dreamcast: names from `unowned` the user gave this game.
+                                            //   Xbox: files CRYPTO named, to copy as they are.
     companions: List<SigilCompanion> = emptyList(),   // Games whose saves this game reads, carried in its unit on a card.
     repair: Boolean = false,                // Rebuild what SigilException.DAMAGED named, where sigil can.
     profile: String? = null,                // Layouts with profiles: the profile whose saves to take.
@@ -413,8 +417,8 @@ unit whole. [sync.md](../sync.md#large-saves) has the rules.
 ### Refusals
 
 `restore` writes nothing when it raises `SigilException` with one of
-these codes. `collect` raises `DAMAGED`, `AMBIGUOUS`, `IO` and
-`INVALID_ARG` naming an option the same way. The exception's `problem`
+these codes. `collect` raises `DAMAGED`, `AMBIGUOUS`, `CRYPTO`,
+`NEEDS_KEY`, `IO` and `INVALID_ARG` naming an option the same way. The exception's `problem`
 names the save, member, files or option at fault when there is one, each
 line escaped as `SigilCardEntry.name` is.
 [sync.md](../sync.md#refusals) has when each one happens.
@@ -429,6 +433,8 @@ line escaped as `SigilCardEntry.name` is.
 | `AMBIGUOUS` | more than one card file or profile could take the saves; `profiles` lists the profiles, so ask the user and pass the choice |
 | `DAMAGED` | a file the saves are in is damaged; pass `repair = true` once the user agrees |
 | `EXISTS` | Dolphin's GCI folder has no free name for a new save, or saves on a shared volume that aren't the game's have a unit save's name; `problem` lists them, one per line. Ask the user and pass the game's in `claimed` |
+| `CRYPTO` | an Xbox save has to be signed again for the emulator and sigil can't find every signature in the files `problem` lists, one per line; the game may refuse them. Pass them in `claimed` once the user says to copy them as they are |
+| `NEEDS_KEY` | on Xbox, a key to sign the saves again is missing: `problem` names the result's `xbox_signature_key` or the option `eeprom_path` |
 | `IO` | a file the listing holds won't open, or a member's path would leave the root |
 | `INVALID_ARG` | with `problem` set, the emulator needs a setting the call didn't pass and has no default for (`xemu`'s `hdd_path`); ask the user and pass it in `options` |
 

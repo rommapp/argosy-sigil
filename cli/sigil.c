@@ -262,6 +262,7 @@ static void json_result(const sigil_result *r) {
     field_str("n64_md5_n64", r->n64_md5_n64, &first);
     field_str("n64_sha256", r->n64_sha256, &first);
     field_str("n64_gopher64_name", r->n64_gopher64_name, &first);
+    field_str("xbox_signature_key", r->xbox_signature_key, &first);
     putchar('}');
 }
 

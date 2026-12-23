@@ -80,6 +80,7 @@ type Result struct {
     N64MD5N64         string             // N64 only. The same in .n64 byte order, as Project64 hashes it.
     N64SHA256         string             // N64 only. The ROM's SHA-256 in .z64 byte order, uppercase.
     N64Gopher64Name   string             // N64 only. The name Gopher64 puts before that hash.
+    XboxSignatureKey  string             // Xbox only. The disc's key for the game's saves, in hex.
 }
 ```
 
@@ -105,8 +106,8 @@ name none, and with keys that don't open the content (a key
 file older than the dump, or a wrong header key)
 `sigil.ErrKeysIncompatible`.
 
-Store `TitleID`, `SaveID`, `RawSerial`, `PlatformSlug`, `Features` and,
-for N64, the three `N64*` fields. Rebuild the result from them later, or
+Store `TitleID`, `SaveID`, `RawSerial`, `PlatformSlug`, `Features`,
+for N64 the three `N64*` fields and for Xbox `XboxSignatureKey`. Rebuild the result from them later, or
 build one for a platform sigil cannot extract (Nintendo DS returns an error):
 
 ```go
@@ -118,9 +119,10 @@ sigil.PersistedResult(
 ) *Result
 ```
 
-Then set `RawSerial` and the `N64*` fields on the returned result:
-pcsx_rearmed's serial cards are named from `RawSerial`, and the
-standalone N64 emulators' saves from the `N64*` fields. `N64GoodName`,
+Then set `RawSerial`, the `N64*` fields and `XboxSignatureKey` on the
+returned result: pcsx_rearmed's serial cards are named from `RawSerial`,
+the standalone N64 emulators' saves from the `N64*` fields, and Xbox saves
+are signed again with `XboxSignatureKey`. `N64GoodName`,
 mupen64plus's goodname for the ROM, lets restore name its first save
 (save-units.md, `{m64p_save_name}`).
 
@@ -361,7 +363,7 @@ sigil.RestoreFrom(unitFile string, game *Result, core, contentPath, saveRoot str
 
 type ProblemError struct {
     Err         error   // sigil.ErrUncollected, ErrNoSpace, ErrRegion, ErrNoTarget, ErrAmbiguous, ErrDamaged,
-                        // ErrExists or ErrInvalidArg.
+                        // ErrExists, ErrCrypto, ErrNeedsKey or ErrInvalidArg.
     Problem     string  // The volume, save, unit member or file at fault; for ErrAmbiguous the files, or the
                         // profiles as "id name", one per line; for ErrInvalidArg the option's key.
     BlocksShort uint32  // ErrNoSpace: blocks the save lacked; 0 when the free blocks were there but a
@@ -392,6 +394,7 @@ type SyncOptions struct {
     OverwriteLocal bool              // Restore: the user chose to replace saves that changed locally.
     Repair         bool              // Rebuild what ErrDamaged named, where sigil can.
     Claimed        []string          // Saturn, Sega CD, Dreamcast: names from Unowned the user gave this game.
+                                     // Xbox: files ErrCrypto named, to copy as they are.
     Companions     []Companion       // Collect: games whose saves this game reads, carried in its unit on a card.
     Profile        string            // Layouts with profiles: the profile whose saves to take.
     WritesParts    bool              // Restore: an Xbox drive image's changed parts alone, in place (sync.md).
@@ -438,8 +441,8 @@ writes each save file in pieces and never holds a file or the unit whole.
 ### Refusals
 
 `Restore` writes nothing when it returns one of these. `Collect` returns
-`ErrDamaged`, `ErrAmbiguous`, `ErrIO` and `ErrInvalidArg` naming an option
-the same way. The errors marked "ProblemError" come as a
+`ErrDamaged`, `ErrAmbiguous`, `ErrCrypto`, `ErrNeedsKey`, `ErrIO` and
+`ErrInvalidArg` naming an option the same way. The errors marked "ProblemError" come as a
 `*sigil.ProblemError`, which matches its error with `errors.Is` and names
 what is at fault in `Problem`.
 [sync.md](../sync.md#refusals) has when each one happens.
@@ -454,6 +457,8 @@ what is at fault in `Problem`.
 | `ErrAmbiguous` | more than one card file or profile could take the saves; ask the user, then pass the choice | yes |
 | `ErrDamaged` | a file the saves are in is damaged; pass `Repair` once the user agrees | yes |
 | `ErrExists` | Dolphin's GCI folder has no free name for a new save, or saves on a shared volume that aren't the game's have a unit save's name; `Problem` lists them, one per line. Ask the user and pass the game's in `Claimed` | yes |
+| `ErrCrypto` | an Xbox save has to be signed again for the emulator and sigil can't find every signature in the files `Problem` lists, one per line; the game may refuse them. Pass them in `Claimed` once the user says to copy them as they are | yes |
+| `ErrNeedsKey` | on Xbox, a key to sign the saves again is missing: `Problem` names the result's `xbox_signature_key` or the option `eeprom_path` | yes |
 | `ErrIO` | a file the listing holds won't open, or a member's path would leave the root | |
 | `ErrInvalidArg` | as a ProblemError, the emulator needs a setting `opts` didn't pass and has no default for (`xemu`'s `hdd_path`); ask the user and pass it in `Options` | when it names one |
 

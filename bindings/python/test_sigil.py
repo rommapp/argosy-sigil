@@ -1333,6 +1333,37 @@ def test_an_xbox_restore_without_a_drive_image_names_the_one_it_needs(tmp_path):
     assert refused.value.problem == "hdd.img"
 
 
+def test_a_stored_xbox_result_signs_xbaseds_saves(tmp_path):
+    """xbased signs a game's saves with a title key of zeros, so its unit is signed again with the
+    key a retail console makes from the disc's, which the client stores with the result."""
+    import hmac
+    import io
+    import zipfile
+
+    data = bytes(range(64))
+    save = tmp_path / "Partition1/UDATA/4d530004/0A1B2C3D4E5F/check=2Edat"
+    save.parent.mkdir(parents=True)
+    save.write_bytes(data + hmac.digest(bytes(16), data, "sha1"))
+    with pytest.raises(sigil.SigilNeedsKeyError) as refused:
+        sigil.collect(_HALO, "xbased", "Halo (USA).iso", tmp_path)
+    assert refused.value.problem == "xbox_signature_key"
+    game = sigil.SigilResult.persisted(platform="xbox", title_id="MS-004", save_id="4D530004", features=0,
+                                       xbox_signature_key="101112131415161718191A1B1C1D1E1F")
+    unit = sigil.collect(game, "xbased", "Halo (USA).iso", tmp_path)
+    title_key = bytes.fromhex("5D95945118EC3168257591A4965099B7")
+    with zipfile.ZipFile(io.BytesIO(unit.data)) as archive:
+        assert archive.read("UDATA/4d530004/0A1B2C3D4E5F/check.dat") == data + hmac.digest(title_key, data, "sha1")
+
+    # A file no signature accounts for is named, and copied as it is once the user says so.
+    save.write_bytes(data)
+    with pytest.raises(sigil.SigilCryptoError) as refused:
+        sigil.collect(game, "xbased", "Halo (USA).iso", tmp_path)
+    assert refused.value.problem == "UDATA/4d530004/0A1B2C3D4E5F/check.dat"
+    unit = sigil.collect(game, "xbased", "Halo (USA).iso", tmp_path, claimed=[refused.value.problem])
+    with zipfile.ZipFile(io.BytesIO(unit.data)) as archive:
+        assert archive.read("UDATA/4d530004/0A1B2C3D4E5F/check.dat") == data
+
+
 @pytest.mark.skipif(not _XEMU_BLANK.exists(), reason="Xbox drive samples missing")
 def test_an_x1_box_export_restores_as_a_unit(tmp_path):
     """X1 BOX's save manager exports a game as a deflated zip of UDATA/ and TDATA/, each file with

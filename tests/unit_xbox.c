@@ -222,8 +222,31 @@ static int test_compound_extension(void) {
     return bad;
 }
 
+/* The key the game's saves are signed with, at 0xC0 of the certificate, and
+ * none from a certificate that ends before it. */
+static int test_signature_key(void) {
+    uint8_t xbe[1024];
+    memset(xbe, 0, sizeof(xbe));
+    build_xbe(xbe, SAMPLE_TITLE_ID);
+    for (int i = 0; i < 16; i++) xbe[0x184 + 0xC0 + i] = (uint8_t)(0xA0 + i);
+    for (int cut = 0; cut < 2; cut++) {
+        if (cut) write_le32(xbe + 0x184, 0xCF);
+        mem_ctx ctx = { xbe, sizeof(xbe), 0 };
+        sigil_io io = { mem_read, mem_size, NULL, &ctx };
+        sigil_result r;
+        int rc = sigil_extract_from_io(&io, "default.xbe", SIGIL_PLATFORM_AUTO, NULL, &r);
+        const char *want = cut ? "" : "A0A1A2A3A4A5A6A7A8A9AAABACADAEAF";
+        if (rc != SIGIL_OK || r.struct_version != SIGIL_RESULT_V5 || strcmp(r.xbox_signature_key, want) != 0) {
+            fprintf(stderr, "FAIL signature_key: rc=%d got '%s' want '%s'\n", rc, r.xbox_signature_key, want);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int main(void) {
     int bad = 0;
+    bad |= test_signature_key();
     bad |= test_bare_xbe();
     bad |= test_non_printable_prefix();
     bad |= test_image_at_base("xiso", 0, "game.xiso");

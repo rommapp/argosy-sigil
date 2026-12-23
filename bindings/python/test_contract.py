@@ -126,6 +126,12 @@ _RESULT_FIELDS = {
     "n64 sha256": ("n64Sha256", "n64_sha256", "N64SHA256", "final String n64Sha256;"),
     "n64 gopher64 name": ("n64Gopher64Name", "n64_gopher64_name", "N64Gopher64Name", "final String n64Gopher64Name;"),
     "n64 goodname": ("n64Goodname", "n64_goodname", "N64GoodName", "final String n64Goodname;"),
+    "xbox signature key": (
+        "xboxSignatureKey",
+        "xbox_signature_key",
+        "XboxSignatureKey",
+        "final String xboxSignatureKey;",
+    ),
 }
 
 _UNIT_FIELDS = {

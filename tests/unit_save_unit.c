@@ -576,7 +576,7 @@ static void test_option_values(void) {
         "pcsx-card1.mcd", "pcsx-card2.mcd",
     };
     static const char *const PS2[] = { "G.ps2", "Mcd001.ps2", "Mcd002.ps2" };
-    static const char *const XBOX[] = { "xbox_hdd.qcow2", "my drive.qcow2", "hdd.img" };
+    static const char *const XBOX[] = { "xbox_hdd.qcow2", "my drive.qcow2", "hdd.img", "eeprom.bin" };
     static const char *const SATURN[] = {
         "G.srm", "G.bkr", "G.bcr", "G.smpc", "mednafen_saturn_libretro_shared.bkr",
         "mednafen_saturn_libretro_shared.smpc", "mednafen_saturn_libretro_shared.bcr",
@@ -688,6 +688,8 @@ static void test_option_values(void) {
         { "lrps2 default", "pcsx2", "ps2", "G.iso", { { 0 } }, L(PS2), { 0 }, { "Mcd001.ps2", "Mcd002.ps2" } },
         { "xemu, the drive hdd_path names", "xemu", "xbox", "G.iso", { { "hdd_path", "/home/me/xemu/my drive.qcow2" } },
           L(XBOX), { 0 }, { "my drive.qcow2" } },
+        { "xemu, its EEPROM is no save", "xemu", "xbox", "G.iso",
+          { { "hdd_path", "xbox_hdd.qcow2" }, { "eeprom_path", "eeprom.bin" } }, L(XBOX), { 0 }, { "xbox_hdd.qcow2" } },
         { "xemu with no hdd_path names no drive", "xemu", "xbox", "G.iso", { { 0 } }, L(XBOX), { 0 }, { 0 } },
         { "x1box", "x1box", "xbox", "G.iso", { { 0 } }, L(XBOX), { 0 }, { "hdd.img" } },
         { "x1box, another drive", "x1box", "xbox", "G.iso", { { "hdd_path", "my drive.qcow2" } }, L(XBOX), { 0 },

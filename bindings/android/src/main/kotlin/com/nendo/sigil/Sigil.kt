@@ -15,6 +15,8 @@ package com.nendo.sigil
  * @property n64Sha256 N64 only: the ROM's SHA-256 in .z64 byte order, uppercase, as Gopher64 computes it.
  * @property n64Gopher64Name N64 only: the name Gopher64 puts before that hash in a save's file name.
  * Gopher64 names saves from these two; store them with the result.
+ * @property xboxSignatureKey Xbox only: the disc's key for the game's saves, 32 uppercase hex digits.
+ * Moving signed saves between emulators that sign differently needs it; store it with the result.
  */
 data class SigilResult(
     val titleId: String,
@@ -32,10 +34,12 @@ data class SigilResult(
     val n64Md5N64: String = "",
     val n64Goodname: String = "",
     val n64Sha256: String = "",
-    val n64Gopher64Name: String = ""
+    val n64Gopher64Name: String = "",
+    val xboxSignatureKey: String = ""
 ) {
-    internal val n64Fields: Array<String>
-        get() = arrayOf(n64Header, n64Md5, n64Md5N64, n64Sha256, n64Gopher64Name, n64Goodname)
+    /** The fields one platform has, in the order the native side reads them. */
+    internal val platformFields: Array<String>
+        get() = arrayOf(n64Header, n64Md5, n64Md5N64, n64Sha256, n64Gopher64Name, xboxSignatureKey, n64Goodname)
 
     val source: Source get() = Source.fromCode(sourceCode)
     val usage: Usage get() = Usage.fromCode(usageCode)
@@ -102,7 +106,7 @@ data class SigilResult(
          * A result rebuilt from stored columns, or built for a platform that has no title id.
          * [platformSlug] selects the save layout; the rest is what [Sigil.extract] returned.
          * [rawSerial] names pcsx_rearmed's per-disc cards, which follow the boot file as written.
-         * The `n64` fields name the standalone N64 emulators' saves.
+         * The `n64` fields name the standalone N64 emulators' saves; [xboxSignatureKey] signs Xbox ones.
          */
         fun persisted(
             platformSlug: String,
@@ -115,11 +119,12 @@ data class SigilResult(
             n64Md5N64: String = "",
             n64Goodname: String = "",
             n64Sha256: String = "",
-            n64Gopher64Name: String = ""
+            n64Gopher64Name: String = "",
+            xboxSignatureKey: String = ""
         ) = SigilResult(
             titleId, rawSerial, saveId, platformSlug, Source.Binary.code, Usage.FolderExact.code, false, features,
             n64Header = n64Header, n64Md5 = n64Md5, n64Md5N64 = n64Md5N64, n64Goodname = n64Goodname,
-            n64Sha256 = n64Sha256, n64Gopher64Name = n64Gopher64Name
+            n64Sha256 = n64Sha256, n64Gopher64Name = n64Gopher64Name, xboxSignatureKey = xboxSignatureKey
         )
     }
 }
@@ -135,7 +140,10 @@ data class SigilResult(
  * profiles that could each take the saves, one per line ([AMBIGUOUS]), the save Dolphin's GCI
  * folder has no free name for or the saves on a shared volume in the way of a unit save of the
  * same name, one per line ([EXISTS]), the file a restore's write, read-back, rename or removal
- * failed on ([IO]), or the key of an option the emulator has no default for that `options`
+ * failed on ([IO]), the Xbox files whose signature sigil can't make again, one per line
+ * ([CRYPTO]), what holds the key an Xbox save has to be signed again with ([NEEDS_KEY]:
+ * `xbox_signature_key`, the result's field, `eeprom_path`, the option, or `eeprom.bin`, the
+ * file), or the key of an option the emulator has no default for that `options`
  * lacks or gives empty ([INVALID_ARG]; empty for any other bad call). Each line is
  * escaped as [SigilCardEntry.name] is.
  * [profiles] lists every profile the emulator lists, on a layout with profiles: when you don't
@@ -159,7 +167,13 @@ class SigilException(
         const val UNSUPPORTED_FORMAT = -4
         /** Nothing identified the file, or a unit holds none of the game's saves. */
         const val NOT_FOUND = -5
+        /** A key is missing: for a Switch dump's titles, or to sign an Xbox game's saves again. */
         const val NEEDS_KEY = -6
+        /**
+         * A Switch dump doesn't decrypt, or an Xbox save that has to be signed again holds bytes no
+         * signature sigil finds accounts for: pass its files in `claimed` once the user says to copy
+         * them as they are.
+         */
         const val CRYPTO = -7
         const val OOM = -8
         /** The saves on disk changed since the last sync; restore wrote nothing. */
@@ -717,7 +731,7 @@ object Sigil {
         rawSerial: String?,
         saveId: String?,
         features: Int,
-        n64: Array<String>,
+        platformFields: Array<String>,
         optionKeys: Array<String>,
         optionValues: Array<String>,
         listing: Array<String>,
@@ -757,7 +771,7 @@ object Sigil {
         rawSerial: String?,
         saveId: String?,
         features: Int,
-        n64: Array<String>,
+        platformFields: Array<String>,
         optionKeys: Array<String>,
         optionValues: Array<String>,
         listing: Array<String>,
@@ -783,7 +797,7 @@ object Sigil {
         rawSerial: String?,
         saveId: String?,
         features: Int,
-        n64: Array<String>,
+        platformFields: Array<String>,
         optionKeys: Array<String>,
         optionValues: Array<String>,
         listing: Array<String>,
@@ -809,7 +823,7 @@ object Sigil {
         rawSerial: String?,
         saveId: String?,
         features: Int,
-        n64: Array<String>,
+        platformFields: Array<String>,
         optionKeys: Array<String>,
         optionValues: Array<String>,
         listing: Array<String>,
@@ -982,7 +996,7 @@ object Sigil {
             game.rawSerial.ifEmpty { null },
             game.saveId.ifEmpty { null },
             game.features,
-            game.n64Fields,
+            game.platformFields,
             options.keys.toTypedArray(),
             options.values.toTypedArray(),
             paths.toTypedArray(),
@@ -1296,13 +1310,13 @@ object Sigil {
         val companionIds = companions.map { it.gameIds.toTypedArray() }.toTypedArray()
         return when (source) {
             is UnitSource.Bytes -> nativeSync(source.unit, root, core, platform, contentPath, titleId, rawSerial,
-                saveId, game.features, game.n64Fields, keys, values, paths, ids, state, overwriteLocal,
+                saveId, game.features, game.platformFields, keys, values, paths, ids, state, overwriteLocal,
                 names, companionIds, repair, picked, writesParts, fileAccess, unitName)
             is UnitSource.ToFile -> nativeCollectTo(source.path, root, core, platform, contentPath, titleId, rawSerial,
-                saveId, game.features, game.n64Fields, keys, values, paths, ids, state, overwriteLocal,
+                saveId, game.features, game.platformFields, keys, values, paths, ids, state, overwriteLocal,
                 names, companionIds, repair, picked, writesParts, fileAccess, unitName)
             is UnitSource.FromFile -> nativeRestoreFrom(source.path, root, core, platform, contentPath, titleId,
-                rawSerial, saveId, game.features, game.n64Fields, keys, values, paths, ids, state,
+                rawSerial, saveId, game.features, game.platformFields, keys, values, paths, ids, state,
                 overwriteLocal, names, companionIds, repair, picked, writesParts, fileAccess, unitName)
         }
     }

@@ -915,6 +915,9 @@ final class sigil_result extends ffi.Struct {
 
   @ffi.Array.multi([24])
   external ffi.Array<ffi.Char> n64_gopher64_name;
+
+  @ffi.Array.multi([33])
+  external ffi.Array<ffi.Char> xbox_signature_key;
 }
 
 final class sigil_io extends ffi.Struct {

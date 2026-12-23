@@ -205,6 +205,10 @@ type Result struct {
 	// header name followed by " (unknown rom)". Extract leaves it empty; set
 	// it to let restore name a mupen64plus save no file is there for yet.
 	N64GoodName string
+	// Xbox only: the disc's key for the game's saves, 32 uppercase hex digits.
+	// Moving signed saves between emulators that sign differently needs it;
+	// store it with the result.
+	XboxSignatureKey string
 }
 
 // HasRTC reports whether the cart carries a real-time clock.
@@ -470,6 +474,7 @@ func resultOf(cresult *C.sigil_result) *Result {
 		N64MD5N64:         C.GoString(&cresult.n64_md5_n64[0]),
 		N64SHA256:         C.GoString(&cresult.n64_sha256[0]),
 		N64Gopher64Name:   C.GoString(&cresult.n64_gopher64_name[0]),
+		XboxSignatureKey:  C.GoString(&cresult.xbox_signature_key[0]),
 	}
 }
 
@@ -890,6 +895,7 @@ func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core,
 	copyChars(cresult.n64_md5_n64[:], game.N64MD5N64)
 	copyChars(cresult.n64_sha256[:], game.N64SHA256)
 	copyChars(cresult.n64_gopher64_name[:], game.N64Gopher64Name)
+	copyChars(cresult.xbox_signature_key[:], game.XboxSignatureKey)
 
 	creq.struct_version = C.SIGIL_SAVE_REQUEST_V1
 	creq.layout = a.str(core)
@@ -1261,10 +1267,13 @@ type SyncOptions struct {
 	GameIDs        []string
 	State          []byte
 	OverwriteLocal bool
-	Claimed        []string    // Saturn, Sega CD, Dreamcast: names from Unowned, or ErrExists's Problem, the user said belong to this game.
-	Companions     []Companion // Collect: games whose saves this game reads, carried in its unit on a card.
-	Repair         bool        // Rebuild what ErrDamaged named, where sigil can.
-	Profile        string      // Layouts with profiles: the profile whose saves to take, by Profile.ID.
+	// Saturn, Sega CD, Dreamcast: names from Unowned, or ErrExists's Problem,
+	// the user said belong to this game. Xbox: files from ErrCrypto's Problem
+	// the user said to copy as they are.
+	Claimed    []string
+	Companions []Companion // Collect: games whose saves this game reads, carried in its unit on a card.
+	Repair     bool        // Rebuild what ErrDamaged named, where sigil can.
+	Profile    string      // Layouts with profiles: the profile whose saves to take, by Profile.ID.
 	// Restore: write only the parts that change of a file every game's saves
 	// sit in (an Xbox drive image), in place, instead of the whole file
 	// through a temporary file renamed over it. docs/sync.md, "Writing and
@@ -1304,9 +1313,13 @@ type OtherID struct {
 // profiles that could each take the saves, one per line (ErrAmbiguous), the
 // save Dolphin's GCI folder has no free name for or the saves on a shared volume
 // in the way of a unit save of the same name, one per line (ErrExists), the file a
-// Restore's write, read-back, rename or removal failed on (ErrIO), or the key
-// of an option the emulator has no default for that SyncOptions.Options lacks
-// or gives empty (ErrInvalidArg; any other bad call is a bare ErrInvalidArg).
+// Restore's write, read-back, rename or removal failed on (ErrIO), the Xbox
+// files whose signature sigil can't make again, one per line (ErrCrypto), what
+// holds the key an Xbox save has to be signed again with (ErrNeedsKey:
+// xbox_signature_key, the result's field, eeprom_path, the option, or
+// eeprom.bin, the file), or the key of an option the emulator has no default
+// for that SyncOptions.Options lacks or gives empty (ErrInvalidArg; any other
+// bad call is a bare ErrInvalidArg).
 // Profiles lists every profile the emulator lists: when you don't know which
 // one the user plays as, ask them from it (or ListProfiles) and pass
 // SyncOptions.Profile. With ErrIO, State is the state to store, as after a

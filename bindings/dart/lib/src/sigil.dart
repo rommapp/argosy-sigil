@@ -170,6 +170,7 @@ SigilResult _resultOf(sigil_result r) => SigilResult(
         n64Md5N64: readChars(r.n64_md5_n64, 33),
         n64Sha256: readChars(r.n64_sha256, 65),
         n64Gopher64Name: readChars(r.n64_gopher64_name, 24),
+        xboxSignatureKey: readChars(r.xbox_signature_key, 33),
       );
 
 /// The base name RetroArch names save files after; docs/save-units.md,
@@ -369,6 +370,7 @@ void _fillSaveRequest(
   writeChars(result.ref.n64_md5_n64, 33, game.n64Md5N64);
   writeChars(result.ref.n64_sha256, 65, game.n64Sha256);
   writeChars(result.ref.n64_gopher64_name, 24, game.n64Gopher64Name);
+  writeChars(result.ref.xbox_signature_key, 33, game.xboxSignatureKey);
 
   final entries = (options ?? const {}).entries.toList();
   final optionArray = arena<sigil_save_option>(entries.isEmpty ? 1 : entries.length);
