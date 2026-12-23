@@ -673,7 +673,7 @@ void main() {
   });
 
   test('a stored N64 result finds and names Gopher64 saves', () {
-    final sha = 'E9E4D1B6C2F0A31A1D9F0B54A08C2B0E6F7D4C3B2A1908F7E6D5C4B3A2918070';
+    const sha = 'E9E4D1B6C2F0A31A1D9F0B54A08C2B0E6F7D4C3B2A1908F7E6D5C4B3A2918070';
     final game = SigilResult.persisted(
       platformSlug: 'n64',
       titleId: 'NTEA',
