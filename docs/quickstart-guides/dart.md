@@ -21,7 +21,7 @@ don't fetch sigil's own submodules:
 
 ```sh
 git submodule add https://github.com/rommapp/argosy-sigil.git third_party/argosy-sigil
-git -C third_party/argosy-sigil checkout v2.0.0
+git -C third_party/argosy-sigil checkout v2.1.0
 git submodule update --init --recursive third_party/argosy-sigil
 ```
 

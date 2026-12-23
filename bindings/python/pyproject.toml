@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "argosy-sigil"
-version = "2.0.0"
+version = "2.1.0"
 description = "Python bindings for the sigil title ID extraction library"
 license = "MPL-2.0"
 # setup.py copies both from the repository root.

@@ -7,7 +7,7 @@ them; a patch fixes behaviour without changing any of them. Every binding
 releases in lockstep with the C library, and units collected by an older
 version keep restoring ([sync.md](docs/sync.md)).
 
-## Unreleased
+## 2.1.0
 
 ### Added
 
