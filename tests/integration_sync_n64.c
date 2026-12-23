@@ -634,6 +634,79 @@ static void check_disk_tail(void) {
     free(blob);
 }
 
+/* Files Gopher64 wrote. Its .sra holds SRAM in bus order, so the unit is the
+ * file as it is: Ocarina of Time's "ZELDAZ" (the first file's newf, 0x1C
+ * into the slot at 0x20) reads at 0x3C there and word-swapped in a libretro
+ * .srm. A restore into an empty folder names the file as Gopher64 did. The
+ * .mpk it makes on a game's first run holds four unused paks: no save.
+ * These two samples aren't in the maintainer's store, so each is checked
+ * only where it is present. */
+static void check_gopher64_files(void) {
+    static const char SRA[] = "saves/THE LEGEND OF ZELDA-49ACD3885F13B0730119B78FB970911CC8ABA614FE383368015C21565983368D.sra";
+    static const char MPK[] = "saves/CASTLEVANIA-0F53F12E85BCF5799C8C8E9E71957E20C434F8F5823AB95BD1F54C33C16E7B1C.mpk";
+    size_t len = 0;
+    uint8_t *sra = corpus_present(&g_manifest, "n64", "oot-gopher64") ? sample("oot-gopher64", &len) : NULL;
+    if (sra && (len != N64_SRAM_SIZE || memcmp(sra + 0x3C, "ZELDAZ", 6) != 0)) {
+        fail("oot-gopher64", "the sample isn't the file the manifest describes");
+    } else if (sra) {
+        mem_root root = {0};
+        root_put(&root, SRA, sra, len);
+        game g;
+        make_game(&g, &root, "gopher64", "THE LEGEND OF ZELDA", "NZLE");
+        snprintf(g.result.n64_sha256, sizeof(g.result.n64_sha256), "%.64s", SRA + 26);
+        sigil_sync_result *unit = NULL;
+        if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit || !unit->data || strcmp(unit->artifact, "sram") != 0 ||
+            unit->len != len || memcmp(unit->data, sra, len) != 0) {
+            fail("oot-gopher64", "the unit isn't the SRAM as the file holds it");
+        } else {
+            int rc = 0;
+            mem_root srm = {0};
+            sigil_sync_result *w = restore_into(&srm, "mupen64plus_next", unit, &rc);
+            mem_file *f = root_find(&srm, "Game (USA).srm");
+            if (rc != SIGIL_OK || !f || f->len != N64_BLOB_SIZE || memcmp(f->data + 0x20800 + 0x3C, "DLEZ", 4) != 0 ||
+                f->data[0x20800 + 0x42] != 'Z' || f->data[0x20800 + 0x43] != 'A') {
+                fail("oot-gopher64", "the .srm doesn't hold the SRAM word-swapped");
+            }
+            sigil_sync_result_free(w);
+            root_free(&srm);
+
+            mem_root empty = {0};
+            game back;
+            make_game(&back, &empty, "gopher64", "THE LEGEND OF ZELDA", "NZLE");
+            snprintf(back.result.n64_sha256, sizeof(back.result.n64_sha256), "%.64s", SRA + 26);
+            back.req.overwrite_local = 1;
+            stored_as(&back, unit->artifact);
+            w = NULL;
+            rc = sigil_restore(&back.req, unit->data, unit->len, &w);
+            f = root_find(&empty, SRA);
+            if (rc != SIGIL_OK || !f || f->len != len || memcmp(f->data, sra, len) != 0) {
+                fail("oot-gopher64", "a new file isn't the one Gopher64 wrote, under its name");
+            }
+            sigil_sync_result_free(w);
+            root_free(&empty);
+        }
+        sigil_sync_result_free(unit);
+        root_free(&root);
+    }
+    free(sra);
+
+    uint8_t *mpk = corpus_present(&g_manifest, "n64", "castlevania-gopher64") ? sample("castlevania-gopher64", &len) : NULL;
+    if (mpk) {
+        mem_root root = {0};
+        root_put(&root, MPK, mpk, len);
+        game g;
+        make_game(&g, &root, "gopher64", "CASTLEVANIA", "ND3E");
+        snprintf(g.result.n64_sha256, sizeof(g.result.n64_sha256), "%.64s", MPK + 18);
+        sigil_sync_result *unit = NULL;
+        if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit || unit->data) {
+            fail("castlevania-gopher64", "four unused paks give a unit");
+        }
+        sigil_sync_result_free(unit);
+        root_free(&root);
+    }
+    free(mpk);
+}
+
 int main(void) {
     char path[1024];
     if (corpus_platform_path("n64", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_manifest) != 0) {
@@ -654,6 +727,7 @@ int main(void) {
     check_disk_tail();
     check_lone_by_content();
     check_damaged_copy_real();
+    check_gopher64_files();
     corpus_free(&g_manifest);
     printf("n64 sync: %d failures\n", g_fails);
     return corpus_exit(g_fails);
