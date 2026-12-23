@@ -634,77 +634,102 @@ static void check_disk_tail(void) {
     free(blob);
 }
 
-/* Files Gopher64 wrote. Its .sra holds SRAM in bus order, so the unit is the
- * file as it is: Ocarina of Time's "ZELDAZ" (the first file's newf, 0x1C
- * into the slot at 0x20) reads at 0x3C there and word-swapped in a libretro
- * .srm. A restore into an empty folder names the file as Gopher64 did. The
- * .mpk it makes on a game's first run holds four unused paks: no save.
- * These two samples aren't in the maintainer's store, so each is checked
- * only where it is present. */
-static void check_gopher64_files(void) {
-    static const char SRA[] = "saves/THE LEGEND OF ZELDA-49ACD3885F13B0730119B78FB970911CC8ABA614FE383368015C21565983368D.sra";
-    static const char MPK[] = "saves/CASTLEVANIA-0F53F12E85BCF5799C8C8E9E71957E20C434F8F5823AB95BD1F54C33C16E7B1C.mpk";
-    size_t len = 0;
-    uint8_t *sra = corpus_present(&g_manifest, "n64", "oot-gopher64") ? sample("oot-gopher64", &len) : NULL;
-    if (sra && (len != N64_SRAM_SIZE || memcmp(sra + 0x3C, "ZELDAZ", 6) != 0)) {
-        fail("oot-gopher64", "the sample isn't the file the manifest describes");
-    } else if (sra) {
+/* Files Gopher64 wrote. It stores every region in the order the N64 reads
+ * it, so the unit is the region as the file holds it and a libretro .srm
+ * takes SRAM and flash word-swapped. `magic` is what the game wrote, read at
+ * `magic_at` in the file. A restore into an empty folder names the file as
+ * Gopher64 did and fills it as Gopher64 did, but for the unused paks of a
+ * new .mpk, which carry mupen64plus's serial. These samples aren't in the maintainer's store, so each is
+ * checked only where it is present; returns how many were. */
+typedef struct {
+    const char *id;
+    const char *path;      /* the SHA-256 is the 64 characters before the extension */
+    const char *header;
+    const char *code;
+    const char *artifact;  /* NULL: the file holds no save */
+    size_t      len;       /* of the region in the unit */
+    size_t      srm_at;    /* of the region in a libretro .srm */
+    bool        swapped;   /* the .srm holds it word-swapped */
+    const char *magic;
+    size_t      magic_at;
+} gopher64_case;
+
+static int check_gopher64_files(void) {
+    int checked = 0;
+    static const gopher64_case CASES[] = {
+        { "oot-gopher64",
+          "saves/THE LEGEND OF ZELDA-49ACD3885F13B0730119B78FB970911CC8ABA614FE383368015C21565983368D.sra",
+          "THE LEGEND OF ZELDA", "NZLE", "sram", N64_SRAM_SIZE, 0x20800, true, "ZELDAZ", 0x3C },
+        { "majora-gopher64",
+          "saves/ZELDA MAJORAS MASK-EFB1365B3AE362604514C0F9A1A2D11F5DC8688BA5BE660A37DEBF5E3BE43F2B.fla",
+          "ZELDA MAJORAS MASK", "NZSE", "flash", N64_FLASH_SIZE, 0x28800, true, "ZELDA3", 0x24 },
+        { "sm64-gopher64",
+          "saves/SUPER MARIO 64-17CE077343C6133F8C9F2D6D6D9A4AB62C8CD2AA57C40AEA1F490B4C8BB21D91.eep",
+          "SUPER MARIO 64", "NSME", "eeprom", N64_EEPROM_4K, 0, false, "HI", 0x1DC },
+        { "castlevania-note-gopher64",
+          "saves/CASTLEVANIA-0F53F12E85BCF5799C8C8E9E71957E20C434F8F5823AB95BD1F54C33C16E7B1C.mpk",
+          "CASTLEVANIA", "ND3E", "pak1", N64_PAK_SIZE, 0x800, false, "ND3E", 0x300 },
+        { "castlevania-gopher64",   /* the .mpk of a first run: four unused paks */
+          "saves/CASTLEVANIA-0F53F12E85BCF5799C8C8E9E71957E20C434F8F5823AB95BD1F54C33C16E7B1C.mpk",
+          "CASTLEVANIA", "ND3E", NULL, 0, 0, false, NULL, 0 },
+    };
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        const gopher64_case *c = &CASES[i];
+        if (!corpus_present(&g_manifest, "n64", c->id)) continue;
+        checked++;
+        size_t len = 0;
+        uint8_t *file = sample(c->id, &len);
+        const char *sha = c->path + strlen(c->path) - 4 - 64;
         mem_root root = {0};
-        root_put(&root, SRA, sra, len);
+        root_put(&root, c->path, file, len);
         game g;
-        make_game(&g, &root, "gopher64", "THE LEGEND OF ZELDA", "NZLE");
-        snprintf(g.result.n64_sha256, sizeof(g.result.n64_sha256), "%.64s", SRA + 26);
+        make_game(&g, &root, "gopher64", c->header, c->code);
+        snprintf(g.result.n64_sha256, sizeof(g.result.n64_sha256), "%.64s", sha);
         sigil_sync_result *unit = NULL;
-        if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit || !unit->data || strcmp(unit->artifact, "sram") != 0 ||
-            unit->len != len || memcmp(unit->data, sra, len) != 0) {
-            fail("oot-gopher64", "the unit isn't the SRAM as the file holds it");
+        int rc = sigil_collect(&g.req, &unit);
+        if (!c->artifact) {
+            if (rc != SIGIL_OK || !unit || unit->data) fail(c->id, "a file holding no save gives a unit");
+        } else if (len < c->len || memcmp(file + c->magic_at, c->magic, strlen(c->magic)) != 0) {
+            fail(c->id, "the sample isn't the file the manifest describes");
+        } else if (rc != SIGIL_OK || !unit || !unit->data || strcmp(unit->artifact, c->artifact) != 0 ||
+                   unit->len != c->len || memcmp(unit->data, file, c->len) != 0) {
+            fail(c->id, "the unit isn't the region as the file holds it");
         } else {
-            int rc = 0;
+            uint8_t *want = (uint8_t *)malloc(c->len);
+            memcpy(want, file, c->len);
+            if (c->swapped) n64_swap32(want, c->len);
             mem_root srm = {0};
             sigil_sync_result *w = restore_into(&srm, "mupen64plus_next", unit, &rc);
             mem_file *f = root_find(&srm, "Game (USA).srm");
-            if (rc != SIGIL_OK || !f || f->len != N64_BLOB_SIZE || memcmp(f->data + 0x20800 + 0x3C, "DLEZ", 4) != 0 ||
-                f->data[0x20800 + 0x42] != 'Z' || f->data[0x20800 + 0x43] != 'A') {
-                fail("oot-gopher64", "the .srm doesn't hold the SRAM word-swapped");
+            if (rc != SIGIL_OK || !f || f->len != N64_BLOB_SIZE || memcmp(f->data + c->srm_at, want, c->len) != 0) {
+                fail(c->id, c->swapped ? "the .srm doesn't hold the region word-swapped"
+                                       : "the .srm doesn't hold the region as it is");
             }
             sigil_sync_result_free(w);
             root_free(&srm);
+            free(want);
 
             mem_root empty = {0};
             game back;
-            make_game(&back, &empty, "gopher64", "THE LEGEND OF ZELDA", "NZLE");
-            snprintf(back.result.n64_sha256, sizeof(back.result.n64_sha256), "%.64s", SRA + 26);
+            make_game(&back, &empty, "gopher64", c->header, c->code);
+            snprintf(back.result.n64_sha256, sizeof(back.result.n64_sha256), "%.64s", sha);
             back.req.overwrite_local = 1;
             stored_as(&back, unit->artifact);
             w = NULL;
             rc = sigil_restore(&back.req, unit->data, unit->len, &w);
-            f = root_find(&empty, SRA);
-            if (rc != SIGIL_OK || !f || f->len != len || memcmp(f->data, sra, len) != 0) {
-                fail("oot-gopher64", "a new file isn't the one Gopher64 wrote, under its name");
+            f = root_find(&empty, c->path);
+            size_t same = strcmp(c->artifact, "pak1") == 0 ? N64_PAK_SIZE : len;
+            if (rc != SIGIL_OK || !f || f->len != len || memcmp(f->data, file, same) != 0) {
+                fail(c->id, "a new file isn't the one Gopher64 wrote, under its name");
             }
             sigil_sync_result_free(w);
             root_free(&empty);
         }
         sigil_sync_result_free(unit);
         root_free(&root);
+        free(file);
     }
-    free(sra);
-
-    uint8_t *mpk = corpus_present(&g_manifest, "n64", "castlevania-gopher64") ? sample("castlevania-gopher64", &len) : NULL;
-    if (mpk) {
-        mem_root root = {0};
-        root_put(&root, MPK, mpk, len);
-        game g;
-        make_game(&g, &root, "gopher64", "CASTLEVANIA", "ND3E");
-        snprintf(g.result.n64_sha256, sizeof(g.result.n64_sha256), "%.64s", MPK + 18);
-        sigil_sync_result *unit = NULL;
-        if (sigil_collect(&g.req, &unit) != SIGIL_OK || !unit || unit->data) {
-            fail("castlevania-gopher64", "four unused paks give a unit");
-        }
-        sigil_sync_result_free(unit);
-        root_free(&root);
-    }
-    free(mpk);
+    return checked;
 }
 
 int main(void) {
@@ -713,22 +738,24 @@ int main(void) {
         fprintf(stderr, "SKIP: no n64 manifest\n");
         return TEST_SKIP;
     }
-    if (!corpus_present(&g_manifest, "n64", "cruisn-usa-mupen64plus-next")) {
+    bool store = corpus_present(&g_manifest, "n64", "cruisn-usa-mupen64plus-next");
+    if (store) {
+        check_regions();
+        check_every_form();
+        check_restore_forms();
+        check_flash_and_raw();
+        check_needs_remove();
+        check_conflict();
+        check_disk_tail();
+        check_lone_by_content();
+        check_damaged_copy_real();
+    }
+    int gopher64 = check_gopher64_files();
+    corpus_free(&g_manifest);
+    if (!store && gopher64 == 0) {
         fprintf(stderr, "SKIP: n64 samples missing\n");
-        corpus_free(&g_manifest);
         return TEST_SKIP;
     }
-    check_regions();
-    check_every_form();
-    check_restore_forms();
-    check_flash_and_raw();
-    check_needs_remove();
-    check_conflict();
-    check_disk_tail();
-    check_lone_by_content();
-    check_damaged_copy_real();
-    check_gopher64_files();
-    corpus_free(&g_manifest);
     printf("n64 sync: %d failures\n", g_fails);
     return corpus_exit(g_fails);
 }
