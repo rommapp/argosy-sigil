@@ -96,6 +96,7 @@ static const card_fact CARD_FACTS[] = {
     { "vmoooo-vmu",              200,  72, 207, NULL },
     { "empty-vmu",               200, 200, 208, NULL },
     { "mvc2-unwritten-fat-vmu",  200, 200, 207, "MVLVSCP2_SYS" },
+    { "crazy-taxi-redream",      200, 177, 207, NULL },
 };
 
 static void check_facts(const char *id, const sigil_card_listing *listing) {

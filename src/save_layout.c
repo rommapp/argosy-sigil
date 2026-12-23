@@ -169,6 +169,20 @@ static const sigil_layout_shared FLYCAST_STANDALONE_SHARED[] = {
     S_OPT_DEV("vmu_save_D2.bin", NULL, NULL, false, VMU_D2, 0),
 };
 
+/* redream (inolen/redream at ffb7302, src/guest/maple/vmu.c vmu_create and
+ * vmu_write_bin) keeps one VMU image per controller port, vmu{port}.bin in
+ * its app folder, which every game shares; it has no setting for them.
+ * maple.c maple_create plugs each into unit 0 of its port, the controller's
+ * first slot. That commit is the last public source: v1.5.0-1240 creates the
+ * same four files, and a game's save in one is read on the sample
+ * crazy-taxi-redream. */
+static const sigil_layout_shared REDREAM_SHARED[] = {
+    S_OPT_DEV("vmu0.bin", NULL, NULL, false, VMU_A1, 0),
+    S_OPT_DEV("vmu1.bin", NULL, NULL, false, VMU_B1, 0),
+    S_OPT_DEV("vmu2.bin", NULL, NULL, false, VMU_C1, 0),
+    S_OPT_DEV("vmu3.bin", NULL, NULL, false, VMU_D1, 0),
+};
+
 /* Dolphin (dolphin-emu Config/MainSettings.cpp GetGCIFolderPath,
  * GetMemcardPath): slot A is the GCI folder {User}/GC/{region}/Card A by
  * default (SlotA = 8 in Dolphin.ini), a raw card {User}/GC/MemoryCardA.{region}.raw
@@ -711,6 +725,7 @@ static const sigil_layout LAYOUTS[] = {
       DOLPHIN_STANDALONE_SUBDIRS, COUNT(DOLPHIN_STANDALONE_SUBDIRS), NULL },
     ROW_SHARED("flycast", "dreamcast", FLYCAST_MEMBERS, FLYCAST_SHARED),
     ROW_SHARED("flycast_standalone", "dreamcast", FLYCAST_STANDALONE_MEMBERS, FLYCAST_STANDALONE_SHARED),
+    { "redream", "dreamcast", NULL, 0, REDREAM_SHARED, COUNT(REDREAM_SHARED), NULL, 0, NULL },
     ROW("yabause", "saturn", YABAUSE_MEMBERS),
     { "yabasanshiro", "saturn", NULL, 0, YABASANSHIRO_SHARED, COUNT(YABASANSHIRO_SHARED),
       YABASANSHIRO_SUBDIRS, COUNT(YABASANSHIRO_SUBDIRS), NULL },

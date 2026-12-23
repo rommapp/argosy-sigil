@@ -149,8 +149,9 @@ Saturn, Sega CD and Dreamcast saves carry no game id. Every save on a
 per-game volume (Beetle Saturn's `<stem>.srm` and `.bcr`, genesis_plus_gx
 with `system_bram` = `per game`, flycast's per-game VMUs) is the game's. On
 a shared volume (genesis_plus_gx's default `scd_U.brm`, Beetle's shared
-volumes, Yaba Sanshiro's `backup.bin`, flycast's `vmu_save_A1.bin`) a save
-belongs to the game the user claimed it for, else to the game the state
+volumes, Yaba Sanshiro's `backup.bin`, flycast's `vmu_save_A1.bin`,
+redream's `vmu0.bin`) a save belongs to the game the user claimed it for,
+else to the game the state
 learned it belongs to, else to the game the save-name table gives it by one
 of the ids in `title_id` or `game_ids` (`src/save_names.c`; Saturn and
 Sega CD product codes as the disc header spells them, Dreamcast product
@@ -541,7 +542,7 @@ Restore refuses, writing nothing, with:
 | `SIGIL_ERR_REGION` | a GameCube carried save is from another Dolphin region than the game | the save |
 | `SIGIL_ERR_DAMAGED` | a file the saves go in is damaged and `repair` is 0, it isn't a card sigil can read, or it holds a corrupt save of the game or a companion (above) | the file |
 | `SIGIL_ERR_AMBIGUOUS` | more than one file could be the emulator's card and the options don't say which: Dolphin raw cards of two sizes with no `MemoryCardSize`. On layouts with profiles, two or more profiles and none picked, for a unit with an account save (ask the user which profile is theirs; `profiles` or `sigil_save_profiles` lists them); or two emulator folders under the root. Or one file the options make two of the game's volumes: Sega CD content named like genesis_plus_gx's shared cart ([Sega CD](platforms/segacd.md#sync)). Collect refuses the same way | the files, the profiles as `id name` (the id alone where the emulator keeps no name), or the folders, one per line |
-| `SIGIL_ERR_NO_TARGET` | the unit holds a volume the emulator's settings keep no file for: a `cart.ram` for a core with no cart, a VMU port flycast doesn't keep per game. On layouts with profiles, a member no folder of the game takes, an account save with no profile there, or a folder outside the root. On Xbox, the save root holds no drive image, or a file's name can't be a FATX name | the unit member; the drive image's name when there is none |
+| `SIGIL_ERR_NO_TARGET` | the unit holds a volume the emulator's settings keep no file for: a `cart.ram` for a core with no cart, a VMU port flycast doesn't keep per game or redream has no file for. On layouts with profiles, a member no folder of the game takes, an account save with no profile there, or a folder outside the root. On Xbox, the save root holds no drive image, or a file's name can't be a FATX name | the unit member; the drive image's name when there is none |
 | `SIGIL_ERR_UNSUPPORTED_FORMAT` | layouts with profiles: two unit members go to one file. N64: a lone file's stored name names another save type than its bytes hold ([The unit's stored name](#the-units-stored-name)) | N64: the unit's stored name, as `unit_name` gave it |
 | `SIGIL_ERR_IO` | a unit member's path would leave the save root, or a file the listing holds won't open through `open`. Collect refuses the same way, so a file it can't read never counts as no saves | |
 | `SIGIL_ERR_EXISTS` | Dolphin's GCI folder holds other games' files under the name Dolphin gives a new save and each of its ten `0`-inserted forms, so Dolphin would write over one. Saturn, Sega CD, Dreamcast: a save the owner rules don't give the game has the name of a unit save ([Restoring into a volume](#restoring-into-a-volume)); pass it in `claimed` once the user says it is the game's | the save; on a volume each save in the way, one per line |

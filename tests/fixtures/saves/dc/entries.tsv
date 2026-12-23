@@ -21,3 +21,4 @@ pacit-game-and-data-vmu	PACit.bin	PACIT_NM.VMU	-	9	7b4ae91121f63ae05978307820af2
 vmoooo-vmu	vmoooo.bin	SONICADV__VM	-	128	3dec14427850e8790efc1f4f043a9120	spec-script; entry data md5 matches save-file-converter extract
 ikaruga-vms-vmi	IKARUGA.VMS	IKARUGA_DATA	-	34	7eabe4c20ed94e2088ef734e194d554b	spec-script; VMI checksum and size checked
 project-justice-dci	project-justice.882.dci	PJUSTICE_SYS	-	2	09ae11144af07462c0282e2723d671e6	spec-script; data md5 matches save-file-converter extract
+crazy-taxi-redream	vmu0.bin	CRAZYTAXI_DC	-	23	d5f19849c8afa0429c8412828c27963d	spec-script
