@@ -53,6 +53,12 @@ static keys keys_of(const uint8_t *title, int hd_from) {
     return k;
 }
 
+/* What a unit's files are signed with: the retail title key, and a hard-drive key of zeros. */
+static keys unit_keys(void) {
+    keys k = { RETAIL, { 0 } };
+    return k;
+}
+
 /* ---- the game's saves, signed ------------------------------------------------------ */
 
 #define FILE_COUNT 6
@@ -156,21 +162,13 @@ static bool unit_holds(const sigil_sync_result *r, const saves *s) {
     return found == FILE_COUNT && n == FILE_COUNT;
 }
 
-/* The hard-drive key the unit's comment names, in hex; "" when it has none. Units are kept, so its form is fixed. */
-static const char *note_of(const sigil_sync_result *r) {
-    static const char LEAD[] = "sigil xbox-hd-key ";
-    static char hex[64];
-    size_t n = 0, lead = sizeof(LEAD) - 1;
+/* The unit's comment says its locked signatures use a key of zeros. Units are kept, so its form is fixed. */
+static bool locked_zero(const sigil_sync_result *r) {
+    static const char NOTE[] = "sigil xbox-locked-zero";
+    size_t n = 0;
     const char *text = r && r->data ? sigil_zip_comment(r->data, r->len, &n) : NULL;
-    if (!text) return "";
-    if (n != lead + 32 || memcmp(text, LEAD, lead) != 0) return "not in the form units have";
-    snprintf(hex, sizeof(hex), "%.32s", text + lead);
-    return hex;
+    return text && n == sizeof(NOTE) - 1 && memcmp(text, NOTE, n) == 0;
 }
-
-#define NOTE_A      "404142434445464748494a4b4c4d4e4f"
-#define NOTE_B      "505152535455565758595a5b5c5d5e5f"
-#define NOTE_XBASED "303030303030303030310050f2000001"
 
 /* ---- requests --------------------------------------------------------------------- */
 
@@ -221,16 +219,17 @@ static void use_state(game *g, const sigil_sync_result *r) {
  * collect there gives the same unit back, byte for byte. */
 static void check_xemu_to_xbased(void) {
     const char *where = "xemu to xbased";
-    keys a = keys_of(RETAIL, 0x40), x = keys_of(ZEROS, 0);
-    saves *theirs = made_on(&a, 1), *ours = made_on(&x, 1);
+    keys a = keys_of(RETAIL, 0x40), x = keys_of(ZEROS, 0), u = unit_keys();
+    saves *theirs = made_on(&a, 1), *ours = made_on(&x, 1), *in_unit = made_on(&u, 1);
     mem_root xemu = { 0 }, xbased = { 0 };
     put_drive(&xemu, theirs);
     put_eeprom(&xemu, "eeprom.bin", EEPROM_A);
     game g;
     make_game(&g, &xemu, "xemu", true);
     sigil_sync_result *unit = NULL, *in = NULL, *out = NULL;
-    CHECK(sigil_collect(&g.req, &unit) == SIGIL_OK && unit_holds(unit, theirs), where, "xemu's saves weren't collected as they are");
-    CHECK(strcmp(note_of(unit), NOTE_A) == 0, where, "the unit doesn't name the console its profile is locked to");
+    CHECK(sigil_collect(&g.req, &unit) == SIGIL_OK && unit_holds(unit, in_unit), where,
+          "xemu's profile wasn't locked under the key of zeros in the unit");
+    CHECK(locked_zero(unit), where, "the unit doesn't say its profile is locked under the key of zeros");
 
     /* An empty root, before xbased's first run: its EEPROM is the one every install makes. */
     make_game(&g, &xbased, "xbased", false);
@@ -241,7 +240,7 @@ static void check_xemu_to_xbased(void) {
         make_game(&g, &xbased, "xbased", false);
         use_state(&g, in);
         CHECK(sigil_collect(&g.req, &out) == SIGIL_OK && out && !out->changed && out->len == unit->len &&
-                  unit_holds(out, theirs) && strcmp(note_of(out), NOTE_A) == 0,
+                  unit_holds(out, in_unit) && locked_zero(out),
               where, "a collect after the restore gives another unit");
         int writes = xbased.writes;
         sigil_sync_result *again = NULL;
@@ -256,20 +255,21 @@ static void check_xemu_to_xbased(void) {
     root_free(&xemu);
     free(theirs);
     free(ours);
+    free(in_unit);
 }
 
 /* A save made in xbased goes into xemu signed for the console its EEPROM is. */
 static void check_xbased_to_xemu(void) {
     const char *where = "xbased to xemu";
-    keys a = keys_of(RETAIL, 0x40), x = keys_of(ZEROS, 0), retail_x = keys_of(RETAIL, 0);
-    saves *ours = made_on(&x, 2), *theirs = made_on(&a, 2), *in_unit = made_on(&retail_x, 2);
+    keys a = keys_of(RETAIL, 0x40), x = keys_of(ZEROS, 0), u = unit_keys();
+    saves *ours = made_on(&x, 2), *theirs = made_on(&a, 2), *in_unit = made_on(&u, 2);
     mem_root xemu = { 0 }, xbased = { 0 };
     put_folder(&xbased, ours);
     game g;
     make_game(&g, &xbased, "xbased", false);
     sigil_sync_result *unit = NULL, *in = NULL, *out = NULL;
-    CHECK(sigil_collect(&g.req, &unit) == SIGIL_OK && unit_holds(unit, in_unit) && strcmp(note_of(unit), NOTE_XBASED) == 0,
-          where, "the unit isn't signed as a retail console with xbased's key signs");
+    CHECK(sigil_collect(&g.req, &unit) == SIGIL_OK && unit_holds(unit, in_unit) && locked_zero(unit),
+          where, "the unit isn't signed with the retail title key and the key of zeros");
     put_drive(&xemu, NULL);
     put_eeprom(&xemu, "eeprom.bin", EEPROM_A);
     make_game(&g, &xemu, "xemu", true);
@@ -278,7 +278,7 @@ static void check_xbased_to_xemu(void) {
     if (in) {
         use_state(&g, in);
         CHECK(sigil_collect(&g.req, &out) == SIGIL_OK && out && !out->changed && unit_holds(out, in_unit) &&
-                  strcmp(note_of(out), NOTE_XBASED) == 0,
+                  locked_zero(out),
               where, "a collect after the restore gives another unit");
     }
     sigil_sync_result_free(out);
@@ -291,7 +291,9 @@ static void check_xbased_to_xemu(void) {
     free(in_unit);
 }
 
-/* Between two consoles' drives only the locked signatures change; between a console and itself nothing does. */
+/* Between two consoles' drives only the locked signatures change, and a
+ * console's own save comes back as it was. Locking a save again needs the
+ * game's key on any console, its own too. */
 static void check_two_consoles(void) {
     const char *where = "between two xemu consoles";
     keys a = keys_of(RETAIL, 0x40), b = keys_of(RETAIL, 0x50);
@@ -313,9 +315,17 @@ static void check_two_consoles(void) {
     sigil_sync_result_free(r);
     r = NULL;
     make_game(&g, &same, "xemu", true);
-    g.result.xbox_signature_key[0] = '\0';
     CHECK(unit && sigil_restore(&g.req, unit->data, unit->len, &r) == SIGIL_OK && drive_holds(&same, on_a), where,
-          "the console the saves are from needed the game's key");
+          "the console the saves are from didn't get them back as they were");
+    sigil_sync_result_free(r);
+    r = NULL;
+    put_drive(&same, NULL);
+    same.writes = 0;
+    make_game(&g, &same, "xemu", true);
+    g.result.xbox_signature_key[0] = '\0';
+    CHECK(unit && sigil_restore(&g.req, unit->data, unit->len, &r) == SIGIL_ERR_NEEDS_KEY && r &&
+              strcmp(r->problem, "xbox_signature_key") == 0 && same.writes == 0,
+          where, "a save was locked again without the game's key");
     sigil_sync_result_free(r);
     sigil_sync_result_free(unit);
     root_free(&one);
@@ -328,16 +338,16 @@ static void check_two_consoles(void) {
 /* X1 BOX keeps its EEPROM as eeprom.bin beside hdd.img, so it needs no setting. */
 static void check_x1box(void) {
     const char *where = "x1box to xbased";
-    keys b = keys_of(RETAIL, 0x50), x = keys_of(ZEROS, 0);
-    saves *theirs = made_on(&b, 12), *ours = made_on(&x, 12);
+    keys b = keys_of(RETAIL, 0x50), x = keys_of(ZEROS, 0), u = unit_keys();
+    saves *theirs = made_on(&b, 12), *ours = made_on(&x, 12), *in_unit = made_on(&u, 12);
     mem_root x1box = { 0 }, xbased = { 0 };
     put_drive_as(&x1box, "hdd.img", theirs);
     put_eeprom(&x1box, "eeprom.bin", EEPROM_B);
     game g;
     make_game(&g, &x1box, "x1box", false);
     sigil_sync_result *unit = NULL, *r = NULL;
-    CHECK(sigil_collect(&g.req, &unit) == SIGIL_OK && unit_holds(unit, theirs) && strcmp(note_of(unit), NOTE_B) == 0, where,
-          "the unit doesn't name X1 BOX's console");
+    CHECK(sigil_collect(&g.req, &unit) == SIGIL_OK && unit_holds(unit, in_unit) && locked_zero(unit), where,
+          "X1 BOX's eeprom.bin wasn't read to take its console's lock off");
     make_game(&g, &xbased, "xbased", false);
     CHECK(unit && sigil_restore(&g.req, unit->data, unit->len, &r) == SIGIL_OK && folder_holds(&xbased, ours), where,
           "the saves aren't signed for xbased");
@@ -347,27 +357,26 @@ static void check_x1box(void) {
     root_free(&xbased);
     free(theirs);
     free(ours);
+    free(in_unit);
 }
 
 /* ---- what older units and requests still do ---------------------------------------------- */
 
 static void check_without_keys(void) {
     const char *where = "without keys";
-    keys a = keys_of(RETAIL, 0x40);
-    saves *on_a = made_on(&a, 4);
+    keys a = keys_of(RETAIL, 0x40), u = unit_keys();
+    saves *on_a = made_on(&a, 4), *in_unit = made_on(&u, 4);
     mem_root xemu = { 0 }, other = { 0 };
     put_drive(&xemu, on_a);
     put_eeprom(&xemu, "eeprom.bin", EEPROM_A);
     game g;
     make_game(&g, &xemu, "xemu", false);
     sigil_sync_result *unit = NULL, *noted = NULL, *r = NULL;
-    CHECK(sigil_collect(&g.req, &unit) == SIGIL_OK && unit_holds(unit, on_a) && !note_of(unit)[0], where,
+    CHECK(sigil_collect(&g.req, &unit) == SIGIL_OK && unit_holds(unit, on_a) && !locked_zero(unit), where,
           "with no eeprom_path the unit isn't what it was before the option");
     make_game(&g, &xemu, "xemu", true);
-    CHECK(sigil_collect(&g.req, &noted) == SIGIL_OK && unit && noted &&
-              strcmp(noted->identity_hash, unit->identity_hash) == 0 && strcmp(noted->content_hash, unit->content_hash) == 0 &&
-              memcmp(noted->data, unit->data, unit->len - 2) == 0,
-          where, "naming the console changed a hash or a byte before the comment");
+    CHECK(sigil_collect(&g.req, &noted) == SIGIL_OK && noted && unit_holds(noted, in_unit) && locked_zero(noted), where,
+          "with eeprom_path the profile wasn't locked under the key of zeros");
 
     /* A unit from before the comment restores as it did, with keys and without. */
     for (int eeprom = 0; eeprom < 2; eeprom++) {
@@ -380,7 +389,7 @@ static void check_without_keys(void) {
         r = NULL;
     }
 
-    /* One that names its console needs the drive's EEPROM, and the game's key when it is another's. */
+    /* One locked under the key of zeros needs the drive's EEPROM and the game's key. */
     put_drive(&other, NULL);
     other.writes = 0;
     make_game(&g, &other, "xemu", false);
@@ -395,7 +404,7 @@ static void check_without_keys(void) {
         else g.result.xbox_signature_key[0] = '\0';
         CHECK(noted && sigil_restore(&g.req, noted->data, noted->len, &r) == SIGIL_ERR_NEEDS_KEY && r &&
                   strcmp(r->problem, "xbox_signature_key") == 0 && other.writes == 0,
-              where, "a save was locked to another console without the game's key");
+              where, "a save was locked to a console without the game's key");
         sigil_sync_result_free(r);
         r = NULL;
     }
@@ -404,6 +413,7 @@ static void check_without_keys(void) {
     root_free(&xemu);
     root_free(&other);
     free(on_a);
+    free(in_unit);
 }
 
 /* ---- refusals on xbased -------------------------------------------------------------------- */
@@ -538,16 +548,16 @@ static void check_folder(void) {
     r = NULL;
 
     /* An EEPROM of xbased's older versions, which kept its section in the clear. */
-    keys own = { ZEROS, { 0 } };
+    keys own = { ZEROS, { 0 } }, u = unit_keys();
     for (int i = 0; i < 16; i++) own.hd[i] = (uint8_t)(0x90 + i);
-    saves *mine = made_on(&own, 8);
+    saves *mine = made_on(&own, 8), *mine_in_unit = made_on(&u, 8);
     mem_root legacy = { 0 };
     put_folder(&legacy, mine);
     uint8_t image[256] = { 0 };
     memcpy(image + 0x36, own.hd, 16);
     root_put(&legacy, "eeprom.bin", image, sizeof(image));
     make_game(&g, &legacy, "xbased", false);
-    CHECK(sigil_collect(&g.req, &r) == SIGIL_OK && strcmp(note_of(r), "909192939495969798999a9b9c9d9e9f") == 0, where,
+    CHECK(sigil_collect(&g.req, &r) == SIGIL_OK && unit_holds(r, mine_in_unit) && locked_zero(r), where,
           "the key of an older eeprom.bin wasn't read");
     sigil_sync_result_free(r);
     r = NULL;
@@ -566,6 +576,7 @@ static void check_folder(void) {
     root_free(&root);
     root_free(&from);
     free(mine);
+    free(mine_in_unit);
     free(old);
     free(newer);
 }

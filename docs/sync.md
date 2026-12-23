@@ -52,7 +52,7 @@ back in `unowned` for the client to claim
 | DS | the raw save, without DeSmuME's footer | [nds](platforms/nds.md#sync) |
 | Mega Drive, 32X, Master System, Game Gear | the cart's save RAM as the emulator's file holds it | [genesis](platforms/genesis.md#sync) |
 | CD-i | the player's 8 KiB NVRAM | [cdi](platforms/cdi.md#sync) |
-| Xbox | a zip of the game's `UDATA` and `TDATA` folders off the hard disk's E:, signed as a retail console signs them | [xbox](platforms/xbox.md#sync) |
+| Xbox | a zip of the game's `UDATA` and `TDATA` folders off the hard disk's E:, signed as a retail console signs them, a signature locked to the console under a key of zeros | [xbox](platforms/xbox.md#sync) |
 
 What restore writes for each layout, and which options change it, is in
 [restore targets](platforms/README.md#restore-targets).

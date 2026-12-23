@@ -318,8 +318,8 @@ static void cross(const char *id, const char *owner, bool locked) {
     sigil_sync_result_free(r);
     r = NULL;
     if (sigil_collect(&g.req, &there) != SIGIL_OK || !there || !there->data) fail(id, "collect from xemu failed");
-    else if (unit && (strcmp(there->identity_hash, unit->identity_hash) == 0) == locked) {
-        fail(id, "only a locked save changes from one console to another");
+    else if (unit && strcmp(there->identity_hash, unit->identity_hash) != 0) {
+        fail(id, "the save's unit changed from one console to another");
     }
     sign_for(&g, &back, "xbased", owner);
     if (there && sigil_restore(&g.req, there->data, there->len, &r) != SIGIL_OK) fail(id, "restore into xbased failed");

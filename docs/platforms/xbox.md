@@ -200,12 +200,15 @@ locked to one console is refused on another. sigil makes the signatures
 again:
 
 - The unit holds the saves as a retail console signs them, whichever
-  emulator they come from.
-- When a save is locked to the console, the unit's zip comment names that
-  console's hard-drive key: `sigil xbox-hd-key ` and 32 hex digits. No
-  hash reads the comment. Restore signs the locked saves for the console
-  it writes to. sigil's `state` keeps the unit's key, so collecting a save
-  the game hasn't touched gives the same unit back.
+  emulator they come from, with each signature locked to a console made
+  under a hard-drive key of zeros. Collect checks each signature under the
+  console it reads from first, so no console's key goes in a unit, and a
+  save gives the same unit from every console.
+- A unit with such a signature says so in its zip comment,
+  `sigil xbox-locked-zero`. No hash reads the comment. Restore signs the
+  locked saves again for the console it writes to, which needs that
+  console's EEPROM and `xbox_signature_key`, on the console a save came
+  from too.
 - On `xemu` and `x1box` with no EEPROM to read, collect gives the saves as
   they are and no comment. Restore writes a unit without the comment as it
   is. Saves move between consoles only as far as the game allows, then: one

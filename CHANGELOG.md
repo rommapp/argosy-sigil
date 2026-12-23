@@ -18,14 +18,27 @@ version keep restoring ([sync.md](docs/sync.md)).
 - The `redream` layout: redream's shared VMUs, `vmu0.bin` to `vmu3.bin`
   for ports A1 to D1, collected and restored as the same unit as
   flycast's ([dreamcast](docs/platforms/dreamcast.md)).
+- The `xbased` layout: xbased's hard-disk folder, collected into the same
+  Xbox unit as xemu's. Saves are signed again between emulators that sign
+  them differently: the unit holds them as a retail console signs them,
+  with signatures locked to a console under a key of zeros, so no
+  console's key goes in a unit ([xbox](docs/platforms/xbox.md#signatures)).
+  The `eeprom_path` option on `xemu` names the console's EEPROM; `x1box`
+  reads its `eeprom.bin`. A file sigil can't sign again is refused with
+  `SIGIL_ERR_CRYPTO`, and `claimed` copies it as it is.
 - `SIGIL_RESULT_V5`: the result gains `n64_sha256`, the ROM's SHA-256 in
   `.z64` order, and `n64_gopher64_name`, the name Gopher64 gives the
-  game's saves. Gopher64 names its files from both; store them with the
-  other N64 fields. Every binding sets V5 and carries them (`n64_sha256`
-  and `n64_gopher64_name` in Python, `N64SHA256` and `N64Gopher64Name` in
-  Go, `n64Sha256` and `n64Gopher64Name` in Kotlin and Dart). The struct
-  grows by the two fields: a C caller that allocates `sigil_result` itself
-  and sets V5 needs the new header; V4 and older keep working as before.
+  game's saves, and `xbox_signature_key`, the key from the XBE
+  certificate an Xbox game's saves are signed with. Store them with the
+  other platform fields. Every binding sets V5 and carries them
+  (`n64_sha256`, `n64_gopher64_name` and `xbox_signature_key` in Python,
+  `N64SHA256`, `N64Gopher64Name` and `XboxSignatureKey` in Go, `n64Sha256`,
+  `n64Gopher64Name` and `xboxSignatureKey` in Kotlin and Dart). The struct
+  grows by the three fields: a C caller that allocates `sigil_result`
+  itself and sets V5 needs the new header; V4 and older keep working as
+  before. A result stored before V5 has none of them, so a game needs its
+  ROM identified again before Gopher64's saves can be found or an Xbox
+  save signed again.
 
 ## 2.0.0
 

@@ -12,10 +12,11 @@
  * can write part of a file, as the whole file where it can't.
  *
  * Games sign their saves (xbox_seal.h). The unit holds them as a retail
- * console signs them. A signature locked to the console is made with that
- * console's hard-drive key, so a unit with one names the key in its zip
- * comment, and restore makes the signature again for the console it writes
- * to. */
+ * console signs them, with the signatures locked to a console made under a
+ * hard-drive key of zeros, so no console's key leaves it. A unit with such a
+ * signature says so in its zip comment. Collect checks each signature under
+ * the console it comes from, and restore makes it again for the console it
+ * writes to. */
 #include "fatx.h"
 #include "sync_internal.h"
 #include "xbox_seal.h"
@@ -26,9 +27,7 @@
 #define XBOX_ID_MAX     sizeof(((sigil_result *)0)->save_id)
 #define COMPARE_CHUNK   (1u << 20)
 #define EEPROM_MAX      4096u
-#define LOCK_COMMENT    "sigil xbox-hd-key "     /* and the key in hex: a unit's zip comment */
-#define LOCK_STATE      "console"                /* the state's tag for the key the game's unit is locked to */
-#define KEY_HEX         (2 * SIGIL_XBOX_KEY + 1)
+#define LOCK_COMMENT    "sigil xbox-locked-zero"   /* a unit's zip comment: its locked signatures use a key of zeros */
 
 static const char *const FOLDERS[] = { "UDATA", "TDATA" };
 #define FOLDER_COUNT (sizeof(FOLDERS) / sizeof(FOLDERS[0]))
@@ -290,12 +289,6 @@ typedef struct {
     sigil_xbox_console here;                   /* what the game signs with on the request's emulator */
 } console;
 
-/* The console a unit's locked signatures were made on. */
-typedef struct {
-    bool    known;
-    uint8_t hd[SIGIL_XBOX_KEY];
-} lock;
-
 static bool key_from_hex(const char *hex, size_t len, uint8_t key[SIGIL_XBOX_KEY]) {
     if (len != 2 * SIGIL_XBOX_KEY) return false;
     for (size_t i = 0; i < len; i++) {
@@ -305,10 +298,6 @@ static bool key_from_hex(const char *hex, size_t len, uint8_t key[SIGIL_XBOX_KEY
         key[i / 2] = (uint8_t)(i % 2 ? key[i / 2] | v : v << 4);
     }
     return true;
-}
-
-static void key_to_hex(const uint8_t key[SIGIL_XBOX_KEY], char hex[KEY_HEX]) {
-    for (size_t i = 0; i < SIGIL_XBOX_KEY; i++) snprintf(hex + 2 * i, 3, "%02x", key[i]);
 }
 
 /* The keys of the request's game on its emulator. `folder` is where the save
@@ -386,68 +375,53 @@ static int reseal(const sigil_sync_ctx *x, file_list *l, const sigil_xbox_consol
     return rc == SIGIL_OK && n ? SIGIL_ERR_CRYPTO : rc;
 }
 
-/* The emulator's files as the unit holds them: signed as a retail console
- * signs them, the locked signatures under `was`, the key the game's last
- * unit was locked to, so a save the emulator didn't touch gives that unit
- * again, else under this console's own. `*out` says which when there is a
- * locked signature. On a drive whose console the request doesn't give the
- * keys of, the files are taken as they are and `*out` is unknown. With `r`
- * NULL nothing is refused: what can't be signed again stays as it is. */
-static int to_unit(const sigil_sync_ctx *x, const console *c, file_list *l, const lock *was, lock *out,
-                   sigil_sync_result *r) {
-    memset(out, 0, sizeof(*out));
+/* The emulator's files as the unit holds them, in place: signed as a retail
+ * console signs them, the signatures locked to the console under a
+ * hard-drive key of zeros. `*locked` is true when the files hold such a
+ * signature. On a drive whose console the request doesn't give the keys of,
+ * the files are taken as they are and `*locked` is false, the form units
+ * had before sigil signed them. Where the emulator gives the game the
+ * retail title key, only locked signatures change, so a file sigil can't
+ * account for is taken as it is; elsewhere it is SIGIL_ERR_CRYPTO, named.
+ * With `r` NULL nothing is refused. */
+static int to_unit(const sigil_sync_ctx *x, const console *c, file_list *l, bool *locked, sigil_sync_result *r) {
+    *locked = false;
     const char *missing = missing_key(c);
-    if (c->row->drive && missing) return r && was->known && l->count ? needs_key(missing, r) : SIGIL_OK;
+    if (c->row->drive && missing) return SIGIL_OK;
     if (!c->has_game && l->count) return r ? needs_key(missing, r) : SIGIL_OK;
-    sigil_xbox_console retail = { .has_hd = true };
-    memcpy(retail.title, c->retail, sizeof(retail.title));
-    memcpy(retail.hd, was->known ? was->hd : c->here.hd, sizeof(retail.hd));
-    bool as_it_is = memcmp(&retail, &c->here, sizeof(retail)) == 0;
-    size_t locked = 0;
-    int rc = reseal(x, l, &c->here, as_it_is ? NULL : &retail, &locked, as_it_is ? NULL : r);
+    sigil_xbox_console unit = { .has_hd = true };
+    memcpy(unit.title, c->retail, sizeof(unit.title));
+    bool retail_here = memcmp(c->here.title, c->retail, sizeof(c->retail)) == 0;
+    size_t count = 0;
+    int rc = reseal(x, l, &c->here, &unit, &count, retail_here ? NULL : r);
     if (rc == SIGIL_ERR_CRYPTO && !c->here.has_hd) return needs_key(missing, r);
-    if (rc == SIGIL_OK && locked) {
-        out->known = true;
-        memcpy(out->hd, retail.hd, sizeof(out->hd));
-    }
+    *locked = rc == SIGIL_OK && count > 0;
     return rc;
 }
 
-/* The unit's files as the emulator's game signs them, in place. `made` is
- * the console the unit's locked signatures name, when it names one. */
-static int from_unit(const sigil_sync_ctx *x, const console *c, file_list *l, const lock *made, sigil_sync_result *r) {
+/* The unit's files as the emulator's game signs them, in place. `locked` is
+ * true for a unit whose locked signatures are under the key of zeros; a unit
+ * without them, or from before sigil signed them, holds its files as a
+ * drive had them, which a drive takes as they are. */
+static int from_unit(const sigil_sync_ctx *x, const console *c, file_list *l, bool locked, sigil_sync_result *r) {
     const char *missing = missing_key(c);
     if (c->row->drive) {
-        if (!made->known || (c->here.has_hd && memcmp(made->hd, c->here.hd, sizeof(made->hd)) == 0)) return SIGIL_OK;
+        if (!locked) return SIGIL_OK;
         if (missing) return needs_key(missing, r);
     }
     if (!c->has_game) return needs_key(missing, r);
-    sigil_xbox_console from = { .has_hd = made->known };
-    memcpy(from.title, c->retail, sizeof(from.title));
-    memcpy(from.hd, made->hd, sizeof(from.hd));
-    size_t locked = 0;
-    int rc = reseal(x, l, &from, &c->here, &locked, r);
-    return rc == SIGIL_OK && locked && missing ? needs_key(missing, r) : rc;
+    sigil_xbox_console unit = { .has_hd = locked };
+    memcpy(unit.title, c->retail, sizeof(unit.title));
+    size_t count = 0;
+    int rc = reseal(x, l, &unit, &c->here, &count, r);
+    return rc == SIGIL_OK && count && missing ? needs_key(missing, r) : rc;
 }
 
-/* The console a unit's zip comment names. */
-static void lock_of_unit(const uint8_t *unit, size_t len, lock *out) {
-    size_t n = 0, lead = strlen(LOCK_COMMENT);
+/* The unit's zip comment says its locked signatures are under the key of zeros. */
+static bool unit_locked(const uint8_t *unit, size_t len) {
+    size_t n = 0;
     const char *text = sigil_zip_comment(unit, len, &n);
-    memset(out, 0, sizeof(*out));
-    out->known = text && n > lead && memcmp(text, LOCK_COMMENT, lead) == 0 && key_from_hex(text + lead, n - lead, out->hd);
-}
-
-static void lock_of_state(const sigil_sync_ctx *x, lock *out) {
-    const char *hex = sigil_sync_state_get(&x->state, LOCK_STATE, x->game);
-    memset(out, 0, sizeof(*out));
-    out->known = hex && key_from_hex(hex, strlen(hex), out->hd);
-}
-
-static int lock_to_state(sigil_sync_ctx *x, const lock *l) {
-    char hex[KEY_HEX];
-    key_to_hex(l->hd, hex);
-    return sigil_sync_state_put(&x->state, LOCK_STATE, x->game, l->known ? hex : NULL);
+    return text && n == strlen(LOCK_COMMENT) && memcmp(text, LOCK_COMMENT, n) == 0;
 }
 
 /* ---- collect ------------------------------------------------------------------- */
@@ -484,21 +458,16 @@ static int source_files(const sigil_sync_ctx *x, const source *s, file_list *out
 int sigil_sync_collect_xbox(sigil_sync_ctx *x, const sigil_layout *layout, sigil_sync_result *r) {
     source s;
     file_list files;
-    lock was, made;
+    bool locked = false;
     int rc = source_open(x, layout, &s, r);
     if (rc != SIGIL_OK) return rc;
     rc = source_files(x, &s, &files, r);
     drive_close(&s.v);
-    lock_of_state(x, &was);
-    if (rc == SIGIL_OK) rc = to_unit(x, &s.c, &files, &was, &made, r);
+    if (rc == SIGIL_OK) rc = to_unit(x, &s.c, &files, &locked, r);
     if (rc == SIGIL_OK && files.count) {
         rc = sigil_zip_store(files.items, files.count, &r->data, &r->len);
         if (rc == SIGIL_OK) rc = sigil_zip_set_stamps(r->data, r->len, files.stamps, files.count);
-        if (rc == SIGIL_OK && made.known) {
-            char comment[sizeof(LOCK_COMMENT) + KEY_HEX] = LOCK_COMMENT;
-            key_to_hex(made.hd, comment + strlen(LOCK_COMMENT));
-            rc = sigil_zip_set_comment(&r->data, &r->len, comment);
-        }
+        if (rc == SIGIL_OK && locked) rc = sigil_zip_set_comment(&r->data, &r->len, LOCK_COMMENT);
         if (rc == SIGIL_OK) rc = files_identity(&files, r->identity_hash);
         if (rc == SIGIL_OK) rc = sigil_sync_members_hash(files.items, files.count, r->content_hash);
         artifact_of(x, r);
@@ -857,7 +826,7 @@ int sigil_sync_restore_xbox(sigil_sync_ctx *x, const sigil_layout *layout, const
                             sigil_sync_result *r, char local_identity[33]) {
     source s;
     file_list incoming, local;
-    lock was, made, unused;
+    bool unused = false;
     int rc = source_open(x, layout, &s, r);
     if (rc == SIGIL_OK && layout->xbox->drive && !s.v.fs) {
         /* sigil makes no drive: the console's own files and its other
@@ -874,38 +843,27 @@ int sigil_sync_restore_xbox(sigil_sync_ctx *x, const sigil_layout *layout, const
     }
     rc = files_identity(&incoming, r->identity_hash);
     r->shape = SIGIL_SAVE_SHAPE_FOLDER;
-    lock_of_unit(unit, len, &made);
-    lock_of_state(x, &was);
 
-    /* The saves there, as collect gave them last, for the conflict rule, and
-     * as it would once they are locked as this unit is. */
-    char last_identity[33] = "";
+    /* The saves there, as collect would give them, for the conflict rule. */
     bool same = false;
     if (rc == SIGIL_OK) rc = source_files(x, &s, &local, r);
     if (rc == SIGIL_OK) {
-        rc = to_unit(x, &s.c, &local, &was, &unused, NULL);
-        if (rc == SIGIL_OK) rc = files_identity(&local, last_identity);
-        files_free(&local);
-    }
-    if (rc == SIGIL_OK) rc = source_files(x, &s, &local, r);
-    if (rc == SIGIL_OK) {
-        rc = to_unit(x, &s.c, &local, &made, &unused, NULL);
+        rc = to_unit(x, &s.c, &local, &unused, NULL);
         if (rc == SIGIL_OK) rc = files_identity(&local, local_identity);
         files_free(&local);
     }
     if (rc == SIGIL_OK) same = strcmp(local_identity, r->identity_hash) == 0;
     bool unmoved = false;
     if (rc == SIGIL_OK && !same &&
-        sigil_sync_blocks_restore(x, last_identity, r->identity_hash, sigil_sync_state_get(&x->state, "synced", x->game),
+        sigil_sync_blocks_restore(x, local_identity, r->identity_hash, sigil_sync_state_get(&x->state, "synced", x->game),
                                   &unmoved)) {
         r->conflict = 1;
         rc = SIGIL_ERR_CONFLICT;
     }
-    if (rc == SIGIL_OK) rc = from_unit(x, &s.c, &incoming, &made, r);
+    if (rc == SIGIL_OK) rc = from_unit(x, &s.c, &incoming, unit_locked(unit, len), r);
     if (rc == SIGIL_OK && !same) {
         rc = layout->xbox->drive ? restore_drive(x, &s, &incoming, r) : restore_folder(x, &s, &incoming, r);
     }
-    if (rc == SIGIL_OK) rc = lock_to_state(x, &made);
     drive_close(&s.v);
     files_free(&incoming);
     return rc;
