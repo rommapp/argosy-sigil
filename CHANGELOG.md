@@ -15,6 +15,9 @@ version keep restoring ([sync.md](docs/sync.md)).
   its `saves/` folder, collected into the same N64 unit as the other
   emulators' files and restored with SRAM and flash in the byte order
   Gopher64 keeps them ([n64](docs/platforms/n64.md)).
+- The `redream` layout: redream's shared VMUs, `vmu0.bin` to `vmu3.bin`
+  for ports A1 to D1, collected and restored as the same unit as
+  flycast's ([dreamcast](docs/platforms/dreamcast.md)).
 - `SIGIL_RESULT_V5`: the result gains `n64_sha256`, the ROM's SHA-256 in
   `.z64` order, and `n64_gopher64_name`, the name Gopher64 gives the
   game's saves. Gopher64 names its files from both; store them with the
