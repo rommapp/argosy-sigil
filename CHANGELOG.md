@@ -7,6 +7,14 @@ them; a patch fixes behaviour without changing any of them. Every binding
 releases in lockstep with the C library, and units collected by an older
 version keep restoring ([sync.md](docs/sync.md)).
 
+## 2.1.2
+
+### Fixed
+
+- The Python binding declares `SIGIL_RESULT_V6`, so `extract` and every
+  call that builds a result work; in 2.1.1 they raised `AttributeError`,
+  and the release has no Python wheels.
+
 ## 2.1.1
 
 ### Added

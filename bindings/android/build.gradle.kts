@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-version = "2.1.1"
+version = "2.1.2"
 
 android {
     namespace = "com.nendo.sigil"
