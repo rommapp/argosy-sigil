@@ -80,6 +80,7 @@ typedef struct {
     char n64_sha256[65];          /* N64 only (V5). The ROM's SHA-256 in .z64 byte order, uppercase. */
     char n64_gopher64_name[24];   /* N64 only (V5). The name Gopher64 puts before that hash. */
     char xbox_signature_key[33];  /* Xbox only (V5). The disc's key for the game's saves, in hex. */
+    char header_title[129];       /* Dreamcast, Saturn, Sega CD (V6). The game's name in the disc header. */
 } sigil_result;
 ```
 
@@ -103,7 +104,8 @@ int sigil_extract_discs(
 ```
 
 Store `title_id`, `save_id`, `raw_serial`, the platform slug, `features`,
-for N64 the three `n64_*` fields and for Xbox `xbox_signature_key`. Rebuild the result from them
+for N64 the `n64_*` fields, for Xbox `xbox_signature_key`, and for Dreamcast, Saturn and Sega CD
+`header_title` ([shared product numbers](../identification.md#shared-product-numbers)). Rebuild the result from them
 later, or build one for a platform sigil cannot extract (Nintendo DS
 returns `SIGIL_ERR_UNKNOWN_PLATFORM`), by filling a zeroed result:
 

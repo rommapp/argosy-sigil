@@ -132,6 +132,7 @@ _RESULT_FIELDS = {
         "XboxSignatureKey",
         "final String xboxSignatureKey;",
     ),
+    "header title": ("headerTitle", "header_title", "HeaderTitle", "final String headerTitle;"),
 }
 
 _UNIT_FIELDS = {

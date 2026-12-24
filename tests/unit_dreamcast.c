@@ -67,6 +67,24 @@ static int expect_reject(const uint8_t *buf, size_t len, const char *label) {
     return 0;
 }
 
+/* The software name at 0x80 comes back as header_title, trailing spaces
+ * dropped, or "" when it isn't printable ASCII. */
+static int expect_title(uint8_t *buf, size_t len, const char *name, const char *want, const char *label) {
+    memset(buf, 0, len);
+    write_ip_bin(buf, 0, (const uint8_t *)"T7005D  50");
+    memset(buf + 0x80, ' ', 128);
+    memcpy(buf + 0x80, name, strlen(name));
+    mem_ctx ctx = { buf, len };
+    sigil_io io = { mem_read, mem_size, NULL, &ctx };
+    sigil_result r;
+    int rc = sigil_extract_from_io(&io, "game.chd", SIGIL_PLATFORM_DREAMCAST, NULL, &r);
+    if (rc != SIGIL_OK || strcmp(r.title_id, "T7005D  50") != 0 || strcmp(r.header_title, want) != 0) {
+        fprintf(stderr, "FAIL %s: rc=%d title_id='%s' header_title='%s'\n", label, rc, r.title_id, r.header_title);
+        return 1;
+    }
+    return 0;
+}
+
 int main(void) {
     size_t len = (TRACK3_LBA + 4) * SECTOR;
     uint8_t *buf = (uint8_t *)malloc(len);
@@ -104,6 +122,14 @@ int main(void) {
     write_ip_bin(buf, 0, (const uint8_t *)"HDR-0038  ");
     if (expect_product(buf, len, "game.cdi", SIGIL_PLATFORM_AUTO,
                        "HDR-0038", "cdi sniff")) { free(buf); return 1; }
+
+    /* Two unrelated discs with one product number tell apart by header_title. */
+    if (expect_title(buf, len, "PLASMA SWORD", "PLASMA SWORD", "header title") ||
+        expect_title(buf, len, "STREET FIGHTER ALPHA3", "STREET FIGHTER ALPHA3", "header title, same product") ||
+        expect_title(buf, len, "\x83\x51\x81\x5B\x83\x80", "", "header title not ASCII")) {
+        free(buf);
+        return 1;
+    }
 
     /* No IP.BIN anywhere: the bounded scan must give up, not invent an id. */
     memset(buf, 0x5A, len);

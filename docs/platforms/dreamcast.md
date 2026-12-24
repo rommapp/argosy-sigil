@@ -52,6 +52,10 @@ An `.m3u` gives its first disc's id, and `sigil_extract_discs` gives every
 disc's ([playlists](../identification.md#playlists)). A playlist of
 `.gdi` discs needs no hint.
 
+`header_title` is IP.BIN's software name, the 128 bytes at 0x80. Unrelated
+discs can share a product number, so `title_id` names a game together with
+it ([shared product numbers](../identification.md#shared-product-numbers)).
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |

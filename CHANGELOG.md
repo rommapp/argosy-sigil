@@ -7,6 +7,20 @@ them; a patch fixes behaviour without changing any of them. Every binding
 releases in lockstep with the C library, and units collected by an older
 version keep restoring ([sync.md](docs/sync.md)).
 
+## 2.1.1
+
+### Added
+
+- `SIGIL_RESULT_V6`: the result gains `header_title`, the game's name as a
+  Dreamcast, Saturn or Sega CD disc header spells it. Unrelated discs can
+  share a product number on those platforms, so `title_id` names a game
+  together with it ([shared product numbers](docs/identification.md#shared-product-numbers)).
+  Every binding sets V6 and carries it (`header_title` in Python,
+  `HeaderTitle` in Go, `headerTitle` in Kotlin and Dart), and `persisted`
+  takes it. The struct grows by the field: a C caller that allocates
+  `sigil_result` itself and sets V6 needs the new header; V5 and older keep
+  working as before.
+
 ## 2.1.0
 
 ### Added

@@ -17,6 +17,8 @@ package com.nendo.sigil
  * Gopher64 names saves from these two; store them with the result.
  * @property xboxSignatureKey Xbox only: the disc's key for the game's saves, 32 uppercase hex digits.
  * Moving signed saves between emulators that sign differently needs it; store it with the result.
+ * @property headerTitle Dreamcast, Saturn and Sega CD: the game's name as the disc header spells it.
+ * Unrelated discs can share a product number; [titleId] with [headerTitle] tells them apart.
  */
 data class SigilResult(
     val titleId: String,
@@ -35,11 +37,14 @@ data class SigilResult(
     val n64Goodname: String = "",
     val n64Sha256: String = "",
     val n64Gopher64Name: String = "",
-    val xboxSignatureKey: String = ""
+    val xboxSignatureKey: String = "",
+    val headerTitle: String = ""
 ) {
     /** The fields one platform has, in the order the native side reads them. */
     internal val platformFields: Array<String>
-        get() = arrayOf(n64Header, n64Md5, n64Md5N64, n64Sha256, n64Gopher64Name, xboxSignatureKey, n64Goodname)
+        get() = arrayOf(
+            n64Header, n64Md5, n64Md5N64, n64Sha256, n64Gopher64Name, xboxSignatureKey, headerTitle, n64Goodname
+        )
 
     val source: Source get() = Source.fromCode(sourceCode)
     val usage: Usage get() = Usage.fromCode(usageCode)
@@ -107,6 +112,7 @@ data class SigilResult(
          * [platformSlug] selects the save layout; the rest is what [Sigil.extract] returned.
          * [rawSerial] names pcsx_rearmed's per-disc cards, which follow the boot file as written.
          * The `n64` fields name the standalone N64 emulators' saves; [xboxSignatureKey] signs Xbox ones.
+         * [headerTitle] tells apart Dreamcast, Saturn and Sega CD discs that share a product number.
          */
         fun persisted(
             platformSlug: String,
@@ -120,11 +126,13 @@ data class SigilResult(
             n64Goodname: String = "",
             n64Sha256: String = "",
             n64Gopher64Name: String = "",
-            xboxSignatureKey: String = ""
+            xboxSignatureKey: String = "",
+            headerTitle: String = ""
         ) = SigilResult(
             titleId, rawSerial, saveId, platformSlug, Source.Binary.code, Usage.FolderExact.code, false, features,
             n64Header = n64Header, n64Md5 = n64Md5, n64Md5N64 = n64Md5N64, n64Goodname = n64Goodname,
-            n64Sha256 = n64Sha256, n64Gopher64Name = n64Gopher64Name, xboxSignatureKey = xboxSignatureKey
+            n64Sha256 = n64Sha256, n64Gopher64Name = n64Gopher64Name, xboxSignatureKey = xboxSignatureKey,
+            headerTitle = headerTitle
         )
     }
 }

@@ -12,7 +12,10 @@
  * libretro/RetroArch at 090d171), as the save-name table does. A disc that
  * runs its product past 0x18D keeps only what fits, as Genesis Plus GX and
  * RetroArch read it: Loadstar (USA) gives `T-153015-0` and Mansion of Hidden Souls (USA)
- * `T-23015-`. */
+ * `T-23015-`. The header names the game twice, 48 bytes each: the domestic
+ * name at 0x120 and the overseas name at 0x150 (ROMDOMESTIC and ROMWORLD,
+ * ekeeke/Genesis-Plus-GX at 6f6d34f). A Japanese disc may write its
+ * domestic name in Shift-JIS, so the overseas name comes first. */
 
 #define SEGACD_MAGIC       "SEGADISCSYSTEM"
 #define SEGACD_MAGIC_LEN   14
@@ -20,6 +23,9 @@
 #define SEGACD_PRODUCT_OFF 0x182
 #define SEGACD_PRODUCT_LEN SIGIL_SEGACD_PRODUCT_LEN
 #define SEGACD_HEADER_LEN  (SEGACD_PRODUCT_OFF + SEGACD_PRODUCT_LEN)
+#define SEGACD_DOMESTIC_OFF 0x120
+#define SEGACD_OVERSEAS_OFF 0x150
+#define SEGACD_NAME_LEN     48
 
 static int squeeze_spaces(const char *field, char *out, size_t cap) {
     size_t n = 0;
@@ -56,6 +62,11 @@ int sigil_extract_segacd(const sigil_io *io, const char *filename_hint,
     if (rc != SIGIL_OK) return rc;
     rc = squeeze_spaces(product, out->title_id, sizeof(out->title_id));
     if (rc != SIGIL_OK) return rc;
+    sigil_sega_title_field(header + SEGACD_OVERSEAS_OFF, SEGACD_NAME_LEN, out->header_title, sizeof(out->header_title));
+    if (!out->header_title[0]) {
+        sigil_sega_title_field(header + SEGACD_DOMESTIC_OFF, SEGACD_NAME_LEN, out->header_title,
+                               sizeof(out->header_title));
+    }
 
     out->source = SIGIL_SOURCE_BINARY;
     return SIGIL_OK;

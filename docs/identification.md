@@ -44,10 +44,41 @@ says how it finds the id and where its `save_id` diverges.
   real-time clock on Game Boy, SNES and GBA carts, a GBA cart's save
   chip, or whether a Switch game keeps a save per user, one for the
   whole console, or both; see [save-units.md](save-units.md#features).
+- `header_title` is the game's name as a Dreamcast, Saturn or Sega CD disc
+  header spells it, from `SIGIL_RESULT_V6`; see
+  [Shared product numbers](#shared-product-numbers).
 
 Persist `save_id`, `raw_serial` and `usage` alongside `title_id` on your
 game record once you extract them. `title_id` doesn't change, and
 re-reading the disc to recompute `save_id` on every save sync is wasteful.
+
+### Shared product numbers
+
+On Dreamcast, Saturn and Sega CD, `title_id` is the product number the
+disc header carries, and nothing on those consoles keeps two games from
+carrying the same one: their saves are named by the game, never by the
+product number. Some unrelated discs do share one, most often where one
+publisher released both and one disc took the other's number. Among them,
+read from the dumps' headers (the Dreamcast ones from 1,135 discs in
+[rommapp/romm#6102](https://github.com/rommapp/romm/issues/6102)):
+
+| Product number | Discs |
+|---|---|
+| `T-9706D-50` | 4 Wheel Thunder (Europe), NBA Showtime - NBA on NBC (Europe) |
+| `T7005D  50` | Plasma Sword - Nightmare of Bilstein (Europe), Street Fighter Alpha 3 (Europe) |
+| `T9504M` | Dancing Blade Katte ni Momotenshi! Kanzenban (Japan), Nightmare Creatures II (USA) |
+| `MK-4419-00` | Silpheed (USA), Double Switch (USA) |
+| `MK-4656-00` | Eye of the Beholder (USA), Shining Force CD (USA) |
+| `T-20701G` | Airs Adventure (Japan), Thunder Storm & Road Blaster (Japan) |
+
+So on these platforms `title_id` names a game only together with
+`header_title`, the name in the same header: the Dreamcast IP.BIN's
+software name at 0x80, the Saturn header's game name at 0x60, the Sega CD
+header's overseas name at 0x150 or, when that is empty, its domestic name
+at 0x120. A record that has to be unique per game, such as one a library
+matches a moved file back to, keys on both. `save_id` stays the product
+number, as the emulators name their files: flycast's per-game VMU for
+two discs sharing a number is one file.
 
 ## What `usage` means for `save_id`
 

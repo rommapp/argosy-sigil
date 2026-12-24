@@ -33,6 +33,7 @@ extern "C" {
 #define SIGIL_RESULT_V3   3u
 #define SIGIL_RESULT_V4   4u
 #define SIGIL_RESULT_V5   5u
+#define SIGIL_RESULT_V6   6u
 #define SIGIL_SAVE_REQUEST_V1 1u
 #define SIGIL_SAVE_UNIT_V1    1u
 #define SIGIL_CARD_LISTING_V1 1u
@@ -256,6 +257,16 @@ typedef struct {
      * that sign differently needs it (docs/platforms/xbox.md, "Signatures").
      * Store it with the result. */
     char           xbox_signature_key[33];
+    /* Dreamcast, Saturn and Sega CD (struct_version >= SIGIL_RESULT_V6);
+     * empty elsewhere. The game's name as the disc header spells it, trailing
+     * spaces dropped, or "" when it holds a byte that isn't printable ASCII:
+     * the Dreamcast IP.BIN's software name (0x80, 128 bytes), the Saturn
+     * header's game name (0x60, 112 bytes), the Sega CD header's overseas
+     * name (0x150, 48 bytes) or, when that is empty, its domestic name
+     * (0x120). Unrelated discs can share a product number, so title_id alone
+     * doesn't tell games apart on these platforms; title_id with
+     * header_title does (docs/identification.md). */
+    char           header_title[129];
 } sigil_result;
 
 typedef struct sigil_io sigil_io;

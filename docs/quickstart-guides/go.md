@@ -81,6 +81,7 @@ type Result struct {
     N64SHA256         string             // N64 only. The ROM's SHA-256 in .z64 byte order, uppercase.
     N64Gopher64Name   string             // N64 only. The name Gopher64 puts before that hash.
     XboxSignatureKey  string             // Xbox only. The disc's key for the game's saves, in hex.
+    HeaderTitle       string             // Dreamcast, Saturn, Sega CD. The game's name in the disc header.
 }
 ```
 
@@ -107,7 +108,8 @@ file older than the dump, or a wrong header key)
 `sigil.ErrKeysIncompatible`.
 
 Store `TitleID`, `SaveID`, `RawSerial`, `PlatformSlug`, `Features`,
-for N64 the three `N64*` fields and for Xbox `XboxSignatureKey`. Rebuild the result from them later, or
+for N64 the `N64*` fields, for Xbox `XboxSignatureKey`, and for Dreamcast, Saturn and Sega CD
+`HeaderTitle` ([shared product numbers](../identification.md#shared-product-numbers)). Rebuild the result from them later, or
 build one for a platform sigil cannot extract (Nintendo DS returns an error):
 
 ```go

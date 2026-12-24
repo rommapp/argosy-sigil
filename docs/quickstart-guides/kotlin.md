@@ -66,6 +66,7 @@ SigilResult(
     n64Sha256: String,                    // N64 only. The ROM's SHA-256 in .z64 byte order, uppercase.
     n64Gopher64Name: String,              // N64 only. The name Gopher64 puts before that hash.
     xboxSignatureKey: String,             // Xbox only. The disc's key for the game's saves, in hex.
+    headerTitle: String,                  // Dreamcast, Saturn, Sega CD. The game's name in the disc header.
 )
 ```
 
@@ -92,7 +93,8 @@ open the content (a key file older than the dump, or a wrong header key)
 `KEYS_INCOMPATIBLE`; `extract` returns null for both.
 
 Store `titleId`, `saveId`, `rawSerial`, `platformSlug`, `features`,
-for N64 the three `n64*` fields and for Xbox `xboxSignatureKey`. Rebuild the result from them later, or
+for N64 the `n64*` fields, for Xbox `xboxSignatureKey`, and for Dreamcast, Saturn and Sega CD
+`headerTitle` ([shared product numbers](../identification.md#shared-product-numbers)). Rebuild the result from them later, or
 build one for a platform sigil cannot extract (Nintendo DS returns null):
 
 ```kotlin
@@ -111,6 +113,7 @@ SigilResult.persisted(
     n64Gopher64Name: String = "",
     xboxSignatureKey: String = "", // optional. The stored Xbox field; xbased's saves need it, and
                               //   saves locked to a console do to move to another.
+    headerTitle: String = "",     // optional. The stored disc header's name, kept with the result.
 ): SigilResult
 ```
 

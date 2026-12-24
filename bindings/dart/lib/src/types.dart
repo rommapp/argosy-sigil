@@ -164,13 +164,15 @@ class SigilResult {
     this.n64Sha256 = '',
     this.n64Gopher64Name = '',
     this.xboxSignatureKey = '',
+    this.headerTitle = '',
   });
 
   /// A result rebuilt from stored columns, or built for a platform that has
   /// no title id. [platformSlug] selects the save layout. [rawSerial] names
   /// pcsx_rearmed's per-disc cards, which follow the boot file as written;
   /// the `n64*` fields name the standalone N64 emulators' saves and
-  /// [xboxSignatureKey] signs Xbox ones.
+  /// [xboxSignatureKey] signs Xbox ones. [headerTitle] tells apart Dreamcast,
+  /// Saturn and Sega CD discs that share a product number.
   factory SigilResult.persisted({
     required String platformSlug,
     required String titleId,
@@ -184,6 +186,7 @@ class SigilResult {
     String n64Sha256 = '',
     String n64Gopher64Name = '',
     String xboxSignatureKey = '',
+    String headerTitle = '',
   }) =>
       SigilResult(
         titleId: titleId,
@@ -203,6 +206,7 @@ class SigilResult {
         n64Sha256: n64Sha256,
         n64Gopher64Name: n64Gopher64Name,
         xboxSignatureKey: xboxSignatureKey,
+        headerTitle: headerTitle,
       );
 
   /// The game's id. A Switch update or DLC gives the id of its game; "" on
@@ -255,6 +259,11 @@ class SigilResult {
   /// Moving signed saves between emulators that sign differently needs it;
   /// store it with the result.
   final String xboxSignatureKey;
+
+  /// Dreamcast, Saturn and Sega CD: the game's name as the disc header spells
+  /// it. Unrelated discs can share a product number; [titleId] with
+  /// [headerTitle] tells them apart.
+  final String headerTitle;
 
   /// The cart carries a real-time clock.
   bool get hasRtc => features & featureRtc != 0;

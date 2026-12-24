@@ -21,7 +21,7 @@ don't fetch sigil's own submodules:
 
 ```sh
 git submodule add https://github.com/rommapp/argosy-sigil.git third_party/argosy-sigil
-git -C third_party/argosy-sigil checkout v2.1.0
+git -C third_party/argosy-sigil checkout v2.1.1
 git submodule update --init --recursive third_party/argosy-sigil
 ```
 
@@ -73,6 +73,7 @@ class SigilResult {
   final String n64Sha256;        // N64 only. The ROM's SHA-256 in .z64 byte order, uppercase.
   final String n64Gopher64Name;  // N64 only. The name Gopher64 puts before that hash.
   final String xboxSignatureKey; // Xbox only. The disc's key for the game's saves, in hex.
+  final String headerTitle;      // Dreamcast, Saturn, Sega CD. The game's name in the disc header.
 }
 ```
 
@@ -99,7 +100,8 @@ the content (a key file older than the dump, or a wrong header key)
 `SigilKeysIncompatibleException`.
 
 Store `titleId`, `saveId`, `rawSerial`, `platformSlug`, `features`, for
-N64 the three `n64*` fields and for Xbox `xboxSignatureKey`. Rebuild the result from them later, or build
+N64 the `n64*` fields, for Xbox `xboxSignatureKey`, and for Dreamcast, Saturn and Sega CD
+`headerTitle` ([shared product numbers](../identification.md#shared-product-numbers)). Rebuild the result from them later, or build
 one for a platform sigil cannot extract (Nintendo DS throws):
 
 ```dart
@@ -118,6 +120,7 @@ SigilResult.persisted({
   String n64Gopher64Name = '',
   String xboxSignatureKey = '',  // optional. The stored Xbox field; xbased's saves need it, and
                                  //   saves locked to a console do to move to another.
+  String headerTitle = '',       // optional. The stored disc header's name, kept with the result.
 })
 ```
 

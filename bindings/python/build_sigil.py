@@ -131,6 +131,7 @@ typedef struct {
     char           n64_sha256[65];
     char           n64_gopher64_name[24];
     char           xbox_signature_key[33];
+    char           header_title[129];
 } sigil_result;
 
 typedef struct {

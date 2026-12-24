@@ -37,6 +37,11 @@ stored `title_id` gets the result back from `sigil_result_from_id`
 caller's own forms: `scd`, `sega_cd`, `sega-cd`, `mega_cd`, `mega-cd`,
 `megacd` resolve to `segacd`.
 
+`header_title` is the header's overseas name, the 48 bytes at 0x150, or its
+domestic name at 0x120 when the overseas one is empty. Unrelated discs can
+share a product number, so `title_id` names a game together with it
+([shared product numbers](../identification.md#shared-product-numbers)).
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |

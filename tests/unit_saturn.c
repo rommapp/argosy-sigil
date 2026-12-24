@@ -76,6 +76,33 @@ int main(void) {
     expect_reject("SEGA SEGASATURN ", "          V1.000", "blank product");
     expect_reject("SEGA SEGASATURN ", "T-17\x01" "01G  V1.000", "a control byte in the product");
 
+    /* The game name at 0x60 comes back as header_title, trailing spaces
+     * dropped; a header that ends before it still gives the product. */
+    static const char *const NAMES[] = { "Thunder Storm", "Airs Adventure" };
+    for (size_t i = 0; i < 2; i++) {
+        uint8_t t[SECTOR];
+        write_ip_bin(t, "SEGA SEGASATURN ", "T-20701G  V1.000");
+        memset(t + 0x60, ' ', 112);
+        memcpy(t + 0x60, NAMES[i], strlen(NAMES[i]));
+        sigil_result h;
+        if (extract(t, SIGIL_PLATFORM_SATURN, &h) != SIGIL_OK || strcmp(h.title_id, "T-20701G") != 0 ||
+            strcmp(h.header_title, NAMES[i]) != 0) {
+            fprintf(stderr, "FAIL header title: '%s'\n", h.header_title);
+            g_fails++;
+        }
+    }
+    uint8_t short_header[SECTOR];
+    write_ip_bin(short_header, "SEGA SEGASATURN ", "T-20701G  V1.000");
+    mem_ctx short_ctx = { short_header, 0x30 };
+    sigil_io short_io = { mem_read, mem_size, NULL, &short_ctx };
+    sigil_options none = { 0 };
+    sigil_result cut;
+    if (sigil_extract_from_io(&short_io, "game.chd", SIGIL_PLATFORM_SATURN, &none, &cut) != SIGIL_OK ||
+        strcmp(cut.title_id, "T-20701G") != 0 || cut.header_title[0]) {
+        fprintf(stderr, "FAIL a header ending before the name wasn't read as before\n");
+        g_fails++;
+    }
+
     uint8_t s[SECTOR];
     write_ip_bin(s, "SEGA SEGASATURN ", "T-17701G  V1.000");
     sigil_result r;

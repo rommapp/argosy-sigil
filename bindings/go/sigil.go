@@ -209,6 +209,10 @@ type Result struct {
 	// Moving signed saves between emulators that sign differently needs it;
 	// store it with the result.
 	XboxSignatureKey string
+	// Dreamcast, Saturn and Sega CD: the game's name as the disc header
+	// spells it. Unrelated discs can share a product number; TitleID with
+	// HeaderTitle tells them apart.
+	HeaderTitle string
 }
 
 // HasRTC reports whether the cart carries a real-time clock.
@@ -332,7 +336,7 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 	defer release()
 
 	var cresult C.sigil_result
-	cresult.struct_version = C.SIGIL_RESULT_V5
+	cresult.struct_version = C.SIGIL_RESULT_V6
 	rc := C.sigil_extract_from_path(cpath, C.sigil_platform(platform), coptions, &cresult)
 	if err := errFromCode(rc); err != nil {
 		return nil, err
@@ -449,7 +453,7 @@ func ResultFromID(platform Platform, gameID string) (*Result, error) {
 	defer C.free(unsafe.Pointer(cid))
 
 	var cresult C.sigil_result
-	cresult.struct_version = C.SIGIL_RESULT_V5
+	cresult.struct_version = C.SIGIL_RESULT_V6
 	if err := errFromCode(C.sigil_result_from_id(C.sigil_platform(platform), cid, &cresult)); err != nil {
 		return nil, err
 	}
@@ -475,6 +479,7 @@ func resultOf(cresult *C.sigil_result) *Result {
 		N64SHA256:         C.GoString(&cresult.n64_sha256[0]),
 		N64Gopher64Name:   C.GoString(&cresult.n64_gopher64_name[0]),
 		XboxSignatureKey:  C.GoString(&cresult.xbox_signature_key[0]),
+		HeaderTitle:       C.GoString(&cresult.header_title[0]),
 	}
 }
 
@@ -884,7 +889,7 @@ func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core,
 		creq.profile = a.str(profile)
 	}
 	cresult := (*C.sigil_result)(a.alloc(C.sizeof_sigil_result))
-	cresult.struct_version = C.SIGIL_RESULT_V5
+	cresult.struct_version = C.SIGIL_RESULT_V6
 	cresult.features = C.uint32_t(game.Features)
 	cresult.platform = C.sigil_platform(game.Platform)
 	copyChars(cresult.title_id[:], game.TitleID)
@@ -896,6 +901,7 @@ func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core,
 	copyChars(cresult.n64_sha256[:], game.N64SHA256)
 	copyChars(cresult.n64_gopher64_name[:], game.N64Gopher64Name)
 	copyChars(cresult.xbox_signature_key[:], game.XboxSignatureKey)
+	copyChars(cresult.header_title[:], game.HeaderTitle)
 
 	creq.struct_version = C.SIGIL_SAVE_REQUEST_V1
 	creq.layout = a.str(core)

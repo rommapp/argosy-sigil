@@ -10,12 +10,15 @@
  * (Europe). Beetle Saturn takes the 16 bytes from 0x20, cuts them at the
  * last 'V' and trims what precedes it (CalcGameID in disc.c,
  * libretro/beetle-saturn-libretro at 0094b49); sigil does the same, and
- * trims the whole 16 bytes when there is no 'V'. */
+ * trims the whole 16 bytes when there is no 'V'. The game's name is the 112
+ * bytes at 0x60 (Cs2GetIP, Yabause/yabause at 7e38821). */
 
 #define SATURN_MAGIC       "SEGA SEGASATURN"
 #define SATURN_MAGIC_LEN   15
 #define SATURN_PRODUCT_OFF 0x20
 #define SATURN_ID_LEN      SIGIL_SATURN_PRODUCT_LEN
+#define SATURN_TITLE_OFF   0x60
+#define SATURN_TITLE_LEN   112
 
 static size_t up_to_version(const uint8_t *field) {
     size_t len = 0;
@@ -45,6 +48,10 @@ int sigil_extract_saturn(const sigil_io *io, const char *filename_hint,
     const uint8_t *field = header + SATURN_PRODUCT_OFF;
     rc = sigil_sega_product_field(field, up_to_version(field), out->title_id, sizeof(out->title_id));
     if (rc != SIGIL_OK) return rc;
+    uint8_t title[SATURN_TITLE_LEN];
+    if (sigil_io_read_exact(io, SATURN_TITLE_OFF, title, sizeof(title)) == SIGIL_OK) {
+        sigil_sega_title_field(title, sizeof(title), out->header_title, sizeof(out->header_title));
+    }
 
     memcpy(out->raw_serial, out->title_id, strlen(out->title_id) + 1);
     out->source = SIGIL_SOURCE_BINARY;

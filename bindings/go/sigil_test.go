@@ -1032,6 +1032,24 @@ func TestExtractReadsTheN64FieldsStandaloneEmulatorsNameSavesBy(t *testing.T) {
 	}
 }
 
+func TestExtractReadsTheDreamcastHeaderTitleBesideASharedProductNumber(t *testing.T) {
+	disc := make([]byte, 0x8000)
+	copy(disc, "SEGA SEGAKATANA SEGA ENTERPRISES")
+	copy(disc[0x40:], "T7005D  50")
+	copy(disc[0x80:], "STREET FIGHTER ALPHA3"+strings.Repeat(" ", 107))
+	path := filepath.Join(t.TempDir(), "game.cdi")
+	if err := os.WriteFile(path, disc, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Extract(path, PlatformAuto, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.TitleID != "T7005D  50" || r.HeaderTitle != "STREET FIGHTER ALPHA3" {
+		t.Errorf("result = %+v", r)
+	}
+}
+
 func TestAStoredN64ResultFindsAndNamesGopher64Saves(t *testing.T) {
 	sum := sha256.Sum256(n64Rom())
 	sha := strings.ToUpper(hex.EncodeToString(sum[:]))

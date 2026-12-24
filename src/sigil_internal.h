@@ -398,6 +398,11 @@ int sigil_extract_segacd(const sigil_io *io, const char *filename_hint,
  * no letter or digit, or doesn't fit `cap`. */
 int sigil_sega_product_field(const uint8_t *field, size_t field_len, char *out, size_t cap);
 
+/* A fixed-width title field from a Sega disc header, trimmed of trailing
+ * whitespace and then cut at its first NUL, into `out`; "" when what is
+ * left holds a byte that isn't printable ASCII or doesn't fit `cap`. */
+void sigil_sega_title_field(const uint8_t *field, size_t field_len, char *out, size_t cap);
+
 typedef struct {
     uint32_t state[4];
     uint64_t length;
@@ -808,7 +813,7 @@ void sigil_default_save_id(sigil_result *out);
 
 static inline void sigil_result_init(sigil_result *r) {
     memset(r, 0, sizeof(*r));
-    r->struct_version = SIGIL_RESULT_V5;
+    r->struct_version = SIGIL_RESULT_V6;
 }
 
 #endif

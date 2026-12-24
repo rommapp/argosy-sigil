@@ -24,6 +24,10 @@ disc's ([playlists](../identification.md#playlists)). A library that
 stored `title_id` gets the result back from `sigil_result_from_id`
 ([known ids](../identification.md#known-ids)).
 
+`header_title` is the header's game name, the 112 bytes at 0x60. Unrelated
+discs can share a product number, so `title_id` names a game together with
+it ([shared product numbers](../identification.md#shared-product-numbers)).
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |

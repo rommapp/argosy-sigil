@@ -63,6 +63,7 @@ SigilResult(
     n64_sha256: str,            # N64 only. The ROM's SHA-256 in .z64 byte order, uppercase.
     n64_gopher64_name: str,     # N64 only. The name Gopher64 puts before that hash.
     xbox_signature_key: str,    # Xbox only. The disc's key for the game's saves, in hex.
+    header_title: str,          # Dreamcast, Saturn, Sega CD. The game's name in the disc header.
 )
 ```
 
@@ -89,7 +90,8 @@ file older than the dump, or a wrong header key)
 `SigilKeysIncompatibleError`.
 
 Store `title_id`, `save_id`, `raw_serial`, `platform`, `features`,
-for N64 the three `n64_*` fields and for Xbox `xbox_signature_key`. Rebuild the result from them later, or
+for N64 the `n64_*` fields, for Xbox `xbox_signature_key`, and for Dreamcast, Saturn and Sega CD
+`header_title` ([shared product numbers](../identification.md#shared-product-numbers)). Rebuild the result from them later, or
 build one for a platform sigil cannot extract (Nintendo DS raises):
 
 ```python
@@ -108,6 +110,7 @@ sigil.SigilResult.persisted(
     n64_gopher64_name: str = "",
     xbox_signature_key: str = "",  # optional. The stored Xbox field; xbased's saves need it, and
                              #   saves locked to a console do to move to another.
+    header_title: str = "",  # optional. The stored disc header's name, kept with the result.
 ) -> SigilResult
 ```
 

@@ -128,6 +128,21 @@ def test_extract_reads_the_n64_fields_standalone_emulators_name_saves_by(tmp_pat
     assert result.n64_gopher64_name == "1080 SNOWBOARDING"
 
 
+def test_extract_reads_the_dreamcast_header_title_beside_a_shared_product_number(tmp_path):
+    disc = bytearray(0x8000)
+    disc[0:16] = b"SEGA SEGAKATANA "
+    disc[0x10:0x20] = b"SEGA ENTERPRISES"
+    disc[0x40:0x4A] = b"T7005D  50"
+    disc[0x80:0x100] = b"STREET FIGHTER ALPHA3".ljust(128)
+    path = tmp_path / "game.cdi"
+    path.write_bytes(bytes(disc))
+    result = sigil.extract(path)
+    assert result.title_id == "T7005D  50"
+    assert result.header_title == "STREET FIGHTER ALPHA3"
+    assert sigil.SigilResult.persisted("dreamcast", "T7005D  50", "T7005D  50", 0,
+                                       header_title="PLASMA SWORD").header_title == "PLASMA SWORD"
+
+
 def test_a_stored_n64_result_finds_the_standalone_saves(tmp_path):
     game = sigil.SigilResult.persisted("n64", "NTEA", "NTEA", 0, n64_header="1080 SNOWBOARDING",
                                        n64_md5="FA27089C425DBAB99F19245C5C997613",

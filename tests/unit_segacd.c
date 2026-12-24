@@ -82,6 +82,27 @@ int main(void) {
     expect_reject("SEGADISCSYSTEM", "GM              ", "blank product");
     expect_reject("SEGADISCSYSTEM", "GM G-60\x01" "5  -00  ", "a control byte in the product");
 
+    /* header_title is the overseas name at 0x150, or the domestic name at
+     * 0x120 when that is blank; a name that isn't ASCII gives "". */
+    static const struct { const char *domestic, *overseas, *want; } NAMES[] = {
+        { "SILPHEED", "SILPHEED", "SILPHEED" },
+        { "DOUBLE SWITCH", "", "DOUBLE SWITCH" },
+        { "\x83\x56\x83\x8b", "", "" },
+    };
+    for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+        uint8_t t[SECTOR];
+        write_header(t, "SEGADISCSYSTEM", "GM MK-4419 -00  ");
+        memset(t + 0x120, ' ', 96);
+        memcpy(t + 0x120, NAMES[i].domestic, strlen(NAMES[i].domestic));
+        memcpy(t + 0x150, NAMES[i].overseas, strlen(NAMES[i].overseas));
+        sigil_result h;
+        if (extract(t, SIGIL_PLATFORM_SEGACD, &h) != SIGIL_OK || strcmp(h.title_id, "MK-4419-00") != 0 ||
+            strcmp(h.header_title, NAMES[i].want) != 0) {
+            fprintf(stderr, "FAIL header title %zu: '%s'\n", i, h.header_title);
+            g_fails++;
+        }
+    }
+
     uint8_t s[SECTOR];
     write_header(s, "SEGADISCSYSTEM", "GM G-6005  -00  ");
     sigil_result r;

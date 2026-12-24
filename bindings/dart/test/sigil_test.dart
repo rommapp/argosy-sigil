@@ -672,6 +672,18 @@ void main() {
     expect(locateSaves(game, 'project64', '1080.z64', listing: listing).members.map((m) => m.path), [listing[2]]);
   });
 
+  test('extract reads the Dreamcast header title beside a shared product number', () {
+    final disc = Uint8List(0x8000);
+    disc.setAll(0, ascii.encode('SEGA SEGAKATANA SEGA ENTERPRISES'));
+    disc.setAll(0x40, ascii.encode('T7005D  50'));
+    disc.setAll(0x80, ascii.encode('STREET FIGHTER ALPHA3'.padRight(128)));
+    final path = '${tempDir().path}/game.cdi';
+    File(path).writeAsBytesSync(disc);
+    final r = extract(path);
+    expect(r.titleId, 'T7005D  50');
+    expect(r.headerTitle, 'STREET FIGHTER ALPHA3');
+  });
+
   test('a stored N64 result finds and names Gopher64 saves', () {
     const sha = 'E9E4D1B6C2F0A31A1D9F0B54A08C2B0E6F7D4C3B2A1908F7E6D5C4B3A2918070';
     final game = SigilResult.persisted(
