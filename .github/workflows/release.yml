@@ -201,10 +201,14 @@ jobs:
           path: sigil-*-android.aar
           if-no-files-found: error
 
+  # A build or wheel leg that fails, or never gets a runner (GitHub's free
+  # macOS arm64 runners can run out), leaves its package out of the draft
+  # rather than holding the release back; the job summary lists what the
+  # draft holds. The source tarball and the AAR must build.
   release:
     name: Draft GitHub release
     needs: [build, source, wheels, aar]
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && !cancelled() && needs.source.result == 'success' && needs.aar.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -227,6 +231,14 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+
+      - name: List what the draft holds
+        run: |
+          {
+            echo "Build legs: ${{ needs.build.result }}; wheel legs: ${{ needs.wheels.result }}"
+            echo
+            ls -1 dist | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: softprops/action-gh-release@v2
         with:

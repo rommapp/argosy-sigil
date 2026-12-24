@@ -127,8 +127,13 @@ GitHub release holding:
   submodules (libchdr and tiny-AES-c), so they don't build; use this
   tarball or `git clone --recurse-submodules`.
 
-The draft stays unpublished until a maintainer publishes it. A tag with a
-pre-release suffix drafts a pre-release. The same job pushes
+The draft stays unpublished until a maintainer publishes it. A C archive
+or wheel whose build fails, or never gets a runner (GitHub's free macOS
+arm64 runners can run out), is left out of the draft instead of holding it
+back; the job summary lists what the draft holds, so check it before
+publishing. The source tarball and the AAR must build for a draft to be
+made. A tag with a pre-release
+suffix drafts a pre-release. The same job pushes
 `bindings/go/<tag>` at the tagged commit, the tag Go reads the nested
 module's versions from.
 
