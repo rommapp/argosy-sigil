@@ -221,6 +221,11 @@ type Result struct {
 	GenesisRAMType  uint32
 	GenesisRAMStart uint32
 	GenesisRAMEnd   uint32
+	// Which disc of its set this is, counted from 1, and how many discs the
+	// set has, as the disc's header says; 0 when it doesn't say. Saturn and
+	// Dreamcast give both, GameCube and Wii the number alone.
+	DiscNumber uint32
+	DiscCount  uint32
 }
 
 // HasRTC reports whether the cart carries a real-time clock.
@@ -491,6 +496,8 @@ func resultOf(cresult *C.sigil_result) *Result {
 		GenesisRAMType:    uint32(cresult.genesis_ram_type),
 		GenesisRAMStart:   uint32(cresult.genesis_ram_start),
 		GenesisRAMEnd:     uint32(cresult.genesis_ram_end),
+		DiscNumber:        uint32(cresult.disc_number),
+		DiscCount:         uint32(cresult.disc_count),
 	}
 }
 

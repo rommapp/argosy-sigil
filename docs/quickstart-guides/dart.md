@@ -77,6 +77,8 @@ class SigilResult {
   final int genesisRamType;      // Genesis. The header's backup RAM type, bytes 0x1B2-0x1B3.
   final int genesisRamStart;     // Genesis. The backup RAM's first address.
   final int genesisRamEnd;       // Genesis. The backup RAM's last address.
+  final int discNumber;          // Which disc of its set, from 1, as the disc's header says; 0 if not.
+  final int discCount;           // How many discs the set has, as the header says; 0 if not.
 }
 ```
 

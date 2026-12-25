@@ -56,6 +56,12 @@ disc's ([playlists](../identification.md#playlists)). A playlist of
 discs can share a product number, so `title_id` names a game together with
 it ([shared product numbers](../identification.md#shared-product-numbers)).
 
+`disc_number` and `disc_count` come from the 5 bytes at 0x2B, after
+`GD-ROM`, `1/2` for the first of two discs (`ip_meta_t` in
+`core/reios/reios.h`, flyinghead/flycast at `b515623`), or are 0 when they
+read otherwise ([disc numbers](../identification.md#disc-numbers)).
+Resident Evil 2 (USA) (Disc 1) reads 1 of 2.
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |

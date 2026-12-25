@@ -11,7 +11,17 @@
  * last 'V' and trims what precedes it (CalcGameID in disc.c,
  * libretro/beetle-saturn-libretro at 0094b49); sigil does the same, and
  * trims the whole 16 bytes when there is no 'V'. The game's name is the 112
- * bytes at 0x60 (Cs2GetIP, Yabause/yabause at 7e38821). */
+ * bytes at 0x60, and the device information the 8 bytes at 0x38, `CD-1/2`
+ * for the first of two discs (Cs2GetIP, Yabause/yabause at 7e38821).
+ *
+ * Yabause takes the device information as a string and decodes nothing, and
+ * some discs spell it otherwise. Read from the local Redump set
+ * (docs/platforms/saturn.md, "Disc numbers"): spaces before it (BattleSport
+ * (USA) ` CD-1/1 `, NFL '97 (USA) (Rev A) `  CD-1/1`), a space for the
+ * hyphen (Contra - Legacy of War (USA) `CD 1/1  `), and a backslash for the
+ * slash (Ghen War (USA), Congo - The Movie (USA) `CD-1\1  `). Sigil reads
+ * those as the disc and count they spell, and nothing from any other
+ * spelling (Rise 2 - Resurrection (USA) `2CD-1/1 `). */
 
 #define SATURN_MAGIC       "SEGA SEGASATURN"
 #define SATURN_MAGIC_LEN   15
@@ -19,6 +29,22 @@
 #define SATURN_ID_LEN      SIGIL_SATURN_PRODUCT_LEN
 #define SATURN_TITLE_OFF   0x60
 #define SATURN_TITLE_LEN   112
+#define SATURN_DISC_OFF    0x38
+#define SATURN_DISC_LEN    8
+
+/* The device information's disc and count, in the spellings the comment
+ * above lists. */
+static void read_disc(const uint8_t info[SATURN_DISC_LEN], uint32_t *number, uint32_t *count) {
+    size_t i = 0;
+    while (i < SATURN_DISC_LEN && info[i] == ' ') i++;
+    if (i + 3 > SATURN_DISC_LEN || info[i] != 'C' || info[i + 1] != 'D' || (info[i + 2] != '-' && info[i + 2] != ' ')) {
+        return;
+    }
+    uint8_t field[SATURN_DISC_LEN];
+    size_t len = SATURN_DISC_LEN - i - 3;
+    for (size_t k = 0; k < len; k++) field[k] = info[i + 3 + k] == '\\' ? '/' : info[i + 3 + k];
+    sigil_sega_disc_field(field, len, number, count);
+}
 
 static size_t up_to_version(const uint8_t *field) {
     size_t len = 0;
@@ -51,6 +77,10 @@ int sigil_extract_saturn(const sigil_io *io, const char *filename_hint,
     uint8_t title[SATURN_TITLE_LEN];
     if (sigil_io_read_exact(io, SATURN_TITLE_OFF, title, sizeof(title)) == SIGIL_OK) {
         sigil_sega_title_field(title, sizeof(title), out->header_title, sizeof(out->header_title));
+    }
+    uint8_t disc[SATURN_DISC_LEN];
+    if (sigil_io_read_exact(io, SATURN_DISC_OFF, disc, sizeof(disc)) == SIGIL_OK) {
+        read_disc(disc, &out->disc_number, &out->disc_count);
     }
 
     memcpy(out->raw_serial, out->title_id, strlen(out->title_id) + 1);

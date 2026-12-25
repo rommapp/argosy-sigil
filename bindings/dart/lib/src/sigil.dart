@@ -175,6 +175,8 @@ SigilResult _resultOf(sigil_result r) => SigilResult(
         genesisRamType: r.genesis_ram_type,
         genesisRamStart: r.genesis_ram_start,
         genesisRamEnd: r.genesis_ram_end,
+        discNumber: r.disc_number,
+        discCount: r.disc_count,
       );
 
 /// The base name RetroArch names save files after; docs/save-units.md,

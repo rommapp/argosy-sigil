@@ -28,6 +28,25 @@ stored `title_id` gets the result back from `sigil_result_from_id`
 discs can share a product number, so `title_id` names a game together with
 it ([shared product numbers](../identification.md#shared-product-numbers)).
 
+### Disc numbers
+
+`disc_number` and `disc_count` come from the device information at 0x38,
+`CD-1/2` for the first of two discs (`Cs2GetIP`, Yabause/yabause at
+`7e38821`), or are 0 when it reads otherwise
+([disc numbers](../identification.md#disc-numbers)). Yabause decodes
+nothing in the field, and some discs spell it otherwise. Sigil reads these
+spellings, each seen on a disc:
+
+- spaces before it: BattleSport (USA) ` CD-1/1 `, NFL '97 (USA) (Rev A) `  CD-1/1`;
+- a space for the hyphen: Contra - Legacy of War (USA) `CD 1/1  `;
+- a backslash for the slash: Ghen War (USA) and Congo - The Movie - The Lost City of Zinj (USA) `CD-1\1  `.
+
+Anything else gives 0: Rise 2 - Resurrection (USA) writes `2CD-1/1 `. Of
+the 282 Saturn discs in the local Redump set, 281 give a number. Time Gal &
+Ninja Hayate (Japan) (Disc 1) reads 1 of 2, and Thunder Storm & Road
+Blaster (Japan) (Disc 1) (Thunder Storm) reads 2 of 2, its header and its
+name disagreeing.
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |

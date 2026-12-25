@@ -168,6 +168,8 @@ class SigilResult {
     this.genesisRamType = 0,
     this.genesisRamStart = 0,
     this.genesisRamEnd = 0,
+    this.discNumber = 0,
+    this.discCount = 0,
   });
 
   /// A result rebuilt from stored columns, or built for a platform that has
@@ -285,6 +287,14 @@ class SigilResult {
 
   /// Genesis only: the backup RAM's last address as the header writes it.
   final int genesisRamEnd;
+
+  /// Which disc of its set this is, counted from 1, as the disc's header
+  /// says; 0 when it doesn't say. Saturn, Dreamcast, GameCube and Wii.
+  final int discNumber;
+
+  /// How many discs the set has, as the disc's header says; 0 when it
+  /// doesn't say. Saturn and Dreamcast.
+  final int discCount;
 
   /// The cart carries a real-time clock.
   bool get hasRtc => features & featureRtc != 0;

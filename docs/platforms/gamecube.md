@@ -48,6 +48,12 @@ guessing from the name.
 
 The [Wii page](wii.md#identification) covers how sigil finds the disc header inside a `.wbfs` file.
 
+`disc_number` is the disc header's byte 6 plus one, as Dolphin counts it
+from 0 (`VolumeDisc::GetDiscNumber`, dolphin-emu/dolphin at `a6519f7`).
+The header gives no total, so `disc_count` stays 0
+([disc numbers](../identification.md#disc-numbers)). Resident Evil 4 (USA)
+(Disc 1) reads disc 1.
+
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |

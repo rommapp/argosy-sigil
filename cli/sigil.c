@@ -267,6 +267,8 @@ static void json_result(const sigil_result *r) {
     field_num("genesis_ram_type", r->genesis_ram_type, &first);
     field_num("genesis_ram_start", r->genesis_ram_start, &first);
     field_num("genesis_ram_end", r->genesis_ram_end, &first);
+    field_num("disc_number", r->disc_number, &first);
+    field_num("disc_count", r->disc_count, &first);
     putchar('}');
 }
 
@@ -854,6 +856,7 @@ static int identify_text(const cli_args *a) {
         printf("genesis_ram_type=%04x genesis_ram_start=%06x genesis_ram_end=%06x\n", r.genesis_ram_type,
                r.genesis_ram_start, r.genesis_ram_end);
     }
+    if (r.disc_number) printf("disc_number=%u disc_count=%u\n", r.disc_number, r.disc_count);
     return 0;
 }
 

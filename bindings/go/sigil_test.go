@@ -1036,6 +1036,7 @@ func TestExtractReadsTheN64FieldsStandaloneEmulatorsNameSavesBy(t *testing.T) {
 func TestExtractReadsTheDreamcastHeaderTitleBesideASharedProductNumber(t *testing.T) {
 	disc := make([]byte, 0x8000)
 	copy(disc, "SEGA SEGAKATANA SEGA ENTERPRISES")
+	copy(disc[0x20:], "6E63 GD-ROM2/2  ")
 	copy(disc[0x40:], "T7005D  50")
 	copy(disc[0x80:], "STREET FIGHTER ALPHA3"+strings.Repeat(" ", 107))
 	path := filepath.Join(t.TempDir(), "game.cdi")
@@ -1046,7 +1047,7 @@ func TestExtractReadsTheDreamcastHeaderTitleBesideASharedProductNumber(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.TitleID != "T7005D  50" || r.HeaderTitle != "STREET FIGHTER ALPHA3" {
+	if r.TitleID != "T7005D  50" || r.HeaderTitle != "STREET FIGHTER ALPHA3" || r.DiscNumber != 2 || r.DiscCount != 2 {
 		t.Errorf("result = %+v", r)
 	}
 }

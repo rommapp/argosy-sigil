@@ -85,6 +85,25 @@ static int expect_title(uint8_t *buf, size_t len, const char *name, const char *
     return 0;
 }
 
+/* The 5 bytes at 0x2B, after "GD-ROM", give the disc's place in its set, or
+ * nothing when they don't read as `<n>/<m>` with n from 1 to m. */
+static int expect_disc(uint8_t *buf, size_t len, const char field[5], uint32_t number, uint32_t count,
+                       const char *label) {
+    memset(buf, 0, len);
+    write_ip_bin(buf, 0, (const uint8_t *)"T1205N    ");
+    memcpy(buf + 0x20, "6E63 GD-ROM", 11);
+    memcpy(buf + 0x2B, field, 5);
+    mem_ctx ctx = { buf, len };
+    sigil_io io = { mem_read, mem_size, NULL, &ctx };
+    sigil_result r;
+    int rc = sigil_extract_from_io(&io, "game.chd", SIGIL_PLATFORM_DREAMCAST, NULL, &r);
+    if (rc != SIGIL_OK || r.disc_number != number || r.disc_count != count) {
+        fprintf(stderr, "FAIL disc %s: rc=%d disc %u of %u\n", label, rc, r.disc_number, r.disc_count);
+        return 1;
+    }
+    return 0;
+}
+
 int main(void) {
     size_t len = (TRACK3_LBA + 4) * SECTOR;
     uint8_t *buf = (uint8_t *)malloc(len);
@@ -127,6 +146,14 @@ int main(void) {
     if (expect_title(buf, len, "PLASMA SWORD", "PLASMA SWORD", "header title") ||
         expect_title(buf, len, "STREET FIGHTER ALPHA3", "STREET FIGHTER ALPHA3", "header title, same product") ||
         expect_title(buf, len, "\x83\x51\x81\x5B\x83\x80", "", "header title not ASCII")) {
+        free(buf);
+        return 1;
+    }
+
+    if (expect_disc(buf, len, "1/2  ", 1, 2, "first of two") || expect_disc(buf, len, "2/2  ", 2, 2, "second of two") ||
+        expect_disc(buf, len, "1/1  ", 1, 1, "one disc") || expect_disc(buf, len, "3/2  ", 0, 0, "past the count") ||
+        expect_disc(buf, len, "0/1  ", 0, 0, "disc zero") || expect_disc(buf, len, "     ", 0, 0, "blank") ||
+        expect_disc(buf, len, "1-2  ", 0, 0, "no slash")) {
         free(buf);
         return 1;
     }

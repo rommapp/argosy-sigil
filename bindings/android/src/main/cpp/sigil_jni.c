@@ -74,9 +74,10 @@ static void load_result_class(JNIEnv *env) {
     if (!g_result_class) return;
     /* SigilResult(titleId, rawSerial, saveId, platformSlug, source, usage, experimental, features, switchContentType,
      *             titleVersion, n64Header, n64Md5, n64Md5N64, n64Goodname, n64Sha256, n64Gopher64Name,
-     *             xboxSignatureKey, headerTitle, genesisRamType, genesisRamStart, genesisRamEnd) */
+     *             xboxSignatureKey, headerTitle, genesisRamType, genesisRamStart, genesisRamEnd, discNumber,
+     *             discCount) */
     g_result_ctor = find_method(env, g_result_class, "<init>",
-        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIZIIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJJ)V");
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIZIIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJJII)V");
 }
 
 static jclass g_list_class = NULL;
@@ -367,7 +368,8 @@ static jobject new_result(JNIEnv *env, const sigil_result *r) {
                              (jint)r->switch_content_type,
                              (jlong)r->title_version,
                              jheader, jmd5, jmd5_n64, jgoodname, jsha256, jgopher64, jxbox, jtitle_h,
-                             (jlong)r->genesis_ram_type, (jlong)r->genesis_ram_start, (jlong)r->genesis_ram_end);
+                             (jlong)r->genesis_ram_type, (jlong)r->genesis_ram_start, (jlong)r->genesis_ram_end,
+                             (jint)r->disc_number, (jint)r->disc_count);
 }
 
 /* The path, platform and options an extract call passes, held until

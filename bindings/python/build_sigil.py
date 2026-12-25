@@ -138,6 +138,8 @@ typedef struct {
     uint32_t       genesis_ram_type;
     uint32_t       genesis_ram_start;
     uint32_t       genesis_ram_end;
+    uint32_t       disc_number;
+    uint32_t       disc_count;
 } sigil_result;
 
 typedef struct {

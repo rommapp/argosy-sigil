@@ -47,6 +47,12 @@ says how it finds the id and where its `save_id` diverges.
 - `header_title` is the game's name as a Dreamcast, Saturn or Sega CD disc
   header spells it, from `SIGIL_RESULT_V6`; see
   [Shared product numbers](#shared-product-numbers).
+- `genesis_ram_type`, `genesis_ram_start` and `genesis_ram_end` are a Mega
+  Drive ROM header's backup RAM entry, from `SIGIL_RESULT_V7`; see
+  [genesis](platforms/genesis.md#identification).
+- `disc_number` and `disc_count` say which disc of a set this is and how
+  many discs the set has, from `SIGIL_RESULT_V7`; see
+  [Disc numbers](#disc-numbers).
 
 Persist `save_id`, `raw_serial` and `usage` alongside `title_id` on your
 game record once you extract them. `title_id` doesn't change, and
@@ -79,6 +85,30 @@ at 0x120. A record that has to be unique per game, such as one a library
 matches a moved file back to, keys on both. `save_id` stays the product
 number, as the emulators name their files: flycast's per-game VMU for
 two discs sharing a number is one file.
+
+### Disc numbers
+
+A multi-disc game's saves belong to one file, and the file name is a poor
+guide to which disc a file is. `disc_number` (counted from 1) and
+`disc_count` come from the disc's own header, never from its name, and are
+0 when the header doesn't say:
+
+| Platform | Header field | Gives |
+|---|---|---|
+| Saturn | IP.BIN device information at 0x38, `CD-1/2` (`Cs2GetIP` in `yabause/src/cs2.c`, Yabause/yabause at `7e38821`) | number and count |
+| Dreamcast | IP.BIN at 0x2B, after `GD-ROM`, `1/2` (`ip_meta_t.disk_num` in `core/reios/reios.h`, flyinghead/flycast at `b515623`) | number and count |
+| GameCube, Wii | disc header byte 6, counted from 0 (`VolumeDisc::GetDiscNumber` in `Source/Core/DiscIO/VolumeDisc.cpp`, dolphin-emu/dolphin at `a6519f7`) | number only |
+| everything else | none read | neither |
+
+A Saturn or Dreamcast field that doesn't read as `<n>/<m>`, or gives a
+number of 0 or past the count, gives neither. A Wii WAD is no disc and gives
+neither. The header is the disc's own claim and can disagree with the name:
+Thunder Storm & Road Blaster (Japan) "(Disc 1) (Thunder Storm)" says
+`CD-2/2`. PlayStation and PlayStation 2 discs carry no number, and sigil
+doesn't infer one from the serials of a set.
+
+In a playlist, `sigil_extract_discs` reads each disc's own header, so each
+result carries that disc's number.
 
 ## What `usage` means for `save_id`
 

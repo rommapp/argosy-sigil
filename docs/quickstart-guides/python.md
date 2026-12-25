@@ -67,6 +67,8 @@ SigilResult(
     genesis_ram_type: int,      # Genesis. The header's backup RAM type, bytes 0x1B2-0x1B3.
     genesis_ram_start: int,     # Genesis. The backup RAM's first address.
     genesis_ram_end: int,       # Genesis. The backup RAM's last address.
+    disc_number: int,           # Which disc of its set, from 1, as the disc's header says; 0 if not.
+    disc_count: int,            # How many discs the set has, as the header says; 0 if not.
 )
 ```
 

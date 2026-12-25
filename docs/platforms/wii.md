@@ -78,6 +78,12 @@ ASCII code, and `save_id` is `<category>/<code>` in lowercase with
 `Wii/title/<category>/<code>/data` and the category is not fixed. Discs
 use the same shape, so a consumer's Wii root is `Wii/title` for both.
 
+A disc's `disc_number` is its header's byte 6 plus one, as for GameCube
+(`VolumeDisc::GetDiscNumber`, dolphin-emu/dolphin at `a6519f7`), with no
+`disc_count`; a WAD gives neither
+([disc numbers](../identification.md#disc-numbers)). No multi-disc Wii set
+has been checked.
+
 ## Save formats
 
 Dolphin keeps a Wii save as the folder `Wii/title/<category>/<code>/data/`

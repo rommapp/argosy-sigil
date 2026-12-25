@@ -931,6 +931,12 @@ final class sigil_result extends ffi.Struct {
 
   @ffi.Uint32()
   external int genesis_ram_end;
+
+  @ffi.Uint32()
+  external int disc_number;
+
+  @ffi.Uint32()
+  external int disc_count;
 }
 
 final class sigil_io extends ffi.Struct {

@@ -136,6 +136,8 @@ _RESULT_FIELDS = {
     "genesis ram type": ("genesisRamType", "genesis_ram_type", "GenesisRAMType", "final int genesisRamType;"),
     "genesis ram start": ("genesisRamStart", "genesis_ram_start", "GenesisRAMStart", "final int genesisRamStart;"),
     "genesis ram end": ("genesisRamEnd", "genesis_ram_end", "GenesisRAMEnd", "final int genesisRamEnd;"),
+    "disc number": ("discNumber", "disc_number", "DiscNumber", "final int discNumber;"),
+    "disc count": ("discCount", "disc_count", "DiscCount", "final int discCount;"),
 }
 
 _UNIT_FIELDS = {

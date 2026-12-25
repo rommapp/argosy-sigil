@@ -26,6 +26,14 @@ version keep restoring ([sync.md](docs/sync.md)).
   it; pass the extract result in the save request. Other carts, and 32X,
   Master System and Game Gear, refuse ([genesis](docs/platforms/genesis.md#pizza-boy-sc)).
   Units already on servers are unchanged.
+- `disc_number` and `disc_count` on the result (`SIGIL_RESULT_V7`): which
+  disc of a set this is, counted from 1, and how many discs the set has,
+  as the disc's own header says. Saturn and Dreamcast give both, GameCube
+  and Wii discs the number alone, and both are 0 elsewhere or when the
+  header doesn't say ([disc numbers](docs/identification.md#disc-numbers)).
+  Every binding carries them (`disc_number` and `disc_count` in Python,
+  `DiscNumber` and `DiscCount` in Go, `discNumber` and `discCount` in
+  Kotlin and Dart).
 
 ## 2.1.2
 

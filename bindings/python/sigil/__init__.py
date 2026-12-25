@@ -339,6 +339,8 @@ class SigilResult:
     genesis_ram_type: int = 0  # Genesis: the ROM header's backup RAM type, bytes 0x1B2-0x1B3; 0 without one
     genesis_ram_start: int = 0  # Genesis: the backup RAM's first address as the header writes it
     genesis_ram_end: int = 0  # Genesis: the backup RAM's last address as the header writes it
+    disc_number: int = 0  # which disc of its set, from 1, as the disc's header says; 0 when it doesn't say
+    disc_count: int = 0  # how many discs the set has, as the disc's header says; 0 when it doesn't say
 
     @property
     def has_rtc(self) -> bool:
@@ -722,6 +724,8 @@ def _result_of(result) -> SigilResult:
         genesis_ram_type=int(result.genesis_ram_type),
         genesis_ram_start=int(result.genesis_ram_start),
         genesis_ram_end=int(result.genesis_ram_end),
+        disc_number=int(result.disc_number),
+        disc_count=int(result.disc_count),
     )
 
 

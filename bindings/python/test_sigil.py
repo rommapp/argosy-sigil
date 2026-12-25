@@ -132,6 +132,7 @@ def test_extract_reads_the_dreamcast_header_title_beside_a_shared_product_number
     disc = bytearray(0x8000)
     disc[0:16] = b"SEGA SEGAKATANA "
     disc[0x10:0x20] = b"SEGA ENTERPRISES"
+    disc[0x20:0x30] = b"6E63 GD-ROM2/2  "
     disc[0x40:0x4A] = b"T7005D  50"
     disc[0x80:0x100] = b"STREET FIGHTER ALPHA3".ljust(128)
     path = tmp_path / "game.cdi"
@@ -139,6 +140,7 @@ def test_extract_reads_the_dreamcast_header_title_beside_a_shared_product_number
     result = sigil.extract(path)
     assert result.title_id == "T7005D  50"
     assert result.header_title == "STREET FIGHTER ALPHA3"
+    assert (result.disc_number, result.disc_count) == (2, 2)
     assert sigil.SigilResult.persisted("dreamcast", "T7005D  50", "T7005D  50", 0,
                                        header_title="PLASMA SWORD").header_title == "PLASMA SWORD"
 

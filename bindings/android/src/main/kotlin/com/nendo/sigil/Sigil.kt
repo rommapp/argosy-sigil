@@ -24,6 +24,10 @@ package com.nendo.sigil
  * @property genesisRamStart Genesis only: the backup RAM's first address as the header writes it.
  * @property genesisRamEnd Genesis only: the backup RAM's last address as the header writes it.
  * Pizza Boy SC keeps a save in a form these decide; pass the result to its collect and restore.
+ * @property discNumber Which disc of its set this is, counted from 1, as the disc's header says; 0 when
+ * it doesn't say. Saturn, Dreamcast, GameCube and Wii.
+ * @property discCount How many discs the set has, as the disc's header says; 0 when it doesn't say.
+ * Saturn and Dreamcast.
  */
 data class SigilResult(
     val titleId: String,
@@ -46,7 +50,9 @@ data class SigilResult(
     val headerTitle: String = "",
     val genesisRamType: Long = 0,
     val genesisRamStart: Long = 0,
-    val genesisRamEnd: Long = 0
+    val genesisRamEnd: Long = 0,
+    val discNumber: Int = 0,
+    val discCount: Int = 0
 ) {
     /** The fields one platform has, in the order the native side reads them. */
     internal val platformFields: Array<String>

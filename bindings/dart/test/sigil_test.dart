@@ -697,6 +697,7 @@ void main() {
   test('extract reads the Dreamcast header title beside a shared product number', () {
     final disc = Uint8List(0x8000);
     disc.setAll(0, ascii.encode('SEGA SEGAKATANA SEGA ENTERPRISES'));
+    disc.setAll(0x20, ascii.encode('6E63 GD-ROM2/2  '));
     disc.setAll(0x40, ascii.encode('T7005D  50'));
     disc.setAll(0x80, ascii.encode('STREET FIGHTER ALPHA3'.padRight(128)));
     final path = '${tempDir().path}/game.cdi';
@@ -704,6 +705,7 @@ void main() {
     final r = extract(path);
     expect(r.titleId, 'T7005D  50');
     expect(r.headerTitle, 'STREET FIGHTER ALPHA3');
+    expect([r.discNumber, r.discCount], [2, 2]);
   });
 
   test('a stored N64 result finds and names Gopher64 saves', () {

@@ -6,7 +6,9 @@
  * number at 0x40 padded with trailing spaces. Flycast names per-game VMU
  * files after that product number, so it is the save identity. The software
  * name follows at 0x80, 128 bytes (ip_meta_t in core/reios/reios.h,
- * flyinghead/flycast at 6c97987). */
+ * flyinghead/flycast at 6c97987). The disc's number in its set is the 5
+ * bytes at 0x2B, after "GD-ROM" at 0x25, written `1/2` (disk_type and
+ * disk_num in ip_meta_t, flyinghead/flycast at b515623). */
 
 #define DC_MAGIC         "SEGA SEGAKATANA"
 #define DC_MAGIC_LEN     15
@@ -14,6 +16,8 @@
 #define DC_PRODUCT_LEN   10
 #define DC_TITLE_OFF     0x80
 #define DC_TITLE_LEN     128
+#define DC_DISC_OFF      0x2B
+#define DC_DISC_LEN      5
 #define DC_SECTOR        SIGIL_ISO_SECTOR_SIZE
 #define DC_CHUNK_SECTORS 8
 
@@ -91,6 +95,29 @@ void sigil_sega_title_field(const uint8_t *field, size_t field_len, char *out, s
     out[len] = '\0';
 }
 
+static size_t disc_digits(const uint8_t *field, size_t len, uint32_t *value) {
+    size_t i = 0;
+    *value = 0;
+    while (i < len && i < 3 && field[i] >= '0' && field[i] <= '9') *value = *value * 10 + (uint32_t)(field[i++] - '0');
+    return i;
+}
+
+void sigil_sega_disc_field(const uint8_t *field, size_t field_len, uint32_t *number, uint32_t *count) {
+    *number = 0;
+    *count = 0;
+    uint32_t n = 0, m = 0;
+    size_t i = disc_digits(field, field_len, &n);
+    if (!i || i >= field_len || field[i] != '/') return;
+    size_t j = disc_digits(field + i + 1, field_len - i - 1, &m);
+    if (!j) return;
+    for (size_t k = i + 1 + j; k < field_len; k++) {
+        if (field[k] != ' ' && field[k] != '\0') return;
+    }
+    if (n < 1 || n > m) return;
+    *number = n;
+    *count = m;
+}
+
 /* Copies the sector holding IP.BIN into `out_sector`. The first candidate is
  * offset 0, which covers a bare data track (.gdi track03, an unwrapped ISO);
  * beyond that the magic is searched on sector boundaries, because in a CHD the
@@ -132,6 +159,7 @@ int sigil_extract_dreamcast(const sigil_io *io, const char *filename_hint,
     rc = sigil_sega_product_field(sector + DC_PRODUCT_OFF, DC_PRODUCT_LEN, out->title_id, sizeof(out->title_id));
     if (rc != SIGIL_OK) return rc;
     sigil_sega_title_field(sector + DC_TITLE_OFF, DC_TITLE_LEN, out->header_title, sizeof(out->header_title));
+    sigil_sega_disc_field(sector + DC_DISC_OFF, DC_DISC_LEN, &out->disc_number, &out->disc_count);
 
     memcpy(out->raw_serial, out->title_id, strlen(out->title_id) + 1);
     out->source = SIGIL_SOURCE_BINARY;

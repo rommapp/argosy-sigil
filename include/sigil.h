@@ -283,6 +283,14 @@ typedef struct {
     uint32_t       genesis_ram_type;
     uint32_t       genesis_ram_start;
     uint32_t       genesis_ram_end;
+    /* Which disc of a set this is, counted from 1, and how many discs the set
+     * has, as the disc's own header says (struct_version >= SIGIL_RESULT_V7);
+     * 0 when it doesn't say. Never read from the file name. Saturn and
+     * Dreamcast give both; GameCube and Wii discs give the number alone;
+     * other platforms give neither. A header can disagree with the file
+     * name (docs/identification.md, "Disc numbers"). */
+    uint32_t       disc_number;
+    uint32_t       disc_count;
 } sigil_result;
 
 typedef struct sigil_io sigil_io;

@@ -191,6 +191,39 @@ int main(void) {
         }
     }
 
+    /* Byte 6 of the disc header is the disc's number from 0, in an ISO and in
+     * the header copy an RVZ carries; the header gives no total. A name
+     * found only in the file name gives no number. */
+    struct { const char *name; size_t header; uint8_t byte; uint32_t number; } discs[] = {
+        { "game.iso", 0, 0, 1 }, { "game.iso", 0, 1, 2 }, { "game.rvz", RVZ_HEADER_OFF, 1, 2 },
+    };
+    for (size_t i = 0; i < sizeof(discs) / sizeof(discs[0]); i++) {
+        memset(buf, 0, sizeof(buf));
+        if (discs[i].header) memcpy(buf, "RVZ\x01", 4);
+        memcpy(buf + discs[i].header, "GM4E", 4);
+        buf[discs[i].header + 6] = discs[i].byte;
+        write_be32(buf + discs[i].header + GC_MAGIC_OFF, GC_MAGIC);
+        mem_ctx ctx = { buf, sizeof(buf) };
+        sigil_io io = { mem_read, mem_size, NULL, &ctx };
+        sigil_result r;
+        if (sigil_extract_from_io(&io, discs[i].name, SIGIL_PLATFORM_GAMECUBE, NULL, &r) != SIGIL_OK ||
+            r.disc_number != discs[i].number || r.disc_count != 0) {
+            fprintf(stderr, "FAIL disc number %zu: disc %u of %u\n", i, r.disc_number, r.disc_count);
+            return 1;
+        }
+    }
+    memset(buf, 0, sizeof(buf));
+    {
+        mem_ctx ctx = { buf, sizeof(buf) };
+        sigil_io io = { mem_read, mem_size, NULL, &ctx };
+        sigil_result r;
+        if (sigil_extract_from_io(&io, "Animal Crossing [GAFE].iso", SIGIL_PLATFORM_GAMECUBE, NULL, &r) != SIGIL_OK ||
+            r.disc_number != 0) {
+            fprintf(stderr, "FAIL a file name gave disc number %u\n", r.disc_number);
+            return 1;
+        }
+    }
+
     printf("ok unit_gamecube\n");
     return 0;
 }

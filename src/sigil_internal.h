@@ -405,6 +405,12 @@ int sigil_sega_product_field(const uint8_t *field, size_t field_len, char *out, 
  * left holds a byte that isn't printable ASCII or doesn't fit `cap`. */
 void sigil_sega_title_field(const uint8_t *field, size_t field_len, char *out, size_t cap);
 
+/* A Sega disc header's place in its set, written `<n>/<m>` with up to 3
+ * digits each and then spaces or NULs to the end of the field: `n` into
+ * `*number` and `m` into `*count`. Both 0 when the field holds anything
+ * else, or n is 0 or past m. */
+void sigil_sega_disc_field(const uint8_t *field, size_t field_len, uint32_t *number, uint32_t *count);
+
 typedef struct {
     uint32_t state[4];
     uint64_t length;

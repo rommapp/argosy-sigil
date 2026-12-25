@@ -70,6 +70,8 @@ SigilResult(
     genesisRamType: Long,                 // Genesis. The header's backup RAM type, bytes 0x1B2-0x1B3.
     genesisRamStart: Long,                // Genesis. The backup RAM's first address.
     genesisRamEnd: Long,                  // Genesis. The backup RAM's last address.
+    discNumber: Int,                      // Which disc of its set, from 1, as the disc's header says; 0 if not.
+    discCount: Int,                       // How many discs the set has, as the header says; 0 if not.
 )
 ```
 

@@ -59,7 +59,38 @@ static void expect_reject(const char *magic, const char id[16], const char *labe
     }
 }
 
+/* The device information at 0x38 gives the disc's place in its set, or
+ * nothing when it doesn't read as `CD-<n>/<m>` with n from 1 to m. */
+static void expect_disc(const char info[8], uint32_t number, uint32_t count, const char *label) {
+    uint8_t s[SECTOR];
+    write_ip_bin(s, "SEGA SEGASATURN ", "T-20702G  V1.000");
+    memcpy(s + 0x38, info, 8);
+    sigil_result r;
+    int rc = extract(s, SIGIL_PLATFORM_SATURN, &r);
+    if (rc != SIGIL_OK || r.disc_number != number || r.disc_count != count || strcmp(r.title_id, "T-20702G") != 0) {
+        fprintf(stderr, "FAIL disc %s: rc=%d disc %u of %u\n", label, rc, r.disc_number, r.disc_count);
+        g_fails++;
+    }
+}
+
 int main(void) {
+    expect_disc("CD-1/2  ", 1, 2, "first of two");
+    expect_disc("CD-2/2  ", 2, 2, "second of two");
+    expect_disc("CD-1/1  ", 1, 1, "one disc");
+    expect_disc("CD-10/12", 10, 12, "two digits");
+    expect_disc("CD-3/2  ", 0, 0, "number past the count");
+    expect_disc("CD-0/2  ", 0, 0, "disc zero");
+    expect_disc("CD-1/   ", 0, 0, "no count");
+    expect_disc("CD-1/2 X", 0, 0, "trailing text");
+    expect_disc("GD-1/2  ", 0, 0, "not CD-");
+    expect_disc(" CD-1/1 ", 1, 1, "a space before (BattleSport)");
+    expect_disc("  CD-1/1", 1, 1, "two spaces before (NFL '97)");
+    expect_disc("CD 1/1  ", 1, 1, "a space for the hyphen (Contra)");
+    expect_disc("CD-1\\1  ", 1, 1, "a backslash (Ghen War)");
+    expect_disc("2CD-1/1 ", 0, 0, "a digit before (Rise 2)");
+    expect_disc("CD_1/1  ", 0, 0, "another mark for the hyphen");
+    expect_disc("\0\0\0\0\0\0\0\0", 0, 0, "blank");
+
     if (sigil_platform_from_slug("saturn") != SIGIL_PLATFORM_SATURN
         || strcmp(sigil_platform_to_slug(SIGIL_PLATFORM_SATURN), "saturn") != 0) {
         fprintf(stderr, "FAIL slug: saturn does not round trip\n");

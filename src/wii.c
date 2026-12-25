@@ -7,6 +7,10 @@
 
 #define WII_MAGIC_OFF 0x18
 #define GC_MAGIC_OFF  0x1C
+/* The disc's number in its set, counted from 0; the header gives no total
+ * (VolumeDisc::GetDiscNumber in Source/Core/DiscIO/VolumeDisc.cpp,
+ * dolphin-emu/dolphin at a6519f7, for GameCube and Wii discs alike). */
+#define DISC_NUMBER_OFF 6
 
 #define WBFS_HD_SEC_SZ_S_OFF 8
 
@@ -183,6 +187,10 @@ int sigil_extract_nintendo_disc(const sigil_io *io, sigil_platform platform,
 
     rc = extract_gameid(io, id_off, out->raw_serial, out->title_id);
     if (rc != SIGIL_OK) return rc;
+    uint8_t number;
+    if (sigil_io_read_exact(io, id_off + DISC_NUMBER_OFF, &number, 1) == SIGIL_OK) {
+        out->disc_number = (uint32_t)number + 1;
+    }
 
     out->platform = platform;
     if (platform == SIGIL_PLATFORM_WII) {

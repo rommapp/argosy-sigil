@@ -121,6 +121,8 @@ back in `--claimed` is the same bytes.
 | `genesis_ram_type` | number | Genesis: the header's backup RAM type, the bytes at `0x1B2` and `0x1B3`; 0 without a RAM entry ([genesis](platforms/genesis.md#identification)). |
 | `genesis_ram_start` | number | Genesis: the backup RAM's first address as the header writes it. |
 | `genesis_ram_end` | number | Genesis: the backup RAM's last address as the header writes it. |
+| `disc_number` | number | Which disc of its set this is, counted from 1, as the disc's header says; 0 when it doesn't say ([disc numbers](identification.md#disc-numbers)). |
+| `disc_count` | number | How many discs the set has, as the disc's header says; 0 when it doesn't say. |
 
 ### resolve
 

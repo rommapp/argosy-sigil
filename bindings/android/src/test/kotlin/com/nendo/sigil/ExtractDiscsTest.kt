@@ -41,6 +41,20 @@ class ExtractDiscsTest {
     }
 
     @Test
+    fun eachSaturnDiscOfASetSaysWhichItIs() {
+        for (number in 1..2) {
+            val disc = ByteArray(2048)
+            "SEGA SEGASATURN SEGA ENTERPRISEST-20702G  V1.000".toByteArray().copyInto(disc)
+            "CD-$number/2  ".toByteArray().copyInto(disc, 0x38)
+            tmp.newFile("Time Gal (Disc $number).iso").writeBytes(disc)
+        }
+        val playlist = tmp.newFile("Time Gal.m3u")
+        playlist.writeText("Time Gal (Disc 1).iso\nTime Gal (Disc 2).iso\n")
+        val discs = Sigil.extractDiscs(playlist.path, "saturn")
+        assertEquals(listOf(1 to 2, 2 to 2), discs.map { it.discNumber to it.discCount })
+    }
+
+    @Test
     fun aKnownSaturnIdIsTakenAsWritten() {
         assertEquals("T-17701G", Sigil.resultFromId("saturn", "T-17701G").saveId)
     }

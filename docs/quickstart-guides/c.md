@@ -84,6 +84,8 @@ typedef struct {
     uint32_t genesis_ram_type;    /* Genesis (V7). The header's backup RAM type, bytes 0x1B2-0x1B3. */
     uint32_t genesis_ram_start;   /* Genesis (V7). The backup RAM's first address. */
     uint32_t genesis_ram_end;     /* Genesis (V7). The backup RAM's last address. */
+    uint32_t disc_number;         /* V7. Which disc of its set, from 1, as the disc's header says; 0 if not. */
+    uint32_t disc_count;          /* V7. How many discs the set has, as the header says; 0 if not. */
 } sigil_result;
 ```
 
