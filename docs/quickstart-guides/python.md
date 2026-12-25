@@ -64,6 +64,9 @@ SigilResult(
     n64_gopher64_name: str,     # N64 only. The name Gopher64 puts before that hash.
     xbox_signature_key: str,    # Xbox only. The disc's key for the game's saves, in hex.
     header_title: str,          # Dreamcast, Saturn, Sega CD. The game's name in the disc header.
+    genesis_ram_type: int,      # Genesis. The header's backup RAM type, bytes 0x1B2-0x1B3.
+    genesis_ram_start: int,     # Genesis. The backup RAM's first address.
+    genesis_ram_end: int,       # Genesis. The backup RAM's last address.
 )
 ```
 
@@ -91,7 +94,8 @@ file older than the dump, or a wrong header key)
 
 Store `title_id`, `save_id`, `raw_serial`, `platform`, `features`,
 for N64 the `n64_*` fields, for Xbox `xbox_signature_key`, and for Dreamcast, Saturn and Sega CD
-`header_title` ([shared product numbers](../identification.md#shared-product-numbers)). Rebuild the result from them later, or
+`header_title` ([shared product numbers](../identification.md#shared-product-numbers)), and for Genesis the `genesis_ram_*`
+fields Pizza Boy SC's saves need ([genesis](../platforms/genesis.md#pizza-boy-sc)). Rebuild the result from them later, or
 build one for a platform sigil cannot extract (Nintendo DS raises):
 
 ```python
@@ -111,6 +115,9 @@ sigil.SigilResult.persisted(
     xbox_signature_key: str = "",  # optional. The stored Xbox field; xbased's saves need it, and
                              #   saves locked to a console do to move to another.
     header_title: str = "",  # optional. The stored disc header's name, kept with the result.
+    genesis_ram_type: int = 0,   # optional. The stored Genesis backup RAM entry, kept with the result.
+    genesis_ram_start: int = 0,
+    genesis_ram_end: int = 0,
 ) -> SigilResult
 ```
 

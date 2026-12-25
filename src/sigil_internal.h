@@ -391,6 +391,8 @@ int sigil_extract_saturn(const sigil_io *io, const char *filename_hint,
                          const sigil_options *opts, sigil_result *out);
 int sigil_extract_segacd(const sigil_io *io, const char *filename_hint,
                          const sigil_options *opts, sigil_result *out);
+int sigil_extract_genesis(const sigil_io *io, const char *filename_hint,
+                          const sigil_options *opts, sigil_result *out);
 
 /* A fixed-width ASCII product field from a Sega disc header, trimmed of
  * trailing whitespace and then cut at its first NUL. SIGIL_ERR_NOT_FOUND
@@ -813,7 +815,7 @@ void sigil_default_save_id(sigil_result *out);
 
 static inline void sigil_result_init(sigil_result *r) {
     memset(r, 0, sizeof(*r));
-    r->struct_version = SIGIL_RESULT_V6;
+    r->struct_version = SIGIL_RESULT_V7;
 }
 
 #endif

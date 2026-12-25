@@ -74,6 +74,9 @@ class SigilResult {
   final String n64Gopher64Name;  // N64 only. The name Gopher64 puts before that hash.
   final String xboxSignatureKey; // Xbox only. The disc's key for the game's saves, in hex.
   final String headerTitle;      // Dreamcast, Saturn, Sega CD. The game's name in the disc header.
+  final int genesisRamType;      // Genesis. The header's backup RAM type, bytes 0x1B2-0x1B3.
+  final int genesisRamStart;     // Genesis. The backup RAM's first address.
+  final int genesisRamEnd;       // Genesis. The backup RAM's last address.
 }
 ```
 
@@ -101,7 +104,8 @@ the content (a key file older than the dump, or a wrong header key)
 
 Store `titleId`, `saveId`, `rawSerial`, `platformSlug`, `features`, for
 N64 the `n64*` fields, for Xbox `xboxSignatureKey`, and for Dreamcast, Saturn and Sega CD
-`headerTitle` ([shared product numbers](../identification.md#shared-product-numbers)). Rebuild the result from them later, or build
+`headerTitle` ([shared product numbers](../identification.md#shared-product-numbers)), and for Genesis the `genesisRam*` fields
+Pizza Boy SC's saves need ([genesis](../platforms/genesis.md#pizza-boy-sc)). Rebuild the result from them later, or build
 one for a platform sigil cannot extract (Nintendo DS throws):
 
 ```dart
@@ -121,6 +125,9 @@ SigilResult.persisted({
   String xboxSignatureKey = '',  // optional. The stored Xbox field; xbased's saves need it, and
                                  //   saves locked to a console do to move to another.
   String headerTitle = '',       // optional. The stored disc header's name, kept with the result.
+  int genesisRamType = 0,        // optional. The stored Genesis backup RAM entry, kept with the result.
+  int genesisRamStart = 0,
+  int genesisRamEnd = 0,
 })
 ```
 

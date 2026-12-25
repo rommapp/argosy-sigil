@@ -118,6 +118,9 @@ back in `--claimed` is the same bytes.
 | `n64_gopher64_name` | string | N64: the name Gopher64 puts before that hash in a save's file name. |
 | `xbox_signature_key` | string | Xbox: the disc's key for the game's saves, in hex ([xbox](platforms/xbox.md#signatures)). |
 | `header_title` | string | Dreamcast, Saturn, Sega CD: the game's name as the disc header spells it ([identification](identification.md#shared-product-numbers)). |
+| `genesis_ram_type` | number | Genesis: the header's backup RAM type, the bytes at `0x1B2` and `0x1B3`; 0 without a RAM entry ([genesis](platforms/genesis.md#identification)). |
+| `genesis_ram_start` | number | Genesis: the backup RAM's first address as the header writes it. |
+| `genesis_ram_end` | number | Genesis: the backup RAM's last address as the header writes it. |
 
 ### resolve
 

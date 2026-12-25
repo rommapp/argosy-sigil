@@ -131,6 +131,7 @@ set(SIGIL_SOURCES
     src/dreamcast.c
     src/saturn.c
     src/segacd.c
+    src/genesis.c
     src/xbox.c
     src/xbox_seal.c
     src/xdvdfs.c

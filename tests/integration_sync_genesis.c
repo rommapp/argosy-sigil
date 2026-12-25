@@ -268,6 +268,100 @@ static void check_picodrive_fill(const char *id, const char *content, const char
     free(own);
 }
 
+/* Shining Force (USA)'s ROM header: 8-bit RAM on the odd addresses,
+ * 0x200001-0x203FFF (`52 41 F8 20 00 20 00 01 00 20 3F FF` at 0x1B0). */
+#define SF_CONTENT "Shining Force (USA).md"
+#define SF_SAV     "Shining Force (USA).sav"
+#define SF_SRM     "Shining Force (USA).srm"
+
+static void make_pizza(game *g, mem_root *root) {
+    make_game(g, root, "genesis", "pizzaboysc_standalone", SF_CONTENT);
+    g->result.struct_version = SIGIL_RESULT_V7;
+    g->result.platform = SIGIL_PLATFORM_GENESIS;
+    g->result.genesis_ram_type = 0xF820u;
+    g->result.genesis_ram_start = 0x200001u;
+    g->result.genesis_ram_end = 0x203FFFu;
+}
+
+static sigil_sync_result *pizza_collect(mem_root *root) {
+    game g;
+    make_pizza(&g, root);
+    sigil_sync_result *r = NULL;
+    if (sigil_collect(&g.req, &r) != SIGIL_OK) {
+        sigil_sync_result_free(r);
+        return NULL;
+    }
+    return r;
+}
+
+static bool pizza_restore(mem_root *root, const uint8_t *unit, size_t len) {
+    game g;
+    make_pizza(&g, root);
+    sigil_sync_result *w = NULL;
+    int rc = sigil_restore(&g.req, unit, len, &w);
+    sigil_sync_result_free(w);
+    return rc == SIGIL_OK;
+}
+
+/* Pizza Boy's save from nothing collects to the spread file Genesis Plus GX
+ * loaded it from; Genesis Plus GX's save from nothing restores to the packed
+ * file Pizza Boy loaded it from; and the save Pizza Boy wrote after loading
+ * that restores for Genesis Plus GX at Genesis Plus GX's trimmed length,
+ * collecting to one identity in both. */
+static void check_pizzaboy(void) {
+    if (!have("pizzaboy-sf-scratch", "pizzaboy-sf-spread-by-hand", NULL) ||
+        !have("pizzaboy-sf-gpgx-scratch", "pizzaboy-sf-packed-by-hand", "pizzaboy-sf-after-gpgx")) {
+        return;
+    }
+    size_t own_len = 0, spread_len = 0, gpgx_len = 0, packed_len = 0, after_len = 0;
+    uint8_t *own = corpus_sample(&g_genesis, "genesis", "pizzaboy-sf-scratch", NULL, &own_len);
+    uint8_t *spread = corpus_sample(&g_genesis, "genesis", "pizzaboy-sf-spread-by-hand", NULL, &spread_len);
+    uint8_t *gpgx = corpus_sample(&g_genesis, "genesis", "pizzaboy-sf-gpgx-scratch", NULL, &gpgx_len);
+    uint8_t *packed = corpus_sample(&g_genesis, "genesis", "pizzaboy-sf-packed-by-hand", NULL, &packed_len);
+    uint8_t *after = corpus_sample(&g_genesis, "genesis", "pizzaboy-sf-after-gpgx", NULL, &after_len);
+    mem_root a = {0}, b = {0}, c = {0}, d = {0}, e = {0};
+    sigil_sync_result *r1 = NULL, *r2 = NULL, *r3 = NULL, *r4 = NULL;
+    mem_file *f = NULL;
+    if (own && spread) {
+        root_put(&a, SF_SAV, own, own_len);
+        r1 = pizza_collect(&a);
+        if (!r1 || r1->len != spread_len || memcmp(r1->data, spread, spread_len) != 0) {
+            fail("pizzaboy-sf-scratch", "collects to the spread file Genesis Plus GX loaded");
+        }
+    }
+    if (gpgx && packed) {
+        root_put(&b, SF_SRM, gpgx, gpgx_len);
+        r2 = collect(&b, "genesis", "genesis_plus_gx", SF_CONTENT);
+        if (!r2 || !pizza_restore(&c, r2->data, r2->len) || !(f = root_find(&c, SF_SAV)) || f->len != packed_len ||
+            memcmp(f->data, packed, packed_len) != 0) {
+            fail("pizzaboy-sf-gpgx-scratch", "restores for Pizza Boy to the packed file it loaded");
+        }
+    }
+    if (after) {
+        root_put(&d, SF_SAV, after, after_len);
+        r3 = pizza_collect(&d);
+        if (!r3 || !restore(&e, "genesis", "genesis_plus_gx", SF_CONTENT, r3->data, r3->len) ||
+            !(f = root_find(&e, SF_SRM)) || f->len != gpgx_len || !(r4 = collect(&e, "genesis", "genesis_plus_gx", SF_CONTENT)) ||
+            strcmp(r4->identity_hash, r3->identity_hash) != 0) {
+            fail("pizzaboy-sf-after-gpgx", "restores for Genesis Plus GX at its trimmed length, with one identity");
+        }
+    }
+    sigil_sync_result_free(r1);
+    sigil_sync_result_free(r2);
+    sigil_sync_result_free(r3);
+    sigil_sync_result_free(r4);
+    root_free(&a);
+    root_free(&b);
+    root_free(&c);
+    root_free(&d);
+    root_free(&e);
+    free(own);
+    free(spread);
+    free(gpgx);
+    free(packed);
+    free(after);
+}
+
 int main(void) {
     char path[1024];
     if (corpus_platform_path("genesis", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_genesis) != 0) {
@@ -306,6 +400,7 @@ int main(void) {
     check_picodrive_alone("36-great-holes-picodrive-second",
                           "Golf Magazine Presents - 36 Great Holes Starring Fred Couples (Europe).32x",
                           "Golf Magazine Presents - 36 Great Holes Starring Fred Couples (Europe).srm");
+    check_pizzaboy();
     corpus_free(&g_genesis);
     if (!g_ran) {
         fprintf(stderr, "SKIP: no genesis samples present\n");

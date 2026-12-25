@@ -34,7 +34,7 @@ save folder; sigil never searches the drive.
 | Wii | [wii](wii.md) | `wii` | yes | synced |
 | Wii U | [wiiu](wiiu.md) | `wiiu` | yes | synced |
 | Switch | [switch](switch.md) | `switch` | yes | synced |
-| Mega Drive, 32X, Master System, Game Gear | [genesis](genesis.md) | `genesis`, `32x`, `sms`, `gamegear` | no | synced |
+| Mega Drive, 32X, Master System, Game Gear | [genesis](genesis.md) | `genesis`, `32x`, `sms`, `gamegear` | header facts (Mega Drive) | synced |
 | Sega CD | [segacd](segacd.md) | `segacd` | yes | synced |
 | Saturn | [saturn](saturn.md) | `saturn` | yes | synced |
 | Dreamcast | [dreamcast](dreamcast.md) | `dreamcast` | yes | synced |
@@ -92,6 +92,7 @@ section, fails `bindings/python/test_docs.py`.
 | `vbam_standalone` | [gb](gb.md) | VBA-M | standalone |
 | `sameboy_standalone` | [gb](gb.md) | SameBoy | standalone |
 | `gearboy_standalone` | [gb](gb.md) | Gearboy | standalone |
+| `pizzaboysc_standalone` | [genesis](genesis.md) | Pizza Boy SC | standalone |
 | `gpsp` | [gba](gba.md) | gpSP | libretro core |
 | `bsnes` | [snes](snes.md) | bsnes | libretro core |
 | `genesis_plus_gx` | [segacd](segacd.md) | Genesis Plus GX, Sega CD games | libretro core |
@@ -193,6 +194,7 @@ value, and the default is the first listed.
 | `vba_next` | `{stem}.srm`, 136 KiB: SRAM or flash at 0, an EEPROM at 128 KiB (GBA) | | yes |
 | `gpsp` | `{stem}.srm`, 128 KiB: the save chip's bytes, then 0xFF (GBA) | | yes |
 | `mgba_standalone`, `vbam_standalone`, `sameboy_standalone`, `gearboy_standalone` | `{stem}.sav`: the RAM, the clock appended on a clock cart. GBA on `mgba_standalone`: the save at its own size, then mGBA's 16-byte clock on a clock cart, at 8 KiB for an EEPROM | | yes |
+| `pizzaboysc_standalone` | `{stem}.sav`: Mega Drive 8-bit RAM on the odd addresses packed, the RAM's own bytes at the size the ROM header gives, 0xFF past a shorter save; other carts and other systems refuse ([genesis](genesis.md#pizza-boy-sc)) | | yes |
 | `bsnes` | `{stem}.srm`, `{stem}.rtc`, `{stem}.psr` | | located only |
 | `genesis_plus_gx` | Sega CD: `scd_U.brm`, `scd_E.brm` or `scd_J.brm` by the disc's region, and `{cart_size}_cart.brm` | `genesis_plus_gx_system_bram=per game`: `{stem}.brm`; `genesis_plus_gx_cart_bram=per game`: `{stem}_{cart_size}_cart.brm`; `genesis_plus_gx_region_detect` picks the region file | on the client; yes per game |
 | `mednafen_psx_hw`, `mednafen_psx` | `{stem}.srm` | `*_use_mednafen_memcard0_method=mednafen`: `{stem}.{left_index}.mcr`, and `{stem}.{right_index}.mcr` with `*_enable_memcard1=enabled`; `*_shared_memory_cards=enabled`: `mednafen_psx_libretro_shared.{index}.mcr` (shared). `*` is `beetle_psx_hw` or `beetle_psx` | yes; on the client when shared |

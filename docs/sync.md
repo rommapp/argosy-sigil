@@ -50,7 +50,7 @@ back in `unowned` for the client to claim
 | GBA | the save chip's bytes at the chip's size; a zip of `save.sram` and `clock.rtc` when an emulator kept the clock | [gba](platforms/gba.md#sync) |
 | N64 | the one save type the game uses as its neutral member alone (`eeprom`, `pak1` to `pak4`, `sram`, `flash`), or a zip of the types it uses under those names, whichever emulator wrote them | [n64](platforms/n64.md#sync) |
 | DS | the raw save, without DeSmuME's footer | [nds](platforms/nds.md#sync) |
-| Mega Drive, 32X, Master System, Game Gear | the cart's save RAM as the emulator's file holds it | [genesis](platforms/genesis.md#sync) |
+| Mega Drive, 32X, Master System, Game Gear | the cart's save RAM as the emulator's file holds it; Pizza Boy SC's packed file spread to the odd offsets | [genesis](platforms/genesis.md#sync) |
 | CD-i | the player's 8 KiB NVRAM | [cdi](platforms/cdi.md#sync) |
 | Xbox | a zip of the game's `UDATA` and `TDATA` folders off the hard disk's E:, signed as a retail console signs them, a signature locked to the console under a key of zeros | [xbox](platforms/xbox.md#sync) |
 

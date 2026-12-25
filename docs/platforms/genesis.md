@@ -1,25 +1,42 @@
 # Mega Drive / Genesis, 32X, Master System and Game Gear
 
 Status: synced
-sigil names a cartridge's save through the libretro default row, `{stem}.srm`, which covers genesis_plus_gx and picodrive, and collect and restore carry it between the two cores. It has no extractor for these systems.
+sigil names a cartridge's save through the libretro default row, `{stem}.srm`, which covers genesis_plus_gx and picodrive, and collect and restore carry it between the two cores. `pizzaboysc_standalone` carries Pizza Boy SC's packed Mega Drive saves. The Mega Drive extractor reads the ROM header's backup RAM entry; there is none for 32X, Master System or Game Gear.
 
 ## Identification
 
-The platform table has no Genesis, 32X, Master System or Game Gear slug, and carts carry no title id
-sigil reads. The emulator names the save after the content file (see
-[Identification](../identification.md)). Sync takes the platform by its
-slug: `genesis`, `32x` (or `sega32`), `sms` (or `mastersystem`) and
-`gamegear` (or `gg`).
+Carts carry no title id sigil reads, and the emulator names the save after
+the content file (see [Identification](../identification.md)). On Mega Drive
+(`genesis`: `.md`, `.gen`, or any file with the platform named), extraction
+reads the ROM header's backup RAM entry, which Pizza Boy SC's saves need:
+`genesis_ram_type` is the two bytes at `0x1B2`, `genesis_ram_start` and
+`genesis_ram_end` the big-endian addresses at `0x1B4` and `0x1B8`, all 0 when
+the header holds no `RA` at `0x1B0` (genesis_plus_gx `core/cart_hw/sram.c`
+`sram_init` at `a7985a9`; picodrive `pico/cart.c` `PicoCartDetect` at
+`733c711`, where bit `0x40` of `0x1B3` marks an EEPROM; BlastEm `romdb.c`
+`read_ram_header` at `3d3f23d70170`, where `0x1B2 & 0x18` is `0x18` for RAM
+on the odd addresses, `0x10` the even ones, `0x00` both). A ROM holds `SEGA`
+at `0x100`; genesis_plus_gx takes a file without it whose size is an odd
+number of 512-byte blocks for an interleaved `.smd` dump (`core/loadrom.c`
+`load_rom`, lines 673-688), so sigil refuses any file without it with
+`SIGIL_ERR_UNSUPPORTED_FORMAT`. A zipped ROM is read inside its zip; a `.7z`
+is refused the same way.
+
+Sync takes the platform by its slug: `genesis`, `32x` (or `sega32`), `sms`
+(or `mastersystem`) and `gamegear` (or `gg`).
 
 ## Save layouts
 
 | Layout | Files (role, option) | Shared | Verified |
 |---|---|---|---|
 | default | `{stem}.srm` primary; `{stem}.rtc` rtc | | emulator source, emulator run |
+| `pizzaboysc_standalone` | `{stem}.sav` primary | | real files, emulator run |
 
-There is no Genesis-specific row. The `genesis_plus_gx` row is limited to
-`segacd`, so a cartridge loaded in genesis_plus_gx falls back to the
-default row, as does picodrive (see [Save units](../save-units.md)).
+genesis_plus_gx and picodrive have no cartridge row. The `genesis_plus_gx`
+row is limited to `segacd`, so a cartridge loaded in genesis_plus_gx falls
+back to the default row, as does picodrive (see
+[Save units](../save-units.md)). Pizza Boy SC's row is in
+[Pizza Boy SC](#pizza-boy-sc).
 
 ## Save formats
 
@@ -129,9 +146,50 @@ one: collect gives no unit, and restore writes over it without a conflict. A
 RAM of `0x00` is a save. A blank unit already on a server still restores,
 with an empty `identity_hash`.
 
+## Pizza Boy SC
+
+Pizza Boy SC publishes no source, so its form rests on real files
+(`tests/fixtures/saves/genesis/manifest.tsv`, `pizzaboy-sf-*`): Shining Force
+(USA), whose header gives 8-bit RAM on the odd addresses from `0x200001` to
+`0x203FFF`, saved by Pizza Boy SC Basic 1.2.21 on Android. Pizza Boy writes
+`{stem}.sav` in its save folder (`Android/data/it.dbtecno.pizzaboyscbasic/files/save`
+by default; the player can pick another) beside `{stem}.sav.backup`, its own
+copy, which isn't part of the save. It creates an empty `{stem}.sav` when a
+game starts.
+
+The file holds the RAM's own bytes packed, as many as the header's range
+holds (8,192 for Shining Force), `0x00` where the game never wrote. The unit
+stays the form above:
+
+- Collect spreads the file: byte n goes to offset 2n+1, `0xFF` on the even
+  offsets. Genesis Plus GX loaded Pizza Boy's save spread this way and showed
+  its character. An empty file holds no save.
+- Restore packs the unit's odd offsets to the header's size, `0xFF` past the
+  end of a shorter unit, so the game reads what it read in genesis_plus_gx.
+  Pizza Boy loaded a genesis_plus_gx save packed this way, continued it, and
+  kept the `0xFF` padding when it saved.
+
+A save Pizza Boy starts from nothing has `0x00` where genesis_plus_gx has
+`0xFF` in RAM the game never wrote (Shining Force's last byte), so it has an
+identity of its own, as a save picodrive starts does. A save that came from
+genesis_plus_gx keeps its identity through Pizza Boy. Restore drops the
+unit's even offsets, which an odd-address cart can't read: picodrive's
+`0x00` there doesn't come back.
+
+The conversion needs the cart's header: pass the result `sigil_extract`
+gives for the ROM (`SIGIL_RESULT_V7`) in the save request. Without one,
+collect and restore refuse with `SIGIL_ERR_INVALID_ARG`. They refuse with
+`SIGIL_ERR_UNSUPPORTED_FORMAT`, naming `{stem}.sav` in `problem`, for a cart
+no real file has shown: RAM on the even addresses, 16-bit RAM, an EEPROM, no
+RAM entry, a range that doesn't start on a 64 KiB boundary or that is wider
+than genesis_plus_gx's 64 KiB window, and every 32X, Master System and Game
+Gear cart. A `{stem}.sav` of another size than the header's is one sigil
+can't place, and both refuse it the same way, leaving it as it is.
+
 ## Open items
 
-- No Genesis, 32X, Master System or Game Gear platform slug or extractor.
+- No 32X, Master System or Game Gear platform slug or extractor; the Mega Drive extractor reads only the backup RAM entry.
+- Pizza Boy SC: only Mega Drive 8-bit RAM on the odd addresses has a real file. Even-address and 16-bit RAM, EEPROM carts, and Master System and Game Gear saves refuse until one shows their form. Pizza Boy didn't save Sonic 3 & Knuckles, whose header has no RAM entry, while genesis_plus_gx does.
 - Restore for picodrive on Mega Drive and 32X doesn't write picodrive's own file, since only the ROM header and `carthw.cfg` give its size. Into an empty folder or next to a file shorter than the save it writes the RAM as it came, without the `0xFF` padding; next to a genesis_plus_gx file that holds the save, the padding stops at that file's length; and the file can be longer than picodrive's RAM, of which picodrive reads its own size.
 - Master System and Game Gear carts with a serial EEPROM (93C46) save only in genesis_plus_gx; picodrive has no EEPROM for them.
 - Master System and Game Gear carts on the Codemasters mapper that switch on their 8 KiB of cart RAM, Ernie Els Golf among them, save it in genesis_plus_gx (`core/cart_hw/sms_cart.c` `mapper_16k_w`, lines 1474-1482 at `a7985a9`), while picodrive maps that RAM into its video RAM, outside its save (`pico/sms.c` `write_bank_codem`, lines 720-723 at `733c711`). Restore still writes picodrive's 32 KiB file, which the game doesn't read there, so the save doesn't reach the game in picodrive.

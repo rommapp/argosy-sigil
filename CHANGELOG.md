@@ -7,6 +7,26 @@ them; a patch fixes behaviour without changing any of them. Every binding
 releases in lockstep with the C library, and units collected by an older
 version keep restoring ([sync.md](docs/sync.md)).
 
+## Unreleased
+
+### Added
+
+- `SIGIL_PLATFORM_GENESIS` (`genesis`): extraction reads a Mega Drive ROM
+  header's backup RAM entry into `SIGIL_RESULT_V7`'s `genesis_ram_type`,
+  `genesis_ram_start` and `genesis_ram_end`. `.md` and `.gen` name the
+  platform; a file without `SEGA` at 0x100, an interleaved `.smd` among
+  them, is refused. Every binding sets V7 and carries the fields
+  (`genesis_ram_*` in Python, `GenesisRAM*` in Go, `genesisRam*` in Kotlin
+  and Dart), and `persisted` takes them. The struct grows by the fields: a
+  C caller that allocates `sigil_result` itself and sets V7 needs the new
+  header; V6 and older keep working as before.
+- The `pizzaboysc_standalone` layout, `{stem}.sav`: Pizza Boy SC's Mega Drive
+  saves of 8-bit RAM on the odd addresses, which it keeps packed. Collect
+  spreads them into the unit genesis_plus_gx's saves make, and restore packs
+  it; pass the extract result in the save request. Other carts, and 32X,
+  Master System and Game Gear, refuse ([genesis](docs/platforms/genesis.md#pizza-boy-sc)).
+  Units already on servers are unchanged.
+
 ## 2.1.2
 
 ### Fixed

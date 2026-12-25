@@ -49,6 +49,7 @@ const (
 	PlatformGBA       Platform = C.SIGIL_PLATFORM_GBA
 	PlatformSaturn    Platform = C.SIGIL_PLATFORM_SATURN
 	PlatformSegaCD    Platform = C.SIGIL_PLATFORM_SEGACD
+	PlatformGenesis   Platform = C.SIGIL_PLATFORM_GENESIS
 )
 
 // FeatureRTC marks a cart with a real-time clock; a libretro frontend
@@ -213,6 +214,13 @@ type Result struct {
 	// spells it. Unrelated discs can share a product number; TitleID with
 	// HeaderTitle tells them apart.
 	HeaderTitle string
+	// Genesis only: the ROM header's backup RAM entry as it is written, the
+	// type (the bytes at 0x1B2 and 0x1B3) and the first and last addresses;
+	// 0 when the header has no RAM entry. Pizza Boy SC keeps a save in a
+	// form these decide; pass the result to its collect and restore.
+	GenesisRAMType  uint32
+	GenesisRAMStart uint32
+	GenesisRAMEnd   uint32
 }
 
 // HasRTC reports whether the cart carries a real-time clock.
@@ -336,7 +344,7 @@ func Extract(path string, platform Platform, opts *Options) (*Result, error) {
 	defer release()
 
 	var cresult C.sigil_result
-	cresult.struct_version = C.SIGIL_RESULT_V6
+	cresult.struct_version = C.SIGIL_RESULT_V7
 	rc := C.sigil_extract_from_path(cpath, C.sigil_platform(platform), coptions, &cresult)
 	if err := errFromCode(rc); err != nil {
 		return nil, err
@@ -453,7 +461,7 @@ func ResultFromID(platform Platform, gameID string) (*Result, error) {
 	defer C.free(unsafe.Pointer(cid))
 
 	var cresult C.sigil_result
-	cresult.struct_version = C.SIGIL_RESULT_V6
+	cresult.struct_version = C.SIGIL_RESULT_V7
 	if err := errFromCode(C.sigil_result_from_id(C.sigil_platform(platform), cid, &cresult)); err != nil {
 		return nil, err
 	}
@@ -480,6 +488,9 @@ func resultOf(cresult *C.sigil_result) *Result {
 		N64Gopher64Name:   C.GoString(&cresult.n64_gopher64_name[0]),
 		XboxSignatureKey:  C.GoString(&cresult.xbox_signature_key[0]),
 		HeaderTitle:       C.GoString(&cresult.header_title[0]),
+		GenesisRAMType:    uint32(cresult.genesis_ram_type),
+		GenesisRAMStart:   uint32(cresult.genesis_ram_start),
+		GenesisRAMEnd:     uint32(cresult.genesis_ram_end),
 	}
 }
 
@@ -889,7 +900,7 @@ func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core,
 		creq.profile = a.str(profile)
 	}
 	cresult := (*C.sigil_result)(a.alloc(C.sizeof_sigil_result))
-	cresult.struct_version = C.SIGIL_RESULT_V6
+	cresult.struct_version = C.SIGIL_RESULT_V7
 	cresult.features = C.uint32_t(game.Features)
 	cresult.platform = C.sigil_platform(game.Platform)
 	copyChars(cresult.title_id[:], game.TitleID)
@@ -902,6 +913,9 @@ func fillSaveRequest(a *cAllocs, creq *C.sigil_save_request, game *Result, core,
 	copyChars(cresult.n64_gopher64_name[:], game.N64Gopher64Name)
 	copyChars(cresult.xbox_signature_key[:], game.XboxSignatureKey)
 	copyChars(cresult.header_title[:], game.HeaderTitle)
+	cresult.genesis_ram_type = C.uint32_t(game.GenesisRAMType)
+	cresult.genesis_ram_start = C.uint32_t(game.GenesisRAMStart)
+	cresult.genesis_ram_end = C.uint32_t(game.GenesisRAMEnd)
 
 	creq.struct_version = C.SIGIL_SAVE_REQUEST_V1
 	creq.layout = a.str(core)

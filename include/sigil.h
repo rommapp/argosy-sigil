@@ -34,6 +34,7 @@ extern "C" {
 #define SIGIL_RESULT_V4   4u
 #define SIGIL_RESULT_V5   5u
 #define SIGIL_RESULT_V6   6u
+#define SIGIL_RESULT_V7   7u
 #define SIGIL_SAVE_REQUEST_V1 1u
 #define SIGIL_SAVE_UNIT_V1    1u
 #define SIGIL_CARD_LISTING_V1 1u
@@ -129,7 +130,12 @@ typedef enum {
     /* raw_serial is the disc header's type and product field as it is
      * spelled (`GM G-6005  -00`); title_id is that product field without
      * its spaces (`G-6005-00`). */
-    SIGIL_PLATFORM_SEGACD
+    SIGIL_PLATFORM_SEGACD,
+    /* Mega Drive / Genesis carts. Saves key on the content file's stem;
+     * extraction reads the ROM header only for its backup RAM entry
+     * (genesis_ram_type, genesis_ram_start, genesis_ram_end). title_id and
+     * save_id stay empty. */
+    SIGIL_PLATFORM_GENESIS
 } sigil_platform;
 
 /* Cart facts read from the ROM header that change what a save unit holds.
@@ -267,6 +273,16 @@ typedef struct {
      * doesn't tell games apart on these platforms; title_id with
      * header_title does (docs/identification.md). */
     char           header_title[129];
+    /* Genesis only (struct_version >= SIGIL_RESULT_V7); 0 elsewhere, and 0
+     * on a cart whose header has no backup RAM entry ("RA" at 0x1B0). The
+     * entry as the header writes it: genesis_ram_type is the two bytes at
+     * 0x1B2 (0x1B2 << 8 | 0x1B3), genesis_ram_start and genesis_ram_end the
+     * big-endian addresses at 0x1B4 and 0x1B8. Some emulators keep a save
+     * in a form that depends on it (docs/platforms/genesis.md), so pass the
+     * result in the save request. */
+    uint32_t       genesis_ram_type;
+    uint32_t       genesis_ram_start;
+    uint32_t       genesis_ram_end;
 } sigil_result;
 
 typedef struct sigil_io sigil_io;

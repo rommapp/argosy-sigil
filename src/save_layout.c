@@ -724,6 +724,10 @@ static const sigil_layout LAYOUTS[] = {
     ROW("vbam_standalone", NULL, SAV_MEMBERS),
     ROW("sameboy_standalone", NULL, SAV_MEMBERS),
     ROW("gearboy_standalone", NULL, SAV_MEMBERS),
+    /* Pizza Boy SC writes {stem}.sav in its save folder, beside its own
+     * {stem}.sav.backup, which isn't part of the save (real files:
+     * tests/fixtures/saves/genesis/manifest.tsv, pizzaboy-sf-*). */
+    ROW("pizzaboysc_standalone", NULL, SAV_MEMBERS),
     ROW("gpsp", NULL, SRM_ONLY_MEMBERS),
     ROW("bsnes", "snes", BSNES_SNES_MEMBERS),
     ROW_REGION("genesis_plus_gx", "segacd", GPGX_SEGACD_MEMBERS, GPGX_SEGACD_SHARED, "genesis_plus_gx_region_detect"),

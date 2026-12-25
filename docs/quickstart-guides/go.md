@@ -82,6 +82,9 @@ type Result struct {
     N64Gopher64Name   string             // N64 only. The name Gopher64 puts before that hash.
     XboxSignatureKey  string             // Xbox only. The disc's key for the game's saves, in hex.
     HeaderTitle       string             // Dreamcast, Saturn, Sega CD. The game's name in the disc header.
+    GenesisRAMType    uint32             // Genesis. The header's backup RAM type, bytes 0x1B2-0x1B3.
+    GenesisRAMStart   uint32             // Genesis. The backup RAM's first address.
+    GenesisRAMEnd     uint32             // Genesis. The backup RAM's last address.
 }
 ```
 
@@ -109,7 +112,8 @@ file older than the dump, or a wrong header key)
 
 Store `TitleID`, `SaveID`, `RawSerial`, `PlatformSlug`, `Features`,
 for N64 the `N64*` fields, for Xbox `XboxSignatureKey`, and for Dreamcast, Saturn and Sega CD
-`HeaderTitle` ([shared product numbers](../identification.md#shared-product-numbers)). Rebuild the result from them later, or
+`HeaderTitle` ([shared product numbers](../identification.md#shared-product-numbers)), and for Genesis the `GenesisRAM*` fields
+Pizza Boy SC's saves need ([genesis](../platforms/genesis.md#pizza-boy-sc)). Rebuild the result from them later, or
 build one for a platform sigil cannot extract (Nintendo DS returns an error):
 
 ```go

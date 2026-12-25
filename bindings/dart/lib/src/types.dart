@@ -165,6 +165,9 @@ class SigilResult {
     this.n64Gopher64Name = '',
     this.xboxSignatureKey = '',
     this.headerTitle = '',
+    this.genesisRamType = 0,
+    this.genesisRamStart = 0,
+    this.genesisRamEnd = 0,
   });
 
   /// A result rebuilt from stored columns, or built for a platform that has
@@ -172,7 +175,8 @@ class SigilResult {
   /// pcsx_rearmed's per-disc cards, which follow the boot file as written;
   /// the `n64*` fields name the standalone N64 emulators' saves and
   /// [xboxSignatureKey] signs Xbox ones. [headerTitle] tells apart Dreamcast,
-  /// Saturn and Sega CD discs that share a product number.
+  /// Saturn and Sega CD discs that share a product number. The `genesisRam*`
+  /// fields give a Genesis cart's backup RAM, which Pizza Boy SC's saves need.
   factory SigilResult.persisted({
     required String platformSlug,
     required String titleId,
@@ -187,6 +191,9 @@ class SigilResult {
     String n64Gopher64Name = '',
     String xboxSignatureKey = '',
     String headerTitle = '',
+    int genesisRamType = 0,
+    int genesisRamStart = 0,
+    int genesisRamEnd = 0,
   }) =>
       SigilResult(
         titleId: titleId,
@@ -207,6 +214,9 @@ class SigilResult {
         n64Gopher64Name: n64Gopher64Name,
         xboxSignatureKey: xboxSignatureKey,
         headerTitle: headerTitle,
+        genesisRamType: genesisRamType,
+        genesisRamStart: genesisRamStart,
+        genesisRamEnd: genesisRamEnd,
       );
 
   /// The game's id. A Switch update or DLC gives the id of its game; "" on
@@ -264,6 +274,17 @@ class SigilResult {
   /// it. Unrelated discs can share a product number; [titleId] with
   /// [headerTitle] tells them apart.
   final String headerTitle;
+
+  /// Genesis only: the ROM header's backup RAM type, the bytes at 0x1B2 and
+  /// 0x1B3; 0 when the header has no RAM entry. Pizza Boy SC keeps a save in
+  /// a form it decides; pass the result to its collect and restore.
+  final int genesisRamType;
+
+  /// Genesis only: the backup RAM's first address as the header writes it.
+  final int genesisRamStart;
+
+  /// Genesis only: the backup RAM's last address as the header writes it.
+  final int genesisRamEnd;
 
   /// The cart carries a real-time clock.
   bool get hasRtc => features & featureRtc != 0;

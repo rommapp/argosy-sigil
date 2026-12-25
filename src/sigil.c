@@ -42,6 +42,7 @@ static const platform_slug PLATFORM_SLUGS[] = {
     { SIGIL_PLATFORM_GBA,      "gba"      },
     { SIGIL_PLATFORM_SATURN,   "saturn"   },
     { SIGIL_PLATFORM_SEGACD,   "segacd"   },
+    { SIGIL_PLATFORM_GENESIS,  "genesis"  },
 };
 static const size_t PLATFORM_SLUG_COUNT = sizeof(PLATFORM_SLUGS) / sizeof(PLATFORM_SLUGS[0]);
 
@@ -183,13 +184,15 @@ static sigil_platform sniff_from_extension(const char *filename) {
     if (strcmp(ext, "v64") == 0)   return SIGIL_PLATFORM_N64;
     if (strcmp(ext, "n64") == 0)   return SIGIL_PLATFORM_N64;
     if (strcmp(ext, "gba") == 0)   return SIGIL_PLATFORM_GBA;
+    if (strcmp(ext, "md") == 0)    return SIGIL_PLATFORM_GENESIS;
+    if (strcmp(ext, "gen") == 0)   return SIGIL_PLATFORM_GENESIS;
 
     /* `Game.xiso.iso` is a real convention in Xbox sets, and the trailing
      * `.iso` alone would throw away what the name already states. */
     if (sigil_ends_with_nocase(filename, ".xiso.iso")) return SIGIL_PLATFORM_XBOX;
 
     /* `.iso`/`.bin`/`.chd`/`.cue` are ambiguous between
-     * PSP/PSX/PS2/Wii/GC/Dreamcast/Saturn/Sega CD/Xbox; refuse to guess
+     * PSP/PSX/PS2/Wii/GC/Dreamcast/Saturn/Sega CD/Xbox/Genesis; refuse to guess
      * without a hint. `.elf`/`.axf` are 3DS homebrew to azahar
      * but generic everywhere else, so they need an explicit platform hint. */
     return SIGIL_PLATFORM_AUTO;
@@ -377,7 +380,8 @@ static int dispatch(const sigil_io *io, const char *filename_hint,
     case SIGIL_PLATFORM_GBA:      return sigil_extract_gba(io, filename_hint, opts, out);
     case SIGIL_PLATFORM_SATURN:   return sigil_extract_saturn(io, filename_hint, opts, out);
     case SIGIL_PLATFORM_SEGACD:   return sigil_extract_segacd(io, filename_hint, opts, out);
-    default:                       return SIGIL_ERR_UNKNOWN_PLATFORM;
+    case SIGIL_PLATFORM_GENESIS:  return sigil_extract_genesis(io, filename_hint, opts, out);
+    default:                      return SIGIL_ERR_UNKNOWN_PLATFORM;
     }
 }
 

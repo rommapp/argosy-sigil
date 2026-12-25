@@ -92,6 +92,7 @@ func TestPlatformSlugRoundtrip(t *testing.T) {
 		{PlatformGBA, "gba"},
 		{PlatformSaturn, "saturn"},
 		{PlatformSegaCD, "segacd"},
+		{PlatformGenesis, "genesis"},
 	}
 	for _, c := range cases {
 		if got := c.p.Slug(); got != c.slug {
@@ -1047,6 +1048,37 @@ func TestExtractReadsTheDreamcastHeaderTitleBesideASharedProductNumber(t *testin
 	}
 	if r.TitleID != "T7005D  50" || r.HeaderTitle != "STREET FIGHTER ALPHA3" {
 		t.Errorf("result = %+v", r)
+	}
+}
+
+func TestAGenesisResultCarriesTheHeaderRAMToPizzaBoy(t *testing.T) {
+	rom := make([]byte, 0x400)
+	copy(rom[0x100:], "SEGA GENESIS    ")
+	copy(rom[0x1B0:], []byte{0x52, 0x41, 0xF8, 0x20, 0x00, 0x20, 0x00, 0x01, 0x00, 0x20, 0x3F, 0xFF})
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Game.md"), rom, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Extract(filepath.Join(dir, "Game.md"), PlatformAuto, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Platform != PlatformGenesis || r.GenesisRAMType != 0xF820 || r.GenesisRAMStart != 0x200001 ||
+		r.GenesisRAMEnd != 0x203FFF {
+		t.Fatalf("result = %+v", r)
+	}
+	game := PersistedResult("genesis", "", "", 0)
+	game.GenesisRAMType, game.GenesisRAMStart, game.GenesisRAMEnd = 0xF820, 0x200001, 0x203FFF
+	saves := filepath.Join(dir, "saves")
+	if err := os.MkdirAll(saves, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(saves, "Game.sav"), bytes.Repeat([]byte{0x42}, 0x2000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := Collect(game, "pizzaboysc_standalone", "Game.md", saves, nil)
+	if err != nil || !bytes.Equal(unit.Data, bytes.Repeat([]byte{0xFF, 0x42}, 0x2000)) {
+		t.Fatalf("collect: %v", err)
 	}
 }
 

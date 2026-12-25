@@ -264,6 +264,9 @@ static void json_result(const sigil_result *r) {
     field_str("n64_gopher64_name", r->n64_gopher64_name, &first);
     field_str("xbox_signature_key", r->xbox_signature_key, &first);
     field_str("header_title", r->header_title, &first);
+    field_num("genesis_ram_type", r->genesis_ram_type, &first);
+    field_num("genesis_ram_start", r->genesis_ram_start, &first);
+    field_num("genesis_ram_end", r->genesis_ram_end, &first);
     putchar('}');
 }
 
@@ -430,8 +433,8 @@ static void print_usage(void) {
         "Options:\n"
         "  --platform=<slug>   Force a platform (psp, psx, ps2, ps3, switch, 3ds,\n"
         "                      wii, wiiu, gamecube, psvita, xbox, xbox360,\n"
-        "                      dreamcast, saturn, segacd, gb, gbc, gba, snes,\n"
-        "                      n64).\n"
+        "                      dreamcast, saturn, segacd, genesis, gb, gbc, gba,\n"
+        "                      snes, n64).\n"
         "                      Default: auto-detect.\n"
         "  --prod-keys=<path>  Switch prod.keys file for NCA decryption.\n"
         "  --help              Show this message.\n",
@@ -580,7 +583,7 @@ static int load_game(const cli_args *a, game_ctx *g) {
         if (rc != SIGIL_OK) return print_error(a->command, rc, NULL);
         add_id(g, g->result.title_id);
     } else if (a->platform && platform != SIGIL_PLATFORM_AUTO) {
-        g->result = (sigil_result){ .struct_version = SIGIL_RESULT_V6, .platform = platform };
+        g->result = (sigil_result){ .struct_version = SIGIL_RESULT_V7, .platform = platform };
     } else {
         return usage_error("%s needs --rom, or --platform with or without --id", a->command);
     }
@@ -847,6 +850,10 @@ static int identify_text(const cli_args *a) {
         printf("n64_header=%s n64_md5=%s n64_md5_n64=%s\n", r.n64_header, r.n64_md5, r.n64_md5_n64);
     }
     if (r.header_title[0]) printf("header_title=%s\n", r.header_title);
+    if (r.platform == SIGIL_PLATFORM_GENESIS) {
+        printf("genesis_ram_type=%04x genesis_ram_start=%06x genesis_ram_end=%06x\n", r.genesis_ram_type,
+               r.genesis_ram_start, r.genesis_ram_end);
+    }
     return 0;
 }
 

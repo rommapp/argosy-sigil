@@ -74,9 +74,9 @@ static void load_result_class(JNIEnv *env) {
     if (!g_result_class) return;
     /* SigilResult(titleId, rawSerial, saveId, platformSlug, source, usage, experimental, features, switchContentType,
      *             titleVersion, n64Header, n64Md5, n64Md5N64, n64Goodname, n64Sha256, n64Gopher64Name,
-     *             xboxSignatureKey, headerTitle) */
+     *             xboxSignatureKey, headerTitle, genesisRamType, genesisRamStart, genesisRamEnd) */
     g_result_ctor = find_method(env, g_result_class, "<init>",
-        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIZIIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIZIIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJJ)V");
 }
 
 static jclass g_list_class = NULL;
@@ -366,7 +366,8 @@ static jobject new_result(JNIEnv *env, const sigil_result *r) {
                              (jint)r->features,
                              (jint)r->switch_content_type,
                              (jlong)r->title_version,
-                             jheader, jmd5, jmd5_n64, jgoodname, jsha256, jgopher64, jxbox, jtitle_h);
+                             jheader, jmd5, jmd5_n64, jgoodname, jsha256, jgopher64, jxbox, jtitle_h,
+                             (jlong)r->genesis_ram_type, (jlong)r->genesis_ram_start, (jlong)r->genesis_ram_end);
 }
 
 /* The path, platform and options an extract call passes, held until
@@ -438,7 +439,7 @@ Java_com_nendo_sigil_Sigil_nativeExtract(JNIEnv *env, jclass clazz,
 
     sigil_result r;
     memset(&r, 0, sizeof(r));
-    r.struct_version = SIGIL_RESULT_V6;
+    r.struct_version = SIGIL_RESULT_V7;
     rc = sigil_extract_from_path(a.path, sigil_platform_from_slug(a.slug), &a.opts, &r);
     extract_args_close(env, &a);
 
@@ -492,7 +493,7 @@ Java_com_nendo_sigil_Sigil_nativeResultFromId(JNIEnv *env, jclass clazz,
     int rc = SIGIL_ERR_OOM;
     sigil_result r;
     memset(&r, 0, sizeof(r));
-    r.struct_version = SIGIL_RESULT_V6;
+    r.struct_version = SIGIL_RESULT_V7;
     if (slug && game_id) rc = sigil_result_from_id(sigil_platform_from_slug(slug), game_id, &r);
     if (slug)    jni_free(slug);
     if (game_id) jni_free(game_id);
@@ -902,11 +903,17 @@ static char *copy_platform_fields(JNIEnv *env, jobjectArray jfields, sigil_resul
     size_t caps[] = { sizeof(result->n64_header), sizeof(result->n64_md5), sizeof(result->n64_md5_n64),
                       sizeof(result->n64_sha256), sizeof(result->n64_gopher64_name),
                       sizeof(result->xbox_signature_key), sizeof(result->header_title) };
+    uint32_t *numbers[] = { &result->genesis_ram_type, &result->genesis_ram_start, &result->genesis_ram_end };
     const jsize kept = (jsize)(sizeof(fields) / sizeof(fields[0]));
+    const jsize counted = kept + (jsize)(sizeof(numbers) / sizeof(numbers[0]));
     for (jsize i = 0; stored && i < count && i < kept; i++) {
         if (stored[i]) snprintf(fields[i], caps[i], "%s", stored[i]);
     }
-    char *goodname = stored && count > kept && stored[kept] && stored[kept][0] ? strdup(stored[kept]) : NULL;
+    for (jsize i = kept; stored && i < count && i < counted; i++) {
+        if (stored[i]) *numbers[i - kept] = (uint32_t)strtoul(stored[i], NULL, 10);
+    }
+    char *goodname = stored && count > counted && stored[counted] && stored[counted][0] ? strdup(stored[counted])
+                                                                                       : NULL;
     release_strings(stored, count);
     return goodname;
 }
@@ -952,7 +959,7 @@ Java_com_nendo_sigil_Sigil_nativeLocateSaves(JNIEnv *env, jclass clazz,
 
     sigil_result result;
     memset(&result, 0, sizeof(result));
-    result.struct_version = SIGIL_RESULT_V6;
+    result.struct_version = SIGIL_RESULT_V7;
     result.features = (uint32_t)features;
     if (title_id) strncpy(result.title_id, title_id, sizeof(result.title_id) - 1);
     if (raw_serial) strncpy(result.raw_serial, raw_serial, sizeof(result.raw_serial) - 1);
@@ -1568,7 +1575,7 @@ static bool sync_begin(JNIEnv *env, const sync_args *a, sync_call *c) {
     }
 
     sigil_result *result = &c->result;
-    result->struct_version = SIGIL_RESULT_V6;
+    result->struct_version = SIGIL_RESULT_V7;
     result->features = (uint32_t)a->features;
     result->platform = sigil_platform_from_slug(c->platform);
     if (c->title_id) strncpy(result->title_id, c->title_id, sizeof(result->title_id) - 1);

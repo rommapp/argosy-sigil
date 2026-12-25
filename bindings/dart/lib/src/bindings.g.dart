@@ -844,6 +844,7 @@ sealed class sigil_platform {
   static const SIGIL_PLATFORM_GBA = 18;
   static const SIGIL_PLATFORM_SATURN = 19;
   static const SIGIL_PLATFORM_SEGACD = 20;
+  static const SIGIL_PLATFORM_GENESIS = 21;
 }
 
 sealed class sigil_source {
@@ -921,6 +922,15 @@ final class sigil_result extends ffi.Struct {
 
   @ffi.Array.multi([129])
   external ffi.Array<ffi.Char> header_title;
+
+  @ffi.Uint32()
+  external int genesis_ram_type;
+
+  @ffi.Uint32()
+  external int genesis_ram_start;
+
+  @ffi.Uint32()
+  external int genesis_ram_end;
 }
 
 final class sigil_io extends ffi.Struct {
@@ -1473,6 +1483,8 @@ const int SIGIL_RESULT_V4 = 4;
 const int SIGIL_RESULT_V5 = 5;
 
 const int SIGIL_RESULT_V6 = 6;
+
+const int SIGIL_RESULT_V7 = 7;
 
 const int SIGIL_SAVE_REQUEST_V1 = 1;
 

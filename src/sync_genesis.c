@@ -37,7 +37,18 @@
  * know PicoDrive's size, to the length of the file already there when that
  * file holds the whole save, else not at all. There PicoDrive's file can be
  * shorter or longer than PicoDrive's RAM. Restore also takes a zip of the one
- * save, under RomM's neutral name save.sram or an emulator's. */
+ * save, under RomM's neutral name save.sram or an emulator's.
+ *
+ * Pizza Boy SC, which publishes no source, keeps a Mega Drive cart's 8-bit
+ * RAM on the odd addresses packed: the RAM's own bytes alone, as many as the
+ * header's range holds, 0x00 where the game never wrote. Collect spreads
+ * them to the odd offsets with 0xFF between, the form above; restore packs
+ * the odd offsets, 0xFF past the end of a shorter unit. That rests on real
+ * files (tests/fixtures/saves/genesis/manifest.tsv, pizzaboy-sf-*): Shining
+ * Force (USA), header range 0x200001-0x203FFF, saved by Pizza Boy SC Basic
+ * 1.2.21 as 8,192 bytes, and Genesis Plus GX loaded it spread, as Pizza Boy
+ * loaded a Genesis Plus GX save packed. Other carts refuse until a real file
+ * shows their form. */
 #include "sync_internal.h"
 
 /* Sigil's own limit on a save file for these carts, not a size either core
@@ -53,7 +64,7 @@
 #define SEGA_8BIT_RAM  0x8000u   /* PicoDrive's Master System and Game Gear size */
 #define SEGA_SRAM_NAME "save.sram"
 
-typedef enum { FORM_AS_IS, FORM_GPGX, FORM_PICODRIVE } sega_form;
+typedef enum { FORM_AS_IS, FORM_GPGX, FORM_PICODRIVE, FORM_PIZZABOY } sega_form;
 
 /* The form a core keeps the save in, by layout id (Genesis Plus GX Wide saves
  * as Genesis Plus GX does); a core sigil hasn't read keeps the bytes as they
@@ -62,7 +73,57 @@ static sega_form form_of(const char *layout) {
     if (!layout) return FORM_AS_IS;
     if (strcmp(layout, "genesis_plus_gx") == 0 || strcmp(layout, "genesis_plus_gx_wide") == 0) return FORM_GPGX;
     if (strcmp(layout, "picodrive") == 0) return FORM_PICODRIVE;
+    if (strcmp(layout, "pizzaboysc_standalone") == 0) return FORM_PIZZABOY;
     return FORM_AS_IS;
+}
+
+/* The header's RAM type bits for 8-bit RAM on the odd addresses (BlastEm
+ * romdb.h RAM_FLAG_ODD and RAM_FLAG_MASK at 3d3f23d70170), and PicoDrive's
+ * EEPROM bit in the byte after (pico/cart.c PicoCartDetect at 733c711). */
+#define SEGA_RAM_BUS_MASK 0x1800u
+#define SEGA_RAM_ODD      0x1800u
+#define SEGA_RAM_EEPROM   0x0040u
+
+/* The number of bytes Pizza Boy SC keeps for the request's cart, from the ROM
+ * header the request's result carries. SIGIL_ERR_INVALID_ARG without a
+ * Genesis result of SIGIL_RESULT_V7; SIGIL_ERR_UNSUPPORTED_FORMAT, naming the
+ * save, for a cart whose form no real file has shown: anything but 8-bit RAM
+ * on the odd addresses from a start that, made even, is a multiple of 64 KiB
+ * below 0x800000, and every Master System, Game Gear and 32X cart. */
+static int pizzaboy_size(const sigil_sync_request *req, size_t *size, sigil_sync_result *r) {
+    const sigil_result *game = req->save.result;
+    if (!game || game->struct_version < SIGIL_RESULT_V7 || game->platform != SIGIL_PLATFORM_GENESIS) {
+        return SIGIL_ERR_INVALID_ARG;
+    }
+    uint32_t start = game->genesis_ram_start & 0xFFFFFEu;
+    uint32_t end = (game->genesis_ram_end & 0xFFFFFFu) | 1u;
+    bool odd = (game->genesis_ram_type & SEGA_RAM_BUS_MASK) == SEGA_RAM_ODD &&
+               !(game->genesis_ram_type & SEGA_RAM_EEPROM);
+    const char *slug = sigil_layout_platform(req->save.platform);
+    if (strcmp(slug, "genesis") != 0 || !odd || start & 0xFFFFu || start >= 0x800000u || end < start ||
+        end - start >= SEGA_GPGX_RAM) {
+        sigil_sync_cart_name(req, ".sav", r->problem, sizeof(r->problem));
+        return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    }
+    *size = (end - start + 1) / 2;
+    return SIGIL_OK;
+}
+
+/* Pizza Boy SC's packed file spread to the odd offsets, 0xFF between, into
+ * `*ram` (malloc'd). A file that isn't the cart's size is one sigil can't
+ * place: SIGIL_ERR_UNSUPPORTED_FORMAT, naming it. */
+static int pizzaboy_spread(const sigil_sync_request *req, size_t size, const uint8_t *packed, size_t len,
+                           uint8_t **ram, size_t *ram_len, sigil_sync_result *r) {
+    if (len != size) {
+        sigil_sync_cart_name(req, ".sav", r->problem, sizeof(r->problem));
+        return SIGIL_ERR_UNSUPPORTED_FORMAT;
+    }
+    *ram = (uint8_t *)malloc(size * 2);
+    if (!*ram) return SIGIL_ERR_OOM;
+    memset(*ram, 0xFF, size * 2);
+    for (size_t n = 0; n < size; n++) (*ram)[2 * n + 1] = packed[n];
+    *ram_len = size * 2;
+    return SIGIL_OK;
 }
 
 /* The length up to the last byte that isn't 0xFF, as Genesis Plus GX saves. */
@@ -96,10 +157,16 @@ static size_t picodrive_len(const sigil_sync_request *req, const uint8_t *ram, s
  * window, PicoDrive's 32 KiB on Master System and Game Gear), since a byte
  * past it is one the game can't read there. A RAM of 0xFF alone keeps its
  * length for Genesis Plus GX, which reads the same either way, so the file
- * isn't empty. */
-static int file_bytes(const sigil_sync_request *req, const uint8_t *ram, size_t len, size_t local_len, uint8_t **out,
-                      size_t *out_len) {
+ * isn't empty. Pizza Boy SC gets the odd offsets packed to `packed_size`. */
+static int file_bytes(const sigil_sync_request *req, const uint8_t *ram, size_t len, size_t local_len,
+                      size_t packed_size, uint8_t **out, size_t *out_len) {
     switch (form_of(req->save.layout)) {
+    case FORM_PIZZABOY:
+        *out = (uint8_t *)malloc(packed_size);
+        if (!*out) return SIGIL_ERR_OOM;
+        for (size_t n = 0; n < packed_size; n++) (*out)[n] = 2 * n + 1 < len ? ram[2 * n + 1] : 0xFF;
+        *out_len = packed_size;
+        return SIGIL_OK;
     case FORM_GPGX: {
         size_t kept = len < SEGA_GPGX_RAM ? len : SEGA_GPGX_RAM;
         size_t used = trimmed_len(ram, kept);
@@ -165,8 +232,17 @@ int sigil_sync_collect_genesis(sigil_sync_ctx *x, sigil_sync_result *r) {
     sigil_sync_cart_file f;
     uint8_t *ram = NULL;
     size_t len = 0;
-    int rc = sigil_sync_cart_file_of(x->req, &f);
+    size_t packed_size = 0;
+    bool packed = form_of(x->req->save.layout) == FORM_PIZZABOY;
+    int rc = packed ? pizzaboy_size(x->req, &packed_size, r) : SIGIL_OK;
+    if (rc == SIGIL_OK) rc = sigil_sync_cart_file_of(x->req, &f);
     if (rc == SIGIL_OK) rc = sigil_sync_cart_read(x->req, &f, SEGA_MAX_RAM, &ram, &len);
+    if (rc == SIGIL_OK && ram && packed) {
+        uint8_t *spread = NULL;
+        rc = pizzaboy_spread(x->req, packed_size, ram, len, &spread, &len, r);
+        free(ram);
+        ram = spread;
+    }
     if (rc == SIGIL_OK && ram && !sigil_sync_cart_erased(ram, len)) {
         identity_of(ram, len, r->identity_hash);
         sigil_md5_of(ram, len, r->content_hash);
@@ -182,9 +258,13 @@ int sigil_sync_collect_genesis(sigil_sync_ctx *x, sigil_sync_result *r) {
 
 int sigil_sync_restore_genesis(sigil_sync_ctx *x, const uint8_t *unit, size_t len, sigil_sync_result *r,
                                char local_identity[33]) {
+    size_t packed_size = 0;
+    bool packed = form_of(x->req->save.layout) == FORM_PIZZABOY;
+    int rc = packed ? pizzaboy_size(x->req, &packed_size, r) : SIGIL_OK;
+    if (rc != SIGIL_OK) return rc;
     uint8_t *ram = NULL;
     size_t ram_len = 0;
-    int rc = read_unit(unit, len, &ram, &ram_len, r);
+    rc = read_unit(unit, len, &ram, &ram_len, r);
     if (rc != SIGIL_OK) return rc;
     identity_of(ram, ram_len, r->identity_hash);
 
@@ -193,7 +273,15 @@ int sigil_sync_restore_genesis(sigil_sync_ctx *x, const uint8_t *unit, size_t le
     size_t local_len = 0;
     rc = sigil_sync_cart_file_of(x->req, &f);
     if (rc == SIGIL_OK) rc = sigil_sync_cart_read(x->req, &f, SEGA_MAX_RAM, &local, &local_len);
-    if (rc == SIGIL_OK && local) identity_of(local, local_len, local_identity);
+    if (rc == SIGIL_OK && local && packed) {
+        uint8_t *spread = NULL;
+        size_t spread_len = 0;
+        rc = pizzaboy_spread(x->req, packed_size, local, local_len, &spread, &spread_len, r);
+        if (rc == SIGIL_OK) identity_of(spread, spread_len, local_identity);
+        free(spread);
+    } else if (rc == SIGIL_OK && local) {
+        identity_of(local, local_len, local_identity);
+    }
     free(local);
     bool already = false;
     if (rc == SIGIL_OK && sigil_sync_blocks_restore(x, local_identity, r->identity_hash,
@@ -209,7 +297,7 @@ int sigil_sync_restore_genesis(sigil_sync_ctx *x, const uint8_t *unit, size_t le
      * is the one the request's core reads. */
     uint8_t *file = NULL;
     size_t file_len = 0;
-    if (rc == SIGIL_OK) rc = file_bytes(x->req, ram, ram_len, local_len, &file, &file_len);
+    if (rc == SIGIL_OK) rc = file_bytes(x->req, ram, ram_len, local_len, packed_size, &file, &file_len);
     if (rc == SIGIL_OK && !sigil_sync_file_holds(x->req, f.path, file, file_len)) {
         rc = sigil_sync_put(x->req, f.path, file, file_len);
     }

@@ -336,6 +336,9 @@ class SigilResult:
     n64_gopher64_name: str = ""
     xbox_signature_key: str = ""
     header_title: str = ""  # Dreamcast, Saturn, Sega CD: the game's name as the disc header spells it
+    genesis_ram_type: int = 0  # Genesis: the ROM header's backup RAM type, bytes 0x1B2-0x1B3; 0 without one
+    genesis_ram_start: int = 0  # Genesis: the backup RAM's first address as the header writes it
+    genesis_ram_end: int = 0  # Genesis: the backup RAM's last address as the header writes it
 
     @property
     def has_rtc(self) -> bool:
@@ -346,7 +349,8 @@ class SigilResult:
     def persisted(cls, platform: str, title_id: str, save_id: str, features: int, raw_serial: str = "",
                   n64_header: str = "", n64_md5: str = "", n64_md5_n64: str = "",
                   n64_goodname: str = "", n64_sha256: str = "", n64_gopher64_name: str = "",
-                  xbox_signature_key: str = "", header_title: str = "") -> SigilResult:
+                  xbox_signature_key: str = "", header_title: str = "", genesis_ram_type: int = 0,
+                  genesis_ram_start: int = 0, genesis_ram_end: int = 0) -> SigilResult:
         """A result rebuilt from stored columns, or built for a platform that has no title id.
 
         ``raw_serial`` names pcsx_rearmed's per-disc cards, which follow the boot file as written.
@@ -356,7 +360,8 @@ class SigilResult:
         mupen64plus save no file is there for yet. ``n64_sha256`` and ``n64_gopher64_name`` name
         Gopher64's saves. ``xbox_signature_key`` signs an Xbox game's saves when they move between
         emulators that sign differently. ``header_title`` tells apart Dreamcast, Saturn and Sega CD
-        discs that share a product number.
+        discs that share a product number. The ``genesis_ram_*`` fields give a Genesis cart's backup
+        RAM, which Pizza Boy SC's saves need.
         """
         return cls(
             title_id=title_id,
@@ -377,6 +382,9 @@ class SigilResult:
             n64_gopher64_name=n64_gopher64_name,
             xbox_signature_key=xbox_signature_key,
             header_title=header_title,
+            genesis_ram_type=genesis_ram_type,
+            genesis_ram_start=genesis_ram_start,
+            genesis_ram_end=genesis_ram_end,
         )
 
 
@@ -589,7 +597,7 @@ def extract(
     opts = _extract_options(keepalive, prod_keys_path, prod_keys_text, header_key, filename_fallback,
                             allow_3ds_homebrew)
     result = ffi.new("sigil_result *")
-    result.struct_version = lib.SIGIL_RESULT_V6
+    result.struct_version = lib.SIGIL_RESULT_V7
 
     rc = lib.sigil_extract_from_path(
         os.fsencode(path), platform_from_slug(platform), opts, result
@@ -685,7 +693,7 @@ def result_from_id(platform: str, game_id: str) -> SigilResult:
     pattern doesn't read in full, and SigilUnknownPlatformError for "auto".
     """
     result = ffi.new("sigil_result *")
-    result.struct_version = lib.SIGIL_RESULT_V6
+    result.struct_version = lib.SIGIL_RESULT_V7
     rc = lib.sigil_result_from_id(platform_from_slug(platform), game_id.encode("utf-8"), result)
     if rc != lib.SIGIL_OK:
         _raise_error(rc)
@@ -711,6 +719,9 @@ def _result_of(result) -> SigilResult:
         n64_gopher64_name=ffi.string(result.n64_gopher64_name).decode("utf-8", "replace"),
         xbox_signature_key=ffi.string(result.xbox_signature_key).decode("utf-8", "replace"),
         header_title=ffi.string(result.header_title).decode("utf-8", "replace"),
+        genesis_ram_type=int(result.genesis_ram_type),
+        genesis_ram_start=int(result.genesis_ram_start),
+        genesis_ram_end=int(result.genesis_ram_end),
     )
 
 
@@ -833,7 +844,7 @@ def _fill_save_request(req, keepalive: list[object], game: SigilResult, core: st
     option_items = list((options or {}).items())
 
     result = ffi.new("sigil_result *")
-    result.struct_version = lib.SIGIL_RESULT_V6
+    result.struct_version = lib.SIGIL_RESULT_V7
     result.title_id = game.title_id.encode("utf-8")
     result.raw_serial = game.raw_serial.encode("utf-8")
     result.save_id = game.save_id.encode("utf-8")
@@ -846,6 +857,9 @@ def _fill_save_request(req, keepalive: list[object], game: SigilResult, core: st
     result.n64_gopher64_name = game.n64_gopher64_name.encode("utf-8")
     result.xbox_signature_key = game.xbox_signature_key.encode("utf-8")
     result.header_title = game.header_title.encode("utf-8")
+    result.genesis_ram_type = game.genesis_ram_type
+    result.genesis_ram_start = game.genesis_ram_start
+    result.genesis_ram_end = game.genesis_ram_end
     keepalive.append(result)
 
     req.struct_version = lib.SIGIL_SAVE_REQUEST_V1

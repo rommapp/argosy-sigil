@@ -117,6 +117,7 @@ without you re-deriving it.
 | `gbc` | Game Boy Color | `.gbc` | none; sets `features` | file-prefix | |
 | `snes` | Super Nintendo | `.sfc`, `.smc` | none; sets `features` | file-prefix | |
 | `n64` | Nintendo 64 | `.z64`, `.v64`, `.n64` | `NSME` (the cart header's game code) | file-prefix | homebrew without a game code gives an empty `title_id` |
+| `genesis` | Mega Drive / Genesis | `.md`, `.gen`, `.bin` (needs hint) | none; sets `genesis_ram_type`, `genesis_ram_start`, `genesis_ram_end` from the header's backup RAM entry | file-prefix | an interleaved `.smd` dump, or any file without `SEGA` at 0x100, is refused |
 
 Game Boy and SNES carts carry no title id. Sigil validates the header
 and reports what the cart holds in `features` (see

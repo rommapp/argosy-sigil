@@ -632,8 +632,182 @@ static void check_segacd_one_file_two_volumes(void) {
     root_free(&root);
 }
 
+#define PIZZA_ODD   0xF820u
+#define PIZZA_START 0x200001u
+#define PIZZA_END   0x203FFFu
+#define PIZZA_SIZE  0x2000u
+
+/* A Pizza Boy SC request for a Genesis cart whose header gives `type`,
+ * `start` and `end`. */
+static void make_pizza(game *g, mem_root *root, const char *platform, uint32_t type, uint32_t start, uint32_t end) {
+    make_game(g, root, platform, "pizzaboysc_standalone");
+    g->result.struct_version = SIGIL_RESULT_V7;
+    g->result.platform = SIGIL_PLATFORM_GENESIS;
+    g->result.genesis_ram_type = type;
+    g->result.genesis_ram_start = start;
+    g->result.genesis_ram_end = end;
+}
+
+static int pizza_collect(mem_root *root, const char *platform, uint32_t type, uint32_t start, uint32_t end,
+                         sigil_sync_result **r) {
+    game g;
+    make_pizza(&g, root, platform, type, start, end);
+    return sigil_collect(&g.req, r);
+}
+
+static int pizza_restore(mem_root *root, uint32_t type, const uint8_t *unit, size_t len, bool overwrite) {
+    game g;
+    make_pizza(&g, root, "genesis", type, PIZZA_START, PIZZA_END);
+    g.req.overwrite_local = overwrite;
+    sigil_sync_result *w = NULL;
+    int rc = sigil_restore(&g.req, unit, len, &w);
+    sigil_sync_result_free(w);
+    return rc;
+}
+
+/* Pizza Boy's packed file, with 0x00 where the game never wrote. */
+static uint8_t *pizza_packed(size_t used) {
+    uint8_t *b = (uint8_t *)calloc(PIZZA_SIZE, 1);
+    for (size_t i = 0; i < used; i++) b[i] = (uint8_t)(i * 13 + 1) == 0xFF ? 0x77 : (uint8_t)(i * 13 + 1);
+    return b;
+}
+
+/* Collect spreads Pizza Boy's file to the odd offsets with 0xFF between, the
+ * form Genesis Plus GX keeps, so the same RAM collected from Genesis Plus GX
+ * has the same identity. */
+static void check_pizzaboy_spreads(void) {
+    uint8_t *packed = pizza_packed(PIZZA_SIZE - 16);
+    mem_root p = {0}, g = {0};
+    root_put(&p, "Game.sav", packed, PIZZA_SIZE);
+    sigil_sync_result *r = NULL, *x = NULL;
+    int rc = pizza_collect(&p, "genesis", PIZZA_ODD, PIZZA_START, PIZZA_END, &r);
+    bool spread = rc == SIGIL_OK && r && r->len == PIZZA_SIZE * 2;
+    for (size_t n = 0; spread && n < PIZZA_SIZE; n++) {
+        spread = r->data[2 * n] == 0xFF && r->data[2 * n + 1] == packed[n];
+    }
+    if (!spread) {
+        fail("pizzaboy collect", "the packed file spreads to the odd offsets, 0xFF on the even ones");
+    } else {
+        root_put(&g, "Game.srm", r->data, without_ff(r->data, r->len));
+        x = collect(&g, "genesis", "genesis_plus_gx");
+        if (!x || strcmp(x->identity_hash, r->identity_hash) != 0) {
+            fail("pizzaboy collect", "the same RAM from Genesis Plus GX has the same identity");
+        }
+    }
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(x);
+    root_free(&p);
+    root_free(&g);
+    free(packed);
+}
+
+/* Restore packs the unit's odd offsets to the cart's size, 0xFF past the end
+ * of Genesis Plus GX's trimmed file, and that file collects back to the
+ * unit's identity. Restoring it again finds it there. */
+static void check_pizzaboy_packs(void) {
+    uint8_t *ram = window_of(PIZZA_SIZE * 2, PIZZA_SIZE * 2 - 40, true, 0xFF);
+    size_t len = without_ff(ram, PIZZA_SIZE * 2);
+    mem_root g = {0}, p = {0};
+    root_put(&g, "Game.srm", ram, len);
+    sigil_sync_result *a = collect(&g, "genesis", "genesis_plus_gx");
+    sigil_sync_result *b = NULL;
+    mem_file *f = NULL;
+    bool packed = a && pizza_restore(&p, PIZZA_ODD, a->data, a->len, true) == SIGIL_OK &&
+                  (f = root_find(&p, "Game.sav")) && f->len == PIZZA_SIZE;
+    for (size_t n = 0; packed && n < PIZZA_SIZE; n++) packed = f->data[n] == ram[2 * n + 1];
+    if (!packed) {
+        fail("pizzaboy restore", "the odd offsets packed to the cart's size, 0xFF past the trimmed file");
+    } else if (pizza_collect(&p, "genesis", PIZZA_ODD, PIZZA_START, PIZZA_END, &b) != SIGIL_OK || !b ||
+               strcmp(b->identity_hash, a->identity_hash) != 0) {
+        fail("pizzaboy restore", "the packed file collects back to the unit's identity");
+    } else if (pizza_restore(&p, PIZZA_ODD, a->data, a->len, false) != SIGIL_OK) {
+        fail("pizzaboy restore", "restoring the same save again finds it there");
+    }
+    sigil_sync_result_free(a);
+    sigil_sync_result_free(b);
+    root_free(&g);
+    root_free(&p);
+    free(ram);
+}
+
+/* An empty file, which Pizza Boy creates when a game starts, holds no save. */
+static void check_pizzaboy_empty(void) {
+    mem_root p = {0};
+    root_put(&p, "Game.sav", (const uint8_t *)"", 0);
+    sigil_sync_result *r = NULL;
+    if (pizza_collect(&p, "genesis", PIZZA_ODD, PIZZA_START, PIZZA_END, &r) != SIGIL_OK || !r || r->len) {
+        fail("pizzaboy empty", "an empty file collects as no save");
+    }
+    sigil_sync_result_free(r);
+    root_free(&p);
+}
+
+/* A cart no real file has shown, a file of another size, or a request
+ * without the cart's header refuses, naming the save where it can, and
+ * restore leaves the file there as it was. */
+static void check_pizzaboy_refuses(void) {
+    struct {
+        const char *what;
+        const char *platform;
+        uint32_t    type, start, end;
+        int         rc;
+    } cases[] = {
+        { "RAM on the even addresses", "genesis", 0xF020u, 0x200000u, 0x203FFEu, SIGIL_ERR_UNSUPPORTED_FORMAT },
+        { "16-bit RAM", "genesis", 0xE020u, 0x200000u, 0x203FFFu, SIGIL_ERR_UNSUPPORTED_FORMAT },
+        { "an EEPROM", "genesis", 0xF840u, PIZZA_START, PIZZA_END, SIGIL_ERR_UNSUPPORTED_FORMAT },
+        { "no RAM entry", "genesis", 0, 0, 0, SIGIL_ERR_UNSUPPORTED_FORMAT },
+        { "a start off a 64 KiB boundary", "genesis", PIZZA_ODD, 0x208001u, 0x20BFFFu, SIGIL_ERR_UNSUPPORTED_FORMAT },
+        { "a Master System cart", "sms", PIZZA_ODD, PIZZA_START, PIZZA_END, SIGIL_ERR_UNSUPPORTED_FORMAT },
+        { "a Game Gear cart", "gamegear", PIZZA_ODD, PIZZA_START, PIZZA_END, SIGIL_ERR_UNSUPPORTED_FORMAT },
+    };
+    uint8_t *packed = pizza_packed(64);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        mem_root p = {0};
+        root_put(&p, "Game.sav", packed, PIZZA_SIZE);
+        sigil_sync_result *r = NULL;
+        int rc = pizza_collect(&p, cases[i].platform, cases[i].type, cases[i].start, cases[i].end, &r);
+        if (rc != cases[i].rc || !r || strcmp(r->problem, "Game.sav") != 0) fail("pizzaboy refuses", cases[i].what);
+        sigil_sync_result_free(r);
+        root_free(&p);
+    }
+
+    mem_root p = {0};
+    root_put(&p, "Game.sav", packed, PIZZA_SIZE);
+    game g;
+    make_game(&g, &p, "genesis", "pizzaboysc_standalone");
+    sigil_sync_result *r = NULL;
+    if (sigil_collect(&g.req, &r) != SIGIL_ERR_INVALID_ARG) fail("pizzaboy refuses", "a result before SIGIL_RESULT_V7");
+    sigil_sync_result_free(r);
+    r = NULL;
+    g.req.save.result = NULL;
+    if (sigil_collect(&g.req, &r) != SIGIL_ERR_INVALID_ARG) fail("pizzaboy refuses", "no result");
+    sigil_sync_result_free(r);
+    root_free(&p);
+
+    mem_root s = {0};
+    root_put(&s, "Game.sav", packed, PIZZA_SIZE - 1);
+    r = NULL;
+    if (pizza_collect(&s, "genesis", PIZZA_ODD, PIZZA_START, PIZZA_END, &r) != SIGIL_ERR_UNSUPPORTED_FORMAT || !r ||
+        strcmp(r->problem, "Game.sav") != 0) {
+        fail("pizzaboy refuses", "a file shorter than the cart's RAM");
+    }
+    sigil_sync_result_free(r);
+    uint8_t *unit = window_of(PIZZA_SIZE * 2, 64, true, 0xFF);
+    if (pizza_restore(&s, PIZZA_ODD, unit, PIZZA_SIZE * 2, true) != SIGIL_ERR_UNSUPPORTED_FORMAT ||
+        !holds(&s, "Game.sav", packed, PIZZA_SIZE - 1)) {
+        fail("pizzaboy refuses", "restore leaves a file it can't read as it was");
+    }
+    root_free(&s);
+    free(unit);
+    free(packed);
+}
+
 int main(void) {
     check_segacd_one_file_two_volumes();
+    check_pizzaboy_spreads();
+    check_pizzaboy_packs();
+    check_pizzaboy_empty();
+    check_pizzaboy_refuses();
     check_gpgx_to_picodrive();
     check_picodrive_to_gpgx();
     check_8bit_size();

@@ -133,6 +133,9 @@ _RESULT_FIELDS = {
         "final String xboxSignatureKey;",
     ),
     "header title": ("headerTitle", "header_title", "HeaderTitle", "final String headerTitle;"),
+    "genesis ram type": ("genesisRamType", "genesis_ram_type", "GenesisRAMType", "final int genesisRamType;"),
+    "genesis ram start": ("genesisRamStart", "genesis_ram_start", "GenesisRAMStart", "final int genesisRamStart;"),
+    "genesis ram end": ("genesisRamEnd", "genesis_ram_end", "GenesisRAMEnd", "final int genesisRamEnd;"),
 }
 
 _UNIT_FIELDS = {

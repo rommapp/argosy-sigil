@@ -19,6 +19,11 @@ package com.nendo.sigil
  * Moving signed saves between emulators that sign differently needs it; store it with the result.
  * @property headerTitle Dreamcast, Saturn and Sega CD: the game's name as the disc header spells it.
  * Unrelated discs can share a product number; [titleId] with [headerTitle] tells them apart.
+ * @property genesisRamType Genesis only: the ROM header's backup RAM type, the bytes at 0x1B2 and
+ * 0x1B3; 0 when the header has no RAM entry.
+ * @property genesisRamStart Genesis only: the backup RAM's first address as the header writes it.
+ * @property genesisRamEnd Genesis only: the backup RAM's last address as the header writes it.
+ * Pizza Boy SC keeps a save in a form these decide; pass the result to its collect and restore.
  */
 data class SigilResult(
     val titleId: String,
@@ -38,12 +43,16 @@ data class SigilResult(
     val n64Sha256: String = "",
     val n64Gopher64Name: String = "",
     val xboxSignatureKey: String = "",
-    val headerTitle: String = ""
+    val headerTitle: String = "",
+    val genesisRamType: Long = 0,
+    val genesisRamStart: Long = 0,
+    val genesisRamEnd: Long = 0
 ) {
     /** The fields one platform has, in the order the native side reads them. */
     internal val platformFields: Array<String>
         get() = arrayOf(
-            n64Header, n64Md5, n64Md5N64, n64Sha256, n64Gopher64Name, xboxSignatureKey, headerTitle, n64Goodname
+            n64Header, n64Md5, n64Md5N64, n64Sha256, n64Gopher64Name, xboxSignatureKey, headerTitle,
+            genesisRamType.toString(), genesisRamStart.toString(), genesisRamEnd.toString(), n64Goodname
         )
 
     val source: Source get() = Source.fromCode(sourceCode)
@@ -113,6 +122,7 @@ data class SigilResult(
          * [rawSerial] names pcsx_rearmed's per-disc cards, which follow the boot file as written.
          * The `n64` fields name the standalone N64 emulators' saves; [xboxSignatureKey] signs Xbox ones.
          * [headerTitle] tells apart Dreamcast, Saturn and Sega CD discs that share a product number.
+         * The `genesis` fields give a Genesis cart's backup RAM, which Pizza Boy SC's saves need.
          */
         fun persisted(
             platformSlug: String,
@@ -127,12 +137,16 @@ data class SigilResult(
             n64Sha256: String = "",
             n64Gopher64Name: String = "",
             xboxSignatureKey: String = "",
-            headerTitle: String = ""
+            headerTitle: String = "",
+            genesisRamType: Long = 0,
+            genesisRamStart: Long = 0,
+            genesisRamEnd: Long = 0
         ) = SigilResult(
             titleId, rawSerial, saveId, platformSlug, Source.Binary.code, Usage.FolderExact.code, false, features,
             n64Header = n64Header, n64Md5 = n64Md5, n64Md5N64 = n64Md5N64, n64Goodname = n64Goodname,
             n64Sha256 = n64Sha256, n64Gopher64Name = n64Gopher64Name, xboxSignatureKey = xboxSignatureKey,
-            headerTitle = headerTitle
+            headerTitle = headerTitle, genesisRamType = genesisRamType, genesisRamStart = genesisRamStart,
+            genesisRamEnd = genesisRamEnd
         )
     }
 }

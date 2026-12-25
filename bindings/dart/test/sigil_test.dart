@@ -110,7 +110,7 @@ void main() {
   test('platform slugs round trip', () {
     for (final slug in [
       'psp', 'psx', 'ps2', 'psvita', 'switch', '3ds', 'wii', 'wiiu', 'gamecube', 'ps3', //
-      'xbox360', 'dreamcast', 'xbox', 'gb', 'gbc', 'snes', 'gba', 'saturn', 'segacd',
+      'xbox360', 'dreamcast', 'xbox', 'gb', 'gbc', 'snes', 'gba', 'saturn', 'segacd', 'genesis',
     ]) {
       final platform = platformFromSlug(slug);
       expect(platform, isNot(0), reason: slug);
@@ -670,6 +670,28 @@ void main() {
     expect(locateSaves(game, 'mupen64plus_standalone', '1080.z64', listing: listing).members.map((m) => m.path),
         [listing[0]]);
     expect(locateSaves(game, 'project64', '1080.z64', listing: listing).members.map((m) => m.path), [listing[2]]);
+  });
+
+  test('a Genesis result carries the header RAM to Pizza Boy', () {
+    final rom = Uint8List(0x400);
+    rom.setAll(0x100, ascii.encode('SEGA GENESIS    '));
+    rom.setAll(0x1B0, [0x52, 0x41, 0xF8, 0x20, 0x00, 0x20, 0x00, 0x01, 0x00, 0x20, 0x3F, 0xFF]);
+    final dir = tempDir().path;
+    File('$dir/Game.md').writeAsBytesSync(rom);
+    final r = extract('$dir/Game.md');
+    expect([r.platformSlug, r.genesisRamType, r.genesisRamStart, r.genesisRamEnd], ['genesis', 0xF820, 0x200001, 0x203FFF]);
+    final game = SigilResult.persisted(
+        platformSlug: 'genesis',
+        titleId: '',
+        saveId: '',
+        features: 0,
+        genesisRamType: 0xF820,
+        genesisRamStart: 0x200001,
+        genesisRamEnd: 0x203FFF);
+    final saves = Directory('$dir/saves')..createSync();
+    File('${saves.path}/Game.sav').writeAsBytesSync(List.filled(0x2000, 0x42));
+    final unit = collect(game, 'pizzaboysc_standalone', 'Game.md', saves.path);
+    expect(unit.data, [for (var i = 0; i < 0x2000; i++) ...[0xFF, 0x42]]);
   });
 
   test('extract reads the Dreamcast header title beside a shared product number', () {

@@ -143,6 +143,23 @@ def test_extract_reads_the_dreamcast_header_title_beside_a_shared_product_number
                                        header_title="PLASMA SWORD").header_title == "PLASMA SWORD"
 
 
+def test_a_genesis_result_carries_the_header_ram_to_pizza_boy(tmp_path):
+    rom = bytearray(0x400)
+    rom[0x100:0x110] = b"SEGA GENESIS    "
+    rom[0x1B0:0x1BC] = bytes.fromhex("5241F820002000010020 3FFF".replace(" ", ""))
+    (tmp_path / "Game.md").write_bytes(bytes(rom))
+    result = sigil.extract(tmp_path / "Game.md")
+    assert (result.platform, result.genesis_ram_type, result.genesis_ram_start, result.genesis_ram_end) == (
+        "genesis", 0xF820, 0x200001, 0x203FFF)
+    game = sigil.SigilResult.persisted("genesis", "", "", 0, genesis_ram_type=0xF820, genesis_ram_start=0x200001,
+                                       genesis_ram_end=0x203FFF)
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "Game.sav").write_bytes(bytes([0x42]) * 0x2000)
+    unit = sigil.collect(game, "pizzaboysc_standalone", "Game.md", saves)
+    assert unit.data == bytes([0xFF, 0x42]) * 0x2000
+
+
 def test_a_stored_n64_result_finds_the_standalone_saves(tmp_path):
     game = sigil.SigilResult.persisted("n64", "NTEA", "NTEA", 0, n64_header="1080 SNOWBOARDING",
                                        n64_md5="FA27089C425DBAB99F19245C5C997613",

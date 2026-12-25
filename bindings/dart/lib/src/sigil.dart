@@ -80,7 +80,7 @@ SigilResult extract(
       final options =
           _extractOptions(arena, prodKeysPath, prodKeysText, headerKey, filenameFallback, allow3dsHomebrew);
       final result = arena<sigil_result>();
-      result.ref.struct_version = SIGIL_RESULT_V6;
+      result.ref.struct_version = SIGIL_RESULT_V7;
       _check(sigil.sigil_extract_from_path(arena.string(path), platformFromSlug(platform), options, result));
       return _resultOf(result.ref);
     });
@@ -149,7 +149,7 @@ Pointer<sigil_options> _extractOptions(Arena arena, String? prodKeysPath, String
 /// pattern doesn't read in full, [SigilUnknownPlatformException] for "auto".
 SigilResult resultFromId(String platform, String gameId) => using((arena) {
       final result = arena<sigil_result>();
-      result.ref.struct_version = SIGIL_RESULT_V6;
+      result.ref.struct_version = SIGIL_RESULT_V7;
       _check(sigil.sigil_result_from_id(platformFromSlug(platform), arena.string(gameId), result));
       return _resultOf(result.ref);
     });
@@ -172,6 +172,9 @@ SigilResult _resultOf(sigil_result r) => SigilResult(
         n64Gopher64Name: readChars(r.n64_gopher64_name, 24),
         xboxSignatureKey: readChars(r.xbox_signature_key, 33),
         headerTitle: readChars(r.header_title, 129),
+        genesisRamType: r.genesis_ram_type,
+        genesisRamStart: r.genesis_ram_start,
+        genesisRamEnd: r.genesis_ram_end,
       );
 
 /// The base name RetroArch names save files after; docs/save-units.md,
@@ -360,7 +363,7 @@ void _fillSaveRequest(
 ) {
   final result = arena<sigil_result>();
   result.ref
-    ..struct_version = SIGIL_RESULT_V6
+    ..struct_version = SIGIL_RESULT_V7
     ..platform = game.platformSlug.isEmpty ? sigil_platform.SIGIL_PLATFORM_AUTO : platformFromSlug(game.platformSlug)
     ..features = game.features;
   writeChars(result.ref.title_id, 32, game.titleId);
@@ -373,6 +376,10 @@ void _fillSaveRequest(
   writeChars(result.ref.n64_gopher64_name, 24, game.n64Gopher64Name);
   writeChars(result.ref.xbox_signature_key, 33, game.xboxSignatureKey);
   writeChars(result.ref.header_title, 129, game.headerTitle);
+  result.ref
+    ..genesis_ram_type = game.genesisRamType
+    ..genesis_ram_start = game.genesisRamStart
+    ..genesis_ram_end = game.genesisRamEnd;
 
   final entries = (options ?? const {}).entries.toList();
   final optionArray = arena<sigil_save_option>(entries.isEmpty ? 1 : entries.length);

@@ -67,6 +67,9 @@ SigilResult(
     n64Gopher64Name: String,              // N64 only. The name Gopher64 puts before that hash.
     xboxSignatureKey: String,             // Xbox only. The disc's key for the game's saves, in hex.
     headerTitle: String,                  // Dreamcast, Saturn, Sega CD. The game's name in the disc header.
+    genesisRamType: Long,                 // Genesis. The header's backup RAM type, bytes 0x1B2-0x1B3.
+    genesisRamStart: Long,                // Genesis. The backup RAM's first address.
+    genesisRamEnd: Long,                  // Genesis. The backup RAM's last address.
 )
 ```
 
@@ -94,7 +97,8 @@ open the content (a key file older than the dump, or a wrong header key)
 
 Store `titleId`, `saveId`, `rawSerial`, `platformSlug`, `features`,
 for N64 the `n64*` fields, for Xbox `xboxSignatureKey`, and for Dreamcast, Saturn and Sega CD
-`headerTitle` ([shared product numbers](../identification.md#shared-product-numbers)). Rebuild the result from them later, or
+`headerTitle` ([shared product numbers](../identification.md#shared-product-numbers)), and for Genesis the `genesisRam*` fields
+Pizza Boy SC's saves need ([genesis](../platforms/genesis.md#pizza-boy-sc)). Rebuild the result from them later, or
 build one for a platform sigil cannot extract (Nintendo DS returns null):
 
 ```kotlin
@@ -114,6 +118,9 @@ SigilResult.persisted(
     xboxSignatureKey: String = "", // optional. The stored Xbox field; xbased's saves need it, and
                               //   saves locked to a console do to move to another.
     headerTitle: String = "",     // optional. The stored disc header's name, kept with the result.
+    genesisRamType: Long = 0,     // optional. The stored Genesis backup RAM entry, kept with the result.
+    genesisRamStart: Long = 0,
+    genesisRamEnd: Long = 0,
 ): SigilResult
 ```
 

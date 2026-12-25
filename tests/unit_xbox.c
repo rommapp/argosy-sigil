@@ -236,7 +236,7 @@ static int test_signature_key(void) {
         sigil_result r;
         int rc = sigil_extract_from_io(&io, "default.xbe", SIGIL_PLATFORM_AUTO, NULL, &r);
         const char *want = cut ? "" : "A0A1A2A3A4A5A6A7A8A9AAABACADAEAF";
-        if (rc != SIGIL_OK || r.struct_version != SIGIL_RESULT_V6 || strcmp(r.xbox_signature_key, want) != 0) {
+        if (rc != SIGIL_OK || r.struct_version != SIGIL_RESULT_V7 || strcmp(r.xbox_signature_key, want) != 0) {
             fprintf(stderr, "FAIL signature_key: rc=%d got '%s' want '%s'\n", rc, r.xbox_signature_key, want);
             return 1;
         }
