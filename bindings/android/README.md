@@ -54,7 +54,7 @@ ABI below. Put it in your app module's `libs/` and depend on the file:
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation(files("libs/sigil-v2.1.2-android.aar"))
+    implementation(files("libs/sigil-v2.2.0-android.aar"))
 }
 ```
 

@@ -12,7 +12,7 @@ x86_64 and aarch64 for glibc (manylinux) and musl (musllinux, Alpine),
 macOS arm64 and Windows x86_64.
 
 ```sh
-pip install https://github.com/rommapp/argosy-sigil/releases/download/v2.1.2/argosy_sigil-2.1.2-cp310-abi3-musllinux_1_2_x86_64.whl
+pip install https://github.com/rommapp/argosy-sigil/releases/download/v2.2.0/argosy_sigil-2.2.0-cp310-abi3-musllinux_1_2_x86_64.whl
 ```
 
 The release's asset list names each wheel.
