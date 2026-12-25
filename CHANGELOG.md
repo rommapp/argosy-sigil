@@ -35,6 +35,13 @@ version keep restoring ([sync.md](docs/sync.md)).
   `DiscNumber` and `DiscCount` in Go, `discNumber` and `discCount` in
   Kotlin and Dart).
 
+### Changed
+
+- Original Xbox: the signature search tries every start only in files up
+  to 1 MiB, as xbased's importer does, and doesn't search a file over
+  128 MiB, which it reports in `problem` like any file it can't account
+  for. A 4 MiB file with no signature takes a quarter of the time it did.
+
 ## 2.1.2
 
 ### Fixed

@@ -25,8 +25,9 @@ bool sigil_xbox_eeprom_key(const uint8_t *eeprom, size_t len, uint8_t key[SIGIL_
  * Finds each signature in a game's files made under `from`, and with `to` makes it again under that console's
  * keys, in place. `files` are the game's, named as in a unit. `*locked` counts the signatures locked to the
  * console. `loose[i]` is true for a file holding bytes no signature found accounts for, which may hold one
- * this can't find or none at all. The files the console writes itself (TitleMeta.xbx, SaveImage.xbx) and
- * downloaded content other than its ContentMeta.xbx carry no signature of the game's and are never loose.
+ * this can't find or none at all; a file over 128 MiB is not searched and is loose. The files the console
+ * writes itself (TitleMeta.xbx, SaveImage.xbx) and downloaded content other than its ContentMeta.xbx carry no
+ * signature of the game's and are never loose.
  */
 int sigil_xbox_reseal(sigil_zip_member *files, size_t count, const sigil_xbox_console *from,
                       const sigil_xbox_console *to, size_t *locked, bool *loose);

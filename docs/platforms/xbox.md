@@ -224,6 +224,8 @@ console's keys:
 
 - at the start or the end of the file, or within 40 bytes of either, over
   the rest of it, with or without the zeros or spaces it is padded with;
+  a range starting anywhere but 0, 4, 20 or 24 only in a file up to
+  1 MiB, as xbased's importer looks (`find_sig_wide`);
 - after a header signed on its own, and in a header, over the blocks that
   follow it;
 - after each block of a file made of equal blocks;
@@ -233,7 +235,9 @@ console's keys:
 
 A signature inside another's range is made again first. A file with bytes
 none of them accounts for may hold a signature sigil doesn't find, or
-none: sigil says which file and changes nothing. The files the console
+none: sigil says which file and changes nothing. A file over 128 MiB,
+which xbased's importer takes for no save (`MAX_FILE`), isn't searched
+and is named the same way. The files the console
 itself writes (`TitleMeta.xbx`, `TitleImage.xbx`, `SaveMeta.xbx`,
 `SaveImage.xbx`) carry no signature and never stop a restore, and neither
 does downloaded content (`$c`, `$u`), whose `ContentMeta.xbx` is signed

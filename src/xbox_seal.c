@@ -22,8 +22,12 @@
 #define HEADER_MAX   64u                    /* the longest header signed on its own */
 #define BLOCK_SIZES  16u
 #define NOTE_MAX     4096u                  /* the largest file taken for one that holds others' signatures */
-#define EVERY_START  (4u * 1024u * 1024u)   /* files up to this size are tried from every start */
 #define ERF_HEADER   0xA0u
+
+/* xbased's importer tries every start only in files up to 1 MiB
+ * (find_sig_wide), and takes a file over 128 MiB for no save (MAX_FILE). */
+#define EVERY_START  (1u * 1024u * 1024u)
+#define SEARCH_MAX   (128u * 1024u * 1024u)
 
 /* ---- keys ------------------------------------------------------------------------ */
 
@@ -543,7 +547,7 @@ int sigil_xbox_reseal(sigil_zip_member *files, size_t count, const sigil_xbox_co
             if (loose[i]) continue;
             (*locked)++;
             if (to && content_signature(&to_hd, m, sig)) memcpy(m->data, sig, SIG);
-        } else if (!console_file(m->name)) {
+        } else if (!console_file(m->name) && m->len <= SEARCH_MAX) {
             find_seals(&f, i);
         }
     }

@@ -47,6 +47,10 @@ holding `PSP/` (`ms0:/` or `ux0:pspemu/`), and the layout lists
 Under the default libretro method slot 1 is the game's `.srm`, which is
 never shared, so turning shared cards on changes only slot 2. Slot 2
 exists only with `enable_memcard1` on.
+Beetle names its `.mcr` cards after the loaded content's file, so `.m3u`
+content keeps one card for all its discs, named after the m3u
+(beetle-psx-libretro `libretro.c` at 547fcf2: `retro_load_game` sets
+`retro_cd_base_name` from the content path, which `MDFN_MakeFName` uses).
 `{disc_id}` is `save_id` with only its letters and digits (`SLUS-01040`
 gives `SLUS01040`), as a PSP EBOOT's `DISC_ID` names its save folder;
 `title_id` stands in when `save_id` is empty. One EBOOT holds every disc
@@ -87,6 +91,5 @@ both are in [sync](../sync.md#companions).
 - ARMSX1's memory card screen says slot 1 defaults to a per-game card, but at 0.7.0 its PSX Lab core mounts `card1.mcd` and `card2.mcd` for every game (`CardStorage.java`); the per-game card bindings it records are not read by that core.
 - SwanStation's PerGameTitle on a multi-disc PBP takes the title inside the PBP, not the file's stem.
 - Whether Mednafen standalone's first save lands as `<game>.0.mcr` or `<game>.<md5>.0.mcr` is unconfirmed.
-- Beetle with `.m3u` content: whether the card is named after the m3u (one card for all discs) is unconfirmed.
 - Sony's own multi-disc PS1 Classics: whether the EBOOT's `DISC_ID` is disc 1's serial, as converted sets use, or another id. Check one on a PS Vita.
 - pcsx_rearmed's serial cards take the whole boot path, so a disc that boots from a folder gets the folder's letters in its card name: Rhapsody's `cdrom:\MARL\SLUS_010.73` gives `MARLSLUS-0_1.mcd`. sigil keeps only `SLUS_010.73` and looks for `SLUS-01073_1.mcd`. A disc with no `SYSTEM.CNF` gets pcsx's `SLUS-99999`, and sigil has no id for it. Results rebuilt from stored columns need `raw_serial` too, or the card name falls back to `title_id` and misses lowercase and `SLUSP` boot files.

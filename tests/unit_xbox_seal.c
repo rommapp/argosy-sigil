@@ -314,7 +314,7 @@ static void check_loose(void) {
 /* A file too large to try from every start is still tried from the usual
  * ones: after a signature at 0, after a size and one, and after a size. */
 static void check_large(void) {
-    enum { LEN = 5 * 1024 * 1024 };
+    enum { LEN = 2 * 1024 * 1024 };
     sigil_xbox_console a = console(5), b = console(90);
     static const size_t STARTS[] = { 20, 24, 4 };
     uint8_t *data = (uint8_t *)malloc(LEN), want[20];
@@ -336,12 +336,34 @@ static void check_large(void) {
     free(data);
 }
 
+/* A file over 128 MiB is taken for no save: it isn't searched, even where
+ * its signature is at the end, and is left as it is. */
+static void check_too_large(void) {
+    const size_t len = 128u * 1024u * 1024u + 1u;
+    sigil_xbox_console a = console(5), b = console(90);
+    uint8_t *data = (uint8_t *)malloc(len), was[20];
+    for (size_t n = 0; n < len; n++) data[n] = (uint8_t)(n * 31 + n / 251);
+    sign(&a, false, data, len - 20, data + len - 20);
+    memcpy(was, data + len - 20, 20);
+    sigil_zip_member m = { 0 };
+    snprintf(m.name, sizeof(m.name), "UDATA/1/A/huge.dat");
+    m.data = data;
+    m.len = len;
+    size_t locked = 0;
+    bool loose = false;
+    CHECK(sigil_xbox_reseal(&m, 1, &a, &b, &locked, &loose) == SIGIL_OK && loose &&
+              memcmp(data + len - 20, was, 20) == 0,
+          "a file over 128 MiB", "it was searched, or not reported");
+    free(data);
+}
+
 int main(void) {
     check_title_key();
     check_eeproms();
     check_forms();
     check_loose();
     check_large();
+    check_too_large();
     if (g_fails) {
         fprintf(stderr, "%d failure(s)\n", g_fails);
         return 1;
