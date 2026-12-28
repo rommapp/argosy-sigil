@@ -7,6 +7,18 @@ them; a patch fixes behaviour without changing any of them. Every binding
 releases in lockstep with the C library, and units collected by an older
 version keep restoring ([sync.md](docs/sync.md)).
 
+## Unreleased
+
+### Fixed
+
+- PSP: the installs Monster Hunter Freedom Unite (Europe, `ULES01213DAT`)
+  and Metal Gear Solid: Peace Walker (USA, `ULUS10509DAT`) write through the
+  savedata dialog are left out of the unit, as installs from the game-data
+  installer already were. Collect no longer carries hundreds of MB of
+  game data beside the save; restore leaves the folders on the stick, and a
+  unit from before that carries one restores it whole
+  ([psp](docs/platforms/psp.md#sync)).
+
 ## 2.2.0
 
 ### Added

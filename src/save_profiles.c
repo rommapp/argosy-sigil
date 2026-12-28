@@ -1114,9 +1114,20 @@ int sigil_profile_root_open(const sigil_save_request *req, const sigil_layout_pr
 /* ---- files ---------------------------------------------------------------------- */
 
 /* `folder` (relative to the base, ending in '/') holds installed game data:
- * its PARAM.SFO reads as an SFO and carries neither key a save's does. A
- * folder without one, or whose one won't open or parse, stays a save. */
+ * its name is one of the row's installs, compared without case as a memory
+ * stick's FAT names are, or its PARAM.SFO reads as an SFO and carries neither
+ * key a save's does. Any other folder, one without a PARAM.SFO, or one whose
+ * PARAM.SFO won't open or parse, stays a save. */
 static bool game_data_install(const sigil_profile_root *p, const char *folder) {
+    size_t len_folder = strlen(folder);
+    if (len_folder > 1) {
+        size_t start = len_folder - 1;
+        while (start > 0 && folder[start - 1] != '/') start--;
+        for (size_t i = 0; i < p->row->installs_count; i++) {
+            const char *name = p->row->installs[i];
+            if (strlen(name) == len_folder - 1 - start && strncasecmp(folder + start, name, strlen(name)) == 0) return true;
+        }
+    }
     char sfo_path[SIGIL_SAVE_PATH_MAX];
     if (snprintf(sfo_path, sizeof(sfo_path), "%sPARAM.SFO", folder) >= (int)sizeof(sfo_path)) return false;
     uint8_t *sfo = NULL;

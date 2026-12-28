@@ -86,11 +86,24 @@ The unit is a zip of the game's save folders, each under its own name
 
 Game-data installs share `PSP/SAVEDATA/` and the game's prefix. Every
 save's `PARAM.SFO` carries `SAVEDATA_PARAMS` and `SAVEDATA_FILE_LIST`; an
-install's carries neither. A folder whose `PARAM.SFO` reads as an SFO
-holding neither key is left out of the unit, and restore never removes it.
-A folder with no `PARAM.SFO`, or one that won't open or parse, stays with
-the saves. Telling them apart reads the file, so locate without `open`
-keeps every folder that starts with the game's id.
+install the game-data installer writes carries neither. A folder whose
+`PARAM.SFO` reads as an SFO holding neither key is left out of the unit, and
+restore never removes it. A folder with no `PARAM.SFO`, or one that won't
+open or parse, stays with the saves. Telling them apart reads the file, so
+locate without `open` keeps those folders.
+
+Some games write their install through the savedata dialog instead, so its
+`PARAM.SFO` carries both keys and nothing in it sets it apart from a save.
+Those folders are left out by their whole name, which needs no file read:
+
+| Folder | Game | Size | Sample |
+|---|---|---|---|
+| `ULES01213DAT` | Monster Hunter Freedom Unite (Europe) | 578 MB | `mhfu-ppsspp` |
+| `ULUS10509DAT` | Metal Gear Solid: Peace Walker (USA) | 849 MB | `mgspw-ppsspp` |
+
+A folder joins the list once a sample of its `PARAM.SFO` shows it holds an
+install. Any other folder of the game travels with the saves. A unit from
+before that carries one of these folders restores it whole.
 
 ## Open items
 

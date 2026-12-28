@@ -41,7 +41,7 @@ static void expect_rc(const char *where, int got, int want) {
     fail(where, what);
 }
 
-static corpus_table g_switch, g_wiiu, g_vita, g_x360;
+static corpus_table g_switch, g_wiiu, g_vita, g_x360, g_psp;
 
 /* True when sample `id` of `platform` is on disk; else check `check` says
  * so and is skipped, so whoever has some of the samples runs the checks
@@ -54,6 +54,7 @@ static bool present(const char *check, const corpus_table *t, const char *platfo
 #define HAVE_SWITCH(check, id) present(check, &g_switch, "switch", id)
 #define HAVE_WIIU(check, id)   present(check, &g_wiiu, "wiiu", id)
 #define HAVE_VITA(check, id)   present(check, &g_vita, "psvita", id)
+#define HAVE_PSP(check, id)    present(check, &g_psp, "psp", id)
 
 /* Puts every file of sample `id` into `root` under `prefix`, a path starting
  * with `strip` losing it first. Returns how many it put. */
@@ -1741,6 +1742,110 @@ static void check_psp_game_data(void) {
     root_free(&root);
 }
 
+/* Monster Hunter Freedom Unite writes its install through the savedata
+ * dialog, so ULES01213DAT's PARAM.SFO carries both keys a save's does: the
+ * row names it. A folder named only like it stays a save, locate leaves the
+ * named one out without opening anything, restore leaves it on the stick,
+ * and a unit from before that carries it restores it whole. */
+static void check_psp_named_install(void) {
+    static const char *const save_keys[] = { "CATEGORY", "SAVEDATA_FILE_LIST", "SAVEDATA_PARAMS", "TITLE" };
+    mem_root root = {0};
+    put_sfo(&root, "PSP/SAVEDATA/ULES01213/PARAM.SFO", save_keys, 4);
+    put_text(&root, "PSP/SAVEDATA/ULES01213/MHP2NDG.BIN", "save");
+    put_sfo(&root, "PSP/SAVEDATA/ULES01213DAT/PARAM.SFO", save_keys, 4);
+    put_text(&root, "PSP/SAVEDATA/ULES01213DAT/DATA.BIN", "installed disc data");
+    put_sfo(&root, "PSP/SAVEDATA/ULES01213DATA/PARAM.SFO", save_keys, 4);
+    put_text(&root, "PSP/SAVEDATA/ULES01213DATA/DATA.BIN", "another save");
+    game g;
+    make_game(&g, &root, "ppsspp", "psp", "ULES01213");
+    sigil_sync_result *r = NULL;
+    expect_rc("psp named install collect", collect(&g, &r), SIGIL_OK);
+    if (!unit_all(r, "ULES01213", NULL, 4) || unit_has(r, "ULES01213DAT/DATA.BIN") ||
+        !unit_has(r, "ULES01213DATA/DATA.BIN") || !unit_has(r, "ULES01213/MHP2NDG.BIN")) {
+        fail("psp named install collect", "the named install travels, or a save folder doesn't");
+    }
+    keep_state(&g, r);
+
+    const char *const unit[] = { "ULES01213/MHP2NDG.BIN", "played" };
+    sigil_sync_result *only_save = unit_of(unit, 1);
+    sigil_sync_result *w = NULL;
+    g.req.overwrite_local = 1;
+    expect_rc("psp named install restore", restore(&g, only_save, &w), SIGIL_OK);
+    if (!root_holds(&root, "PSP/SAVEDATA/ULES01213DAT/DATA.BIN", "installed disc data")) {
+        fail("psp named install restore", "restore removed the named install");
+    }
+    sigil_sync_result_free(w);
+    unit_of_free(only_save);
+
+    const char *const before[] = { "ULES01213/MHP2NDG.BIN", "old save", "ULES01213DAT/DATA.BIN", "old install" };
+    sigil_sync_result *old = unit_of(before, 2);
+    w = NULL;
+    expect_rc("psp named install old unit", restore(&g, old, &w), SIGIL_OK);
+    if (!root_holds(&root, "PSP/SAVEDATA/ULES01213/MHP2NDG.BIN", "old save") ||
+        !root_holds(&root, "PSP/SAVEDATA/ULES01213DAT/DATA.BIN", "old install")) {
+        fail("psp named install old unit", "a unit from before that carries the install didn't restore whole");
+    }
+    sigil_sync_result_free(w);
+    unit_of_free(old);
+
+    sigil_save_unit *located = NULL;
+    g.req.save.listing_count = root.count;
+    g.req.save.open = NULL;
+    expect_rc("psp named install locate", sigil_save_resolve(&g.req.save, &located), SIGIL_OK);
+    bool save_kept = false;
+    for (size_t i = 0; located && i < located->member_count; i++) {
+        if (strstr(located->members[i].path, "ULES01213DAT/")) fail("psp named install locate", "the named install is a member");
+        save_kept |= strstr(located->members[i].path, "ULES01213/MHP2NDG.BIN") != NULL;
+    }
+    if (!save_kept) fail("psp named install locate", "the save is not a member");
+    sigil_save_unit_free(located);
+    sigil_sync_result_free(r);
+    root_free(&root);
+}
+
+/* The PARAM.SFO files PPSSPP wrote for three games' saves and installs, each
+ * in a folder with its own name and beside a stand-in for its data: the saves
+ * travel, and the installs stay, whether the game wrote them through the
+ * installer (Patapon 3) or the savedata dialog (the other two). */
+static void check_psp_install_samples(void) {
+    static const char *const save_keys[] = { "CATEGORY", "SAVEDATA_FILE_LIST", "SAVEDATA_PARAMS", "TITLE" };
+    if (!HAVE_PSP("psp install samples", "mhfu-ppsspp") || !HAVE_PSP("psp install samples", "mgspw-ppsspp") ||
+        !HAVE_PSP("psp install samples", "patapon3-ppsspp")) {
+        return;
+    }
+    static const struct { const char *id, *game, *save, *install; } cases[] = {
+        { "mhfu-ppsspp", "ULES01213", "ULES01213/", "ULES01213DAT/" },
+        { "mgspw-ppsspp", "ULUS10509", NULL, "ULUS10509DAT/" },
+        { "patapon3-ppsspp", "UCES01421", "UCES01421_DATA00/", "UCES01421_INSDIR/" },
+    };
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        mem_root root = {0};
+        put_sample(&root, &g_psp, "psp", cases[c].id, NULL, "PSP/SAVEDATA/");
+        char path[SIGIL_SAVE_PATH_MAX];
+        snprintf(path, sizeof(path), "PSP/SAVEDATA/%sDATA.BIN", cases[c].install);
+        put_text(&root, path, "installed disc data");
+        char save[SIGIL_SAVE_ENTRY_MAX];
+        if (cases[c].save) {
+            snprintf(save, sizeof(save), "%s", cases[c].save);
+        } else {
+            snprintf(save, sizeof(save), "%s/", cases[c].game);
+            snprintf(path, sizeof(path), "PSP/SAVEDATA/%sPARAM.SFO", save);
+            put_sfo(&root, path, save_keys, 4);
+        }
+        snprintf(path, sizeof(path), "PSP/SAVEDATA/%sSAVE.BIN", save);
+        put_text(&root, path, "save");
+        game g;
+        make_game(&g, &root, "ppsspp", "psp", cases[c].game);
+        sigil_sync_result *r = NULL;
+        expect_rc(cases[c].id, collect(&g, &r), SIGIL_OK);
+        char want[SIGIL_SAVE_ENTRY_MAX];
+        snprintf(want, sizeof(want), "%sSAVE.BIN", save);
+        if (!unit_all(r, save, NULL, 2) || !unit_has(r, want)) fail(cases[c].id, "the unit isn't the save alone");
+        sigil_sync_result_free(r);
+        root_free(&root);
+    }
+}
+
 /* A memory stick: PPSSPP's, a PSP's ms0:/ or Adrenaline's ux0:pspemu/. */
 static void psp_stick(mem_root *root, const char *at) {
     char path[SIGIL_SAVE_PATH_MAX];
@@ -2546,6 +2651,8 @@ static void check_others(void) {
     check_psp();
     check_psp_all_or_nothing();
     check_psp_game_data();
+    check_psp_named_install();
+    check_psp_install_samples();
     check_skyline();
     check_peanuts();
     check_peanuts_switch2();
@@ -2574,7 +2681,8 @@ int main(void) {
     if (corpus_platform_path("switch", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_switch) != 0 ||
         corpus_platform_path("wiiu", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_wiiu) != 0 ||
         corpus_platform_path("psvita", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_vita) != 0 ||
-        corpus_platform_path("xbox360", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_x360) != 0) {
+        corpus_platform_path("xbox360", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_x360) != 0 ||
+        corpus_platform_path("psp", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_psp) != 0) {
         fprintf(stderr, "SKIP: manifests missing\n");
         return TEST_SKIP;
     }
@@ -2585,6 +2693,7 @@ int main(void) {
     corpus_free(&g_wiiu);
     corpus_free(&g_vita);
     corpus_free(&g_x360);
+    corpus_free(&g_psp);
     if (g_fails) fprintf(stderr, "%d failure(s)\n", g_fails);
     return corpus_exit(g_fails);
 }

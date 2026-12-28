@@ -133,6 +133,11 @@ typedef struct {
     bool                     fatx_names;    /* names are an Xbox drive's kept as host files: compared without
                                                case, {save_id} in lowercase as the console names the folder,
                                                and a character the host can't hold written =XX (xbased) */
+    const char *const       *installs;      /* with savedata_only: folders, by their whole name, that a game
+                                               writes through the savedata dialog to hold game data it
+                                               installs, so their PARAM.SFO carries both keys a save's does;
+                                               they are installed game data too */
+    size_t                   installs_count;
 } sigil_layout_profiles;
 
 /* How an original Xbox emulator keeps the console's saves (sync_xbox.c). */

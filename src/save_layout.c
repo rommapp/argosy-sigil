@@ -673,8 +673,18 @@ static const char *const GOPHER64_SUBDIRS[] = { "saves" };
 static const sigil_layout_area PSP_AREAS[] = {
     { "PSP/SAVEDATA/{save_id}/", "{save_id}/", SIGIL_SAVE_AREA_DEVICE, false, NULL },
 };
+/* Installs a game writes through the savedata dialog instead, whose
+ * PARAM.SFO carries both keys, known by their folder's name. Each rests on
+ * its folder's PARAM.SFO from PPSSPP, read key by key against the game's
+ * save beside it (samples mhfu-ppsspp and mgspw-ppsspp): titled Install Data
+ * and Installed Data, against Game Data, and holding 578 MB and 849 MB. */
+static const char *const PSP_INSTALLS[] = {
+    "ULES01213DAT",   /* Monster Hunter Freedom Unite (Europe) */
+    "ULUS10509DAT",   /* Metal Gear Solid: Peace Walker (USA) */
+};
 static const sigil_layout_profiles PSP_FOLDERS = {
     "PSP", 0, NULL, PSP_AREAS, COUNT(PSP_AREAS), NULL, 0, true, true,
+    NULL, NULL, 0, NULL, NULL, 0, false, PSP_INSTALLS, COUNT(PSP_INSTALLS),
 };
 static const char *const PSP_SUBDIRS[] = { "PSP/SAVEDATA" };
 
