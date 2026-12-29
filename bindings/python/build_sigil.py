@@ -89,6 +89,7 @@ typedef enum {
     SIGIL_PLATFORM_SATURN,
     SIGIL_PLATFORM_SEGACD,
     SIGIL_PLATFORM_GENESIS,
+    SIGIL_PLATFORM_PS4,
     ...
 } sigil_platform;
 

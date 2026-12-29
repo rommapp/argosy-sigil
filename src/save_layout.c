@@ -545,6 +545,19 @@ static const sigil_layout_profiles RPCS3_PROFILES = {
 };
 static const char *const RPCS3_SUBDIRS[] = { "dev_hdd0/home" };
 
+/* shadPS4 0.22.0 (f8a5e86): home/<user id>/savedata/<title>/, a folder per
+ * save inside it (MakeDirSavePath in src/core/libraries/save_data/
+ * save_instance.cpp), and the users in users.json beside home
+ * (src/core/user_settings.cpp). A game's folder is its whole serial, never a
+ * prefix. */
+static const sigil_layout_area SHADPS4_AREAS[] = {
+    { "home/{profile}/savedata/{save_id}/", "{save_id}/", SIGIL_SAVE_AREA_ACCOUNT, false, NULL },
+};
+static const sigil_layout_profiles SHADPS4_PROFILES = {
+    "home", SIGIL_PROFILES_SHADPS4, "users.json", SHADPS4_AREAS, COUNT(SHADPS4_AREAS), NULL, 0,
+};
+static const char *const SHADPS4_SUBDIRS[] = { "home" };
+
 /* Xenia Canary, Xenia Edge and XenDroid. A save is
  * content/<XUID>/<title>/00000001/<save>/ (src/xenia/kernel/xam/content_manager.cc
  * ResolvePackageRoot, in Edge at 4ad875a, Canary at 27d11a2 and XenDroid at
@@ -803,6 +816,7 @@ static const sigil_layout LAYOUTS[] = {
     /* aPS3e (aenu1/aps3e) and ARMSX3 keep RPCS3's tree under their config/ folder, user 00000001. */
     ROW_PROFILES("aps3e", "ps3", RPCS3_SUBDIRS, RPCS3_PROFILES),
     ROW_PROFILES("armsx3", "ps3", RPCS3_SUBDIRS, RPCS3_PROFILES),
+    ROW_PROFILES("shadps4", "ps4", SHADPS4_SUBDIRS, SHADPS4_PROFILES),
     ROW_PROFILES("xenia_canary", "xbox360", XENIA_SUBDIRS, XENIA_CANARY_PROFILES),
     ROW_PROFILES("xenia_edge", "xbox360", XENIA_SUBDIRS, XENIA_EDGE_PROFILES),
     ROW_PROFILES("xendroid", "xbox360", XENIA_SUBDIRS, XENDROID_PROFILES),

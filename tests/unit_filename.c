@@ -146,6 +146,8 @@ int main(void) {
      * starting with it, as ps3.c reports for the same game. */
     failures += expect("Game [BLUS31426].pkg", SIGIL_PLATFORM_PS3,
                        "BLUS31426", "BLUS31426", SIGIL_USAGE_FOLDER_PREFIX, "ps3");
+    failures += expect("Resogun [CUSA00005].zar", SIGIL_PLATFORM_PS4,
+                       "CUSA00005", "CUSA00005", SIGIL_USAGE_FOLDER_EXACT, "ps4");
     failures += expect_no_id("Game (SLUS-20675).iso", SIGIL_PLATFORM_PS3, SIGIL_PLATFORM_PS3, "ps3 named, a ps2 serial");
     {
         /* With the fallback off, the PS3 reader's own failure stands. */

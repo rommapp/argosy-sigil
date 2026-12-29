@@ -34,7 +34,7 @@ def test_version_is_the_cmake_version():
 
 
 def test_platform_slug_roundtrip():
-    for slug in ("ps2", "psp", "switch", "xbox360"):
+    for slug in ("ps2", "psp", "ps4", "switch", "xbox360"):
         p = sigil.platform_from_slug(slug)
         assert p != sigil.PLATFORM_AUTO
         assert sigil.platform_to_slug(p) == slug

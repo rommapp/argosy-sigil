@@ -100,6 +100,7 @@ static void check(const char *label, sigil_platform platform, const char *folder
 
 int main(void) {
     check("vita folder", SIGIL_PLATFORM_PSVITA, "dump", "param.sfo", "sce_sys", "PCSE00123");
+    check("ps4 folder", SIGIL_PLATFORM_PS4, "dump", "param.sfo", "sce_sys", "CUSA00005");
     check("ps3 folder", SIGIL_PLATFORM_PS3, "dump", "PARAM.SFO", "PS3_GAME", "BLUS30443");
     check("ps3 folder named in UTF-8", SIGIL_PLATFORM_PS3, NON_ASCII_FOLDER, "PARAM.SFO", "PS3_GAME",
           "BLUS30443");

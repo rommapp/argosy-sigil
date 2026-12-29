@@ -433,7 +433,7 @@ static void print_usage(void) {
         "  --repair              Rebuild damaged structures sigil can rebuild.\n"
         "\n"
         "Options:\n"
-        "  --platform=<slug>   Force a platform (psp, psx, ps2, ps3, switch, 3ds,\n"
+        "  --platform=<slug>   Force a platform (psp, psx, ps2, ps3, ps4, switch, 3ds,\n"
         "                      wii, wiiu, gamecube, psvita, xbox, xbox360,\n"
         "                      dreamcast, saturn, segacd, genesis, gb, gbc, gba,\n"
         "                      snes, n64).\n"

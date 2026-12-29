@@ -50,6 +50,7 @@ const (
 	PlatformSaturn    Platform = C.SIGIL_PLATFORM_SATURN
 	PlatformSegaCD    Platform = C.SIGIL_PLATFORM_SEGACD
 	PlatformGenesis   Platform = C.SIGIL_PLATFORM_GENESIS
+	PlatformPS4       Platform = C.SIGIL_PLATFORM_PS4
 )
 
 // FeatureRTC marks a cart with a real-time clock; a libretro frontend

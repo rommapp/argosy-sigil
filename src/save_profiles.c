@@ -290,22 +290,6 @@ static bool to_root(const sigil_profile_root *p, const char *path, char out[SIGI
     return snprintf(out, SIGIL_SAVE_PATH_MAX, "%s%s", p->above, path + n) < SIGIL_SAVE_PATH_MAX;
 }
 
-/* The offset of the last segment of `path` named `top`. */
-static bool find_top(const char *path, const char *top, size_t *at) {
-    size_t n = strlen(top);
-    bool found = false;
-    for (size_t i = 0; path[i];) {
-        size_t seg = strcspn(path + i, "/\\");
-        if (seg == n && strncmp(path + i, top, n) == 0) {
-            *at = i;
-            found = true;
-        }
-        i += seg;
-        if (path[i]) i++;
-    }
-    return found;
-}
-
 /* `path` from `at` on, '/' separated, each segment followed by '/'. */
 static bool folder_from(const char *path, size_t at, char out[SIGIL_SAVE_PATH_MAX]) {
     size_t n = 0;
@@ -322,6 +306,53 @@ static bool folder_from(const char *path, size_t at, char out[SIGIL_SAVE_PATH_MA
     }
     out[n] = '\0';
     return true;
+}
+
+/* An id in the form the emulator names a profile's folder: one folder name,
+ * so no request's id leads out of the save root. Xenia lists a folder named
+ * by 16 uppercase hex digits (profile_manager.cc FindProfiles, its regex
+ * [0-9A-F]{16}: Edge at 4ad875a, Canary at 27d11a2, XenDroid at 779680a);
+ * any other folder is one it never reads. The all-zero XUID, which
+ * FindProfiles also skips, is the row's device folder (device_folder_name).
+ * shadPS4 names a user's folder by a number (user_manager.cpp at f8a5e86). */
+static bool id_fits(int format, const char *id) {
+    if (strpbrk(id, "/\\:") || strcmp(id, ".") == 0 || strcmp(id, "..") == 0) return false;
+    if (format == SIGIL_PROFILES_SHADPS4) return id[0] && strspn(id, "0123456789") == strlen(id);
+    if (format != SIGIL_PROFILES_XENIA) return true;
+    if (strlen(id) != 16) return false;
+    for (size_t i = 0; i < 16; i++) {
+        if (!(id[i] >= '0' && id[i] <= '9') && !(id[i] >= 'A' && id[i] <= 'F')) return false;
+    }
+    return true;
+}
+
+/* `path`, whose first segment has the name of the row's top folder, can be a
+ * path of the layout. The name alone says so for every emulator but shadPS4,
+ * whose `home` most paths on Linux start with: there a user's number and
+ * `savedata` have to follow, as far as the path goes. */
+static bool top_fits(const sigil_layout_profiles *row, const char *path) {
+    if (row->format != SIGIL_PROFILES_SHADPS4) return true;
+    char below[SIGIL_SAVE_PATH_MAX];
+    folder_vars v;
+    const char *t_end = NULL, *p_end = NULL;
+    return folder_from(path, 0, below) && walk(row, row->areas[0].template_, below, &v, &t_end, &p_end) &&
+           (!v.profile[0] || id_fits(row->format, v.profile));
+}
+
+/* The offset of the last segment of `path` that is the row's top folder. */
+static bool find_top(const sigil_layout_profiles *row, const char *path, size_t *at) {
+    size_t n = strlen(row->top);
+    bool found = false;
+    for (size_t i = 0; path[i];) {
+        size_t seg = strcspn(path + i, "/\\");
+        if (seg == n && strncmp(path + i, row->top, n) == 0 && top_fits(row, path + i)) {
+            *at = i;
+            found = true;
+        }
+        i += seg;
+        if (path[i]) i++;
+    }
+    return found;
 }
 
 static const sigil_layout_profiles *profiles_row(const char *layout) {
@@ -374,7 +405,7 @@ int sigil_save_base(const char *layout, const char *path, char *base, size_t bas
     profile[0] = '\0';
     const sigil_layout_profiles *row = layout ? profiles_row(layout) : NULL;
     size_t at = 0, len = strlen(path);
-    if (row && find_top(path, row->top, &at)) {
+    if (row && find_top(row, path, &at)) {
         char below[SIGIL_SAVE_PATH_MAX];
         char implied[SIGIL_PROFILE_ID_MAX];
         if (!folder_from(path, at, below)) return SIGIL_ERR_INVALID_ARG;
@@ -396,12 +427,12 @@ static size_t literal_lead(const char *template_) {
     return brace ? (size_t)(brace - template_) : strlen(template_);
 }
 
-/* `path` from its first `top` segment on is a path of the layout. */
+/* `path` from its first top folder on is a path of the layout. */
 static bool layout_path(const sigil_layout_profiles *row, const char *path, size_t *at) {
     size_t n = strlen(row->top);
     for (size_t i = 0; path[i];) {
         size_t seg = strcspn(path + i, "/");
-        if (seg == n && strncmp(path + i, row->top, n) == 0) {
+        if (seg == n && strncmp(path + i, row->top, n) == 0 && top_fits(row, path + i)) {
             *at = i;
             const char *templates[SIGIL_PROFILES_MAX + 1];
             size_t count = 0;
@@ -613,22 +644,6 @@ static void name_from(int format, const uint8_t *data, size_t len, char out[SIGI
     }
 }
 
-/* An id in the form the emulator names a profile's folder: one folder name,
- * so no request's id leads out of the save root. Xenia lists a folder named
- * by 16 uppercase hex digits (profile_manager.cc FindProfiles, its regex
- * [0-9A-F]{16}: Edge at 4ad875a, Canary at 27d11a2, XenDroid at 779680a);
- * any other folder is one it never reads. The all-zero XUID, which
- * FindProfiles also skips, is the row's device folder (device_folder_name). */
-static bool id_fits(int format, const char *id) {
-    if (strpbrk(id, "/\\:") || strcmp(id, ".") == 0 || strcmp(id, "..") == 0) return false;
-    if (format != SIGIL_PROFILES_XENIA) return true;
-    if (strlen(id) != 16) return false;
-    for (size_t i = 0; i < 16; i++) {
-        if (!(id[i] >= '0' && id[i] <= '9') && !(id[i] >= 'A' && id[i] <= 'F')) return false;
-    }
-    return true;
-}
-
 static void add_profile(sigil_profile_root *p, const char *id, const char *name) {
     if (!id_fits(p->row->format, id) || device_folder_name(p->row, id)) return;
     for (size_t i = 0; i < p->profile_count; i++) {
@@ -724,7 +739,8 @@ static const char *json_string(const char *s, const char *end, char *out, size_t
     return s + 1;
 }
 
-/* The string value of the first `"key":` in [s, end), into `out`. */
+/* The value of the first `"key":` in [s, end), into `out`: a string, or a
+ * whole number as its digits. */
 static bool json_value(const char *s, const char *end, const char *key, char *out, size_t cap) {
     char quoted[32];
     int k = snprintf(quoted, sizeof(quoted), "\"%s\"", key);
@@ -732,13 +748,20 @@ static bool json_value(const char *s, const char *end, const char *key, char *ou
         if (strncmp(s, quoted, (size_t)k) != 0) continue;
         const char *v = s + k;
         while (v < end && (isspace((unsigned char)*v) || *v == ':')) v++;
-        return json_string(v, end, out, cap) != NULL;
+        if (v < end && *v == '"') return json_string(v, end, out, cap) != NULL;
+        size_t n = 0;
+        while (v + n < end && isdigit((unsigned char)v[n])) n++;
+        if (!n || n >= cap) return false;
+        memcpy(out, v, n);
+        out[n] = '\0';
+        return true;
     }
     return false;
 }
 
-/* Ryujinx's Profiles.json: each "user_id" and the "name" that follows it. */
-static int ryujinx_profiles(sigil_profile_root *p) {
+/* Ryujinx's Profiles.json and shadPS4's users.json: each "user_id" and the
+ * `name_key` that follows it. */
+static int json_profiles(sigil_profile_root *p, const char *name_key) {
     size_t len = 0;
     uint8_t *data = NULL;
     int rc = read_root_file(p, p->row->list, PROFILE_LIST_MAX, &data, &len);
@@ -755,7 +778,7 @@ static int ryujinx_profiles(sigil_profile_root *p) {
         const char *object_end = next && next < end ? next : end;
         char id[SIGIL_PROFILE_ID_MAX], name[SIGIL_PROFILE_NAME_MAX];
         if (json_value(at, object_end, "user_id", id, sizeof(id))) {
-            if (!json_value(at, object_end, "name", name, sizeof(name))) name[0] = '\0';
+            if (!json_value(at, object_end, name_key, name, sizeof(name))) name[0] = '\0';
             add_profile(p, id, name);
         }
         s = object_end;
@@ -1084,7 +1107,7 @@ int sigil_profile_root_open(const sigil_save_request *req, const sigil_layout_pr
     }
 
     size_t at = 0;
-    if (req->root_path && find_top(req->root_path, row->top, &at)) {
+    if (req->root_path && find_top(row, req->root_path, &at)) {
         if (!folder_from(req->root_path, at, p->below)) return SIGIL_ERR_INVALID_ARG;
         if (inside_save_folder(p)) return SIGIL_ERR_INVALID_ARG;
     } else {
@@ -1096,7 +1119,8 @@ int sigil_profile_root_open(const sigil_save_request *req, const sigil_layout_pr
     if (row->fixed_profile) add_profile(p, row->fixed_profile, "");
     else if (!list_reachable(p)) folder_profiles(p);
     else if (row->format == SIGIL_PROFILES_YUZU) rc = yuzu_profiles(p);
-    else if (row->format == SIGIL_PROFILES_RYUJINX) rc = ryujinx_profiles(p);
+    else if (row->format == SIGIL_PROFILES_RYUJINX) rc = json_profiles(p, "name");
+    else if (row->format == SIGIL_PROFILES_SHADPS4) rc = json_profiles(p, "user_name");
     else rc = file_profiles(p);
     if (rc == SIGIL_OK && row->index) rc = load_index(p);
     if (rc != SIGIL_OK) return rc;

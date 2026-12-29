@@ -262,7 +262,7 @@ int sigil_save_base(
     char *profile, size_t profile_cap   /* required. The profile folder path lies in, or "". */
 );                                /* SIGIL_ERR_INVALID_ARG when a buffer is too small. */
 
-const char *sigil_save_layout_top(const char *layout);   /* "nand", "bis", "mlc01", "ux0", "dev_hdd0", "PSP", "sdmc", ... or NULL. */
+const char *sigil_save_layout_top(const char *layout);   /* "nand", "bis", "mlc01", "ux0", "dev_hdd0", "home", "PSP", "sdmc", ... or NULL. */
 ```
 
 ```c

@@ -84,6 +84,7 @@ func TestPlatformSlugRoundtrip(t *testing.T) {
 		{PlatformGameCube, "gamecube"},
 		{PlatformPS3, "ps3"},
 		{PlatformXbox360, "xbox360"},
+		{PlatformPS4, "ps4"},
 		{PlatformDreamcast, "dreamcast"},
 		{PlatformXbox, "xbox"},
 		{PlatformGB, "gb"},

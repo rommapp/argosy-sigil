@@ -124,11 +124,28 @@ static void zar_io_close(void *ctx) {
     free(c);
 }
 
-/* Finds `name` among the root directory's children. Xenia mounts a .zar at "/"
- * and expects default.xex there, so a single level is all that is needed. */
-static int zar_find_root_file(const sigil_io *io, const sigil_zar_footer *ft,
-                              const char *name,
-                              uint64_t *out_off, uint64_t *out_size) {
+/* The entry of `dir`'s children named by the `len` bytes at `name`, any case,
+ * or NULL when none is; a file when `file`, else a folder. */
+static const uint8_t *zar_child(const uint8_t *tree, uint32_t total, const uint8_t *names, size_t names_len,
+                                const uint8_t *dir, const char *name, size_t len, bool file) {
+    uint32_t start = sigil_read_be32(dir + 4);
+    uint32_t count = sigil_read_be32(dir + 8);
+    for (uint32_t i = 0; i < count && start < total && i < total - start; i++) {
+        const uint8_t *e = tree + (size_t)(start + i) * SIGIL_ZAR_TREE_ENTRY;
+        uint32_t nf = sigil_read_be32(e);
+        if (((nf & 0x80000000u) != 0) != file) continue;
+
+        char entry_name[256];
+        if (sigil_zar_read_name(names, names_len, nf & 0x7FFFFFFFu, entry_name, sizeof(entry_name)) == 0) continue;
+        if (strlen(entry_name) == len && strncasecmp(entry_name, name, len) == 0) return e;
+    }
+    return NULL;
+}
+
+/* Finds the file `member` names from the archive's root: default.xex, which
+ * Xenia expects there, or a path with '/' between its folders. */
+static int zar_find_file(const sigil_io *io, const sigil_zar_footer *ft, const char *member,
+                         uint64_t *out_off, uint64_t *out_size) {
     if (ft->names_size > SIGIL_ZAR_MAX_METADATA
         || ft->file_tree_size > SIGIL_ZAR_MAX_METADATA
         || ft->file_tree_size < SIGIL_ZAR_TREE_ENTRY) {
@@ -139,47 +156,32 @@ static int zar_find_root_file(const sigil_io *io, const sigil_zar_footer *ft,
     uint8_t *tree  = (uint8_t *)malloc((size_t)ft->file_tree_size);
     if (!names || !tree) { free(names); free(tree); return SIGIL_ERR_OOM; }
 
-    int rc = SIGIL_ERR_NOT_FOUND;
     if (sigil_io_read_exact(io, ft->names_off, names, (size_t)ft->names_size) != SIGIL_OK
         || sigil_io_read_exact(io, ft->file_tree_off, tree, (size_t)ft->file_tree_size) != SIGIL_OK) {
         free(names); free(tree);
         return SIGIL_ERR_IO;
     }
 
-    uint32_t root_flags = sigil_read_be32(tree);
-    if (root_flags & 0x80000000u) { free(names); free(tree); return SIGIL_ERR_NOT_FOUND; }
-
-    uint32_t start = sigil_read_be32(tree + 4);
-    uint32_t count = sigil_read_be32(tree + 8);
     uint32_t total = (uint32_t)(ft->file_tree_size / SIGIL_ZAR_TREE_ENTRY);
-
-    for (uint32_t i = 0; i < count; i++) {
-        uint32_t idx = start + i;
-        if (idx >= total) break;
-
-        const uint8_t *e = tree + (size_t)idx * SIGIL_ZAR_TREE_ENTRY;
-        uint32_t nf = sigil_read_be32(e);
-        if ((nf & 0x80000000u) == 0) continue;   /* directory */
-
-        char entry_name[256];
-        if (sigil_zar_read_name(names, (size_t)ft->names_size, nf & 0x7FFFFFFFu,
-                                entry_name, sizeof(entry_name)) == 0) {
-            continue;
-        }
-        if (strcasecmp(entry_name, name) != 0) continue;
-
+    const uint8_t *e = (sigil_read_be32(tree) & 0x80000000u) ? NULL : tree;   /* the root is a folder */
+    for (const char *s = member; e;) {
+        size_t len = strcspn(s, "/");
+        bool last = s[len] == '\0';
+        e = zar_child(tree, total, names, (size_t)ft->names_size, e, s, len, last);
+        if (last) break;
+        s += len + 1;
+    }
+    if (e) {
         uint32_t off_low  = sigil_read_be32(e + 4);
         uint32_t size_low = sigil_read_be32(e + 8);
         uint32_t high     = sigil_read_be32(e + 12);
         *out_off  = (uint64_t)off_low  | ((uint64_t)(high & 0xFFFFu) << 32);
         *out_size = (uint64_t)size_low | ((uint64_t)(high & 0xFFFF0000u) << 16);
-        rc = SIGIL_OK;
-        break;
     }
 
     free(names);
     free(tree);
-    return rc;
+    return e ? SIGIL_OK : SIGIL_ERR_NOT_FOUND;
 }
 
 sigil_io *sigil_io_open_zar(const char *path, const char *member) {
@@ -195,7 +197,7 @@ sigil_io *sigil_io_open_zar(const char *path, const char *member) {
     }
 
     uint64_t file_off, file_size;
-    if (zar_find_root_file(backing, &ft, member, &file_off, &file_size) != SIGIL_OK) {
+    if (zar_find_file(backing, &ft, member, &file_off, &file_size) != SIGIL_OK) {
         sigil_io_close(backing);
         return NULL;
     }

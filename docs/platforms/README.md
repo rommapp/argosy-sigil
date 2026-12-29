@@ -22,6 +22,7 @@ save folder; sigil never searches the drive.
 | PSP | [psp](psp.md) | `psp` | yes | synced |
 | PS Vita | [psvita](psvita.md) | `psvita` | yes | synced |
 | PlayStation 3 | [ps3](ps3.md) | `ps3` | yes | synced |
+| PlayStation 4 | [ps4](ps4.md) | `ps4` | yes | synced |
 | Game Boy, Game Boy Color | [gb](gb.md) | `gb`, `gbc` | header facts | synced |
 | Game Boy Advance | [gba](gba.md) | `gba` | header facts | synced |
 | Super Nintendo | [snes](snes.md) | `snes` | header facts | located |
@@ -150,6 +151,7 @@ section, fails `bindings/python/test_docs.py`.
 | `rpcs3` | [ps3](ps3.md) | RPCS3 | standalone |
 | `aps3e` | [ps3](ps3.md) | aPS3e | standalone |
 | `armsx3` | [ps3](ps3.md) | ARMSX3 | standalone |
+| `shadps4` | [ps4](ps4.md) | shadPS4 | standalone |
 | `xenia_canary` | [xbox360](xbox360.md) | Xenia Canary | standalone |
 | `xenia_edge` | [xbox360](xbox360.md) | Xenia Edge | standalone |
 | `xendroid` | [xbox360](xbox360.md) | XenDroid | standalone |
@@ -232,6 +234,7 @@ value, and the default is the first listed.
 | `azahar`, `citra`, `lime3ds` | `sdmc/Nintendo 3DS/<32 zeros>/<32 zeros>/title/{save_id}/data/`, and the title's `extdata/00000000/{extdata_id}/` | | yes |
 | `vita3k` | `ux0/user/{profile}/savedata/{save_id}/` | | with `profile` |
 | `rpcs3`, `aps3e`, `armsx3` | `dev_hdd0/home/{profile}/savedata/{save_id}*/` | | with `profile` |
+| `shadps4` | `home/{profile}/savedata/{save_id}/` | | with `profile` |
 | `xenia_canary`, `xenia_edge`, `xendroid` | `content/{profile}/{save_id}/00000001/` and `content/{profile}/{save_id}/Headers/00000001/`; device saves under the all-zero XUID | | with `profile` (a unit without an account save needs none) |
 | `ppsspp`, `ppsspp_standalone`, `psp_console` | `PSP/SAVEDATA/{save_id}*/` | | yes |
 | `xemu`, `x1box` | the game's `UDATA/{save_id}/` and `TDATA/{save_id}/` folders on E: inside the hard-disk image `hdd_path` names (`x1box`: `hdd.img` without it), shared | `hdd_path` names the image; `xemu` needs it | on the client: sigil makes no drive image, and refuses with `SIGIL_ERR_NO_TARGET` naming it |

@@ -326,6 +326,13 @@ int sigil_sfo_get_string(const uint8_t *data, size_t len,
                          const char *key,
                          char *out, size_t out_cap);
 
+/* Reads the param.sfo in `io` that names a PS Vita or PS4 title into `out`:
+ * title_id and raw_serial are TITLE_ID, and save_id is INSTALL_DIR_SAVEDATA,
+ * else TITLE_ID; on PS4 the title id inside CONTENT_ID comes before
+ * TITLE_ID. SIGIL_ERR_NOT_FOUND when `io` holds no param.sfo with a
+ * TITLE_ID. */
+int sigil_sfo_title(const sigil_io *io, sigil_platform platform, sigil_result *out);
+
 /** Where the value of `key` sits in SFO `data`: its byte offset and stated
  *  length, clipped to the data. SIGIL_ERR_NOT_FOUND when `data` isn't an SFO
  *  or lacks the key. */
@@ -375,6 +382,8 @@ int sigil_extract_wiiu(const sigil_io *io, const char *filename_hint,
                        const sigil_options *opts, sigil_result *out);
 int sigil_extract_psvita(const sigil_io *io, const char *filename_hint,
                          const sigil_options *opts, sigil_result *out);
+int sigil_extract_ps4(const sigil_io *io, const char *filename_hint,
+                      const sigil_options *opts, sigil_result *out);
 int sigil_extract_dreamcast(const sigil_io *io, const char *filename_hint,
                             const sigil_options *opts, sigil_result *out);
 int sigil_extract_xbox(const sigil_io *io, const char *filename_hint,

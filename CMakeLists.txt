@@ -125,6 +125,7 @@ set(SIGIL_SOURCES
     src/ps2.c
     src/ps3.c
     src/psvita.c
+    src/ps4.c
     src/wii.c
     src/wii_disc.c
     src/xbox360.c

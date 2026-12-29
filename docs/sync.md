@@ -42,7 +42,7 @@ back in `unowned` for the client to claim
 | GameCube | the game's `.gci` files, one or a zip, from a raw card or Dolphin's GCI folder | [gamecube](platforms/gamecube.md#sync) |
 | Saturn, Sega CD | `backup.ram` or `cart.ram` alone, or a zip of both | [saturn](platforms/saturn.md#sync), [segacd](platforms/segacd.md#sync) |
 | Dreamcast | the one VMU holding the game's saves (`vmu_A1.bin`, `vmu_B1.bin`), or a zip of the VMUs present | [dreamcast](platforms/dreamcast.md#sync) |
-| Switch, Wii U, PS Vita, PS3, Xbox 360 | a zip of the game's save folders, without the profile id | [switch](platforms/switch.md#sync), [wiiu](platforms/wiiu.md#sync), [psvita](platforms/psvita.md#sync), [ps3](platforms/ps3.md#sync), [xbox360](platforms/xbox360.md#sync) |
+| Switch, Wii U, PS Vita, PS3, PS4, Xbox 360 | a zip of the game's save folders, without the profile id | [switch](platforms/switch.md#sync), [wiiu](platforms/wiiu.md#sync), [psvita](platforms/psvita.md#sync), [ps3](platforms/ps3.md#sync), [ps4](platforms/ps4.md#sync), [xbox360](platforms/xbox360.md#sync) |
 | PSP | a zip of the game's save folders | [psp](platforms/psp.md#sync) |
 | Wii | a zip of the title's `data/` folder, under its code | [wii](platforms/wii.md#sync) |
 | 3DS | a zip of the title's save folder, its metadata and its extdata | [3ds](platforms/3ds.md#sync) |
@@ -457,7 +457,7 @@ The bindings write the unit to a file and read it from one:
 in Go, `collectTo` and `restoreFrom` in Kotlin and Dart.
 
 The streaming calls stream only where saves can be large, the layouts
-with profiles (Switch, Wii U, PS Vita, PS3, PSP, Wii, 3DS, Xbox 360).
+with profiles (Switch, Wii U, PS Vita, PS3, PS4, PSP, Wii, 3DS, Xbox 360).
 Every other unit (a card, a volume, a cartridge's save, an Xbox drive's
 folders) is built or read whole, as `sigil_collect` and `sigil_restore`
 do, then written to the sink or restored. On layouts with profiles, Xbox

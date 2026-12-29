@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "sigil_internal.h"
+#include <stdlib.h>
 
 int sigil_sfo_find(const uint8_t *data, size_t len, const char *key, size_t *offset, size_t *size) {
     if (!data || !key || !offset || !size) return SIGIL_ERR_INVALID_ARG;
@@ -56,4 +57,52 @@ int sigil_sfo_get_string(const uint8_t *data, size_t len,
     }
     out[out_i] = '\0';
     return out_i > 0 ? SIGIL_OK : SIGIL_ERR_NOT_FOUND;
+}
+
+#define TITLE_SFO_MAX   (256u * 1024u)
+#define CONTENT_ID_LEN  36   /* UP9000-CUSA00005_00-RESOGUN000000000 */
+#define CONTENT_ID_AT   7    /* its title id, nine characters after the first dash */
+#define CONTENT_ID_NAME 9
+
+int sigil_sfo_title(const sigil_io *io, sigil_platform platform, sigil_result *out) {
+    if (!io || !io->read || !io->size) return SIGIL_ERR_NOT_FOUND;
+    int64_t total = io->size(io->ctx);
+    if (total <= 0) return SIGIL_ERR_NOT_FOUND;
+    size_t want = (uint64_t)total < TITLE_SFO_MAX ? (size_t)total : TITLE_SFO_MAX;
+    uint8_t *buf = (uint8_t *)malloc(want);
+    if (!buf) return SIGIL_ERR_NOT_FOUND;
+
+    int got = io->read(io->ctx, 0, buf, want);
+    size_t len = got > 0 ? (size_t)got : 0;
+    char title_id[sizeof(out->title_id) + 1] = {0};
+    char content_id[CONTENT_ID_LEN + 1] = {0};
+    /* One byte over save_id, so a value too long to fit reads as too long
+     * instead of coming back cut to a folder name the game never used. */
+    char save_dir[sizeof(out->save_id) + 1] = {0};
+    bool found = len >= 4 && sigil_read_le32(buf) == SIGIL_SFO_MAGIC
+        && sigil_sfo_get_string(buf, len, "TITLE_ID", title_id, sizeof(title_id)) == SIGIL_OK
+        && title_id[0] != '\0' && strlen(title_id) < sizeof(out->title_id);
+    if (found && (sigil_sfo_get_string(buf, len, "INSTALL_DIR_SAVEDATA", save_dir, sizeof(save_dir)) != SIGIL_OK
+                  || strlen(save_dir) >= sizeof(out->save_id))) {
+        save_dir[0] = '\0';
+    }
+    if (found && platform == SIGIL_PLATFORM_PS4 && !save_dir[0]
+        && sigil_sfo_get_string(buf, len, "CONTENT_ID", content_id, sizeof(content_id)) == SIGIL_OK
+        && strlen(content_id) >= CONTENT_ID_AT + CONTENT_ID_NAME) {
+        memcpy(save_dir, content_id + CONTENT_ID_AT, CONTENT_ID_NAME);
+        save_dir[CONTENT_ID_NAME] = '\0';
+    }
+    free(buf);
+    if (!found) return SIGIL_ERR_NOT_FOUND;
+
+    sigil_result_init(out);
+    out->platform = platform;
+    out->usage = SIGIL_USAGE_FOLDER_EXACT;
+    size_t n = strlen(title_id);
+    memcpy(out->title_id, title_id, n + 1);
+    memcpy(out->raw_serial, title_id, n + 1);
+    const char *save = save_dir[0] ? save_dir : title_id;
+    memcpy(out->save_id, save, strlen(save) + 1);
+    out->source = SIGIL_SOURCE_BINARY;
+    return SIGIL_OK;
 }

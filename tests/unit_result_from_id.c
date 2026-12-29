@@ -49,6 +49,8 @@ int main(void) {
                        SIGIL_USAGE_FOLDER_PREFIX, "ps3");
     failures += expect(SIGIL_PLATFORM_PSVITA, "PCSE00123", "PCSE00123", "PCSE00123", "PCSE00123",
                        SIGIL_USAGE_FOLDER_EXACT, "psvita");
+    failures += expect(SIGIL_PLATFORM_PS4, "CUSA00005", "CUSA00005", "CUSA00005", "CUSA00005",
+                       SIGIL_USAGE_FOLDER_EXACT, "ps4");
     failures += expect(SIGIL_PLATFORM_SWITCH, "0100152000023001", "0100152000022000", "0100152000023001",
                        "0100152000022000", SIGIL_USAGE_FOLDER_EXACT, "switch dlc saves under its game");
     failures += expect(SIGIL_PLATFORM_3DS, "0004000000030800", "0004000000030800", "0004000000030800",
