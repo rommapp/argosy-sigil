@@ -10,7 +10,8 @@ same way.
 
 One container under
 two names: Cemu writes it for Wii U, Xenia writes it for Xbox 360, and
-both vendor the same library, so the metadata parsing is shared. Contents
+shadPS4 plays a PS4 game's folder from a `.zar`. All three vendor the same
+library, so the metadata parsing is shared. Contents
 sit in fixed 64 KiB blocks with an offset record for every sixteen, where
 each record holds a full 64-bit base offset and the compressed size of
 each block minus one. Reaching an arbitrary byte therefore costs one

@@ -9,6 +9,18 @@ version keep restoring ([sync.md](docs/sync.md)).
 
 ## Unreleased
 
+### Added
+
+- `SIGIL_PLATFORM_PS4` (`ps4`) and the `shadps4` layout. Extraction reads a
+  game's id from `sce_sys/param.sfo`, in a game folder or a `.zar`; a `.zar`
+  needs the `ps4` hint, since the extension alone still reads as Xbox 360.
+  `save_id` is the folder shadPS4 saves in, which for some releases is
+  another release's id. Collect and restore carry the game's save folder
+  from and to one shadPS4 user; four exist from its first start, so pass
+  `profile` ([ps4](docs/platforms/ps4.md)).
+- `sigil_io_open_zar` takes a member inside a folder of the archive
+  (`sce_sys/param.sfo`), not only one in its root.
+
 ### Fixed
 
 - PSP: the installs Monster Hunter Freedom Unite (Europe, `ULES01213DAT`)

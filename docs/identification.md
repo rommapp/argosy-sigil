@@ -19,8 +19,8 @@ says how it finds the id and where its `save_id` diverges.
   ([3ds](platforms/3ds.md)), Wii and Wii U lowercase it
   ([wii](platforms/wii.md), [wiiu](platforms/wiiu.md)), GameCube uses the
   ASCII game id ([gamecube](platforms/gamecube.md)), a Vita title that
-  shares another title's saves names that title
-  ([psvita](platforms/psvita.md)), and the original Xbox uses the raw hex
+  or PS4 release that shares another one's saves names that one
+  ([psvita](platforms/psvita.md), [ps4](platforms/ps4.md)), and the original Xbox uses the raw hex
   of a number `title_id` prints in decimal ([xbox](platforms/xbox.md)).
   Everything above it (a user directory, the emulator's save root,
   per-install id folders) is the emulator's prefix and the consumer's to
@@ -132,6 +132,7 @@ without you re-deriving it.
 | `psx` | PlayStation | `.iso`, `.bin`, `.chd`, `.cue`, `.m3u` | `SLUS-12345` | file-prefix | |
 | `ps2` | PlayStation 2 | `.iso`, `.bin`, `.chd`, `.cue`, `.cso` / `.ciso`, `.zso`, `.gz`, `.m3u` | `SLUS-20675` | folder-prefix | BIN: cooked or raw MODE1/MODE2 |
 | `ps3` | PlayStation 3 | `.iso` or `.pkg` (needs hint), game folder (recursive) or `.sfo` | `BLUS31426` (TITLE_ID from PARAM.SFO; a `.pkg`'s from its content id) | folder-prefix | experimental |
+| `ps4` | PlayStation 4 | `.zar` or `.sfo` (needs hint), extracted game folder | `CUSA00005` (TITLE_ID from `sce_sys/param.sfo`) | folder-exact | filename fallback when no `param.sfo` is reachable |
 | `psvita` | PS Vita | `.zip` dump, extracted folder, or `param.sfo` | `PCSE12345` (TITLE_ID from `sce_sys/param.sfo`) | folder-exact | filename fallback when no `param.sfo` is reachable |
 | `switch` | Nintendo Switch | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup` | `0100ABCD12345000` | folder-exact | |
 | `3ds` | Nintendo 3DS | `.3ds`, `.cci`, `.cxi`, `.app`, `.z3ds`, `.zcci`, `.zcxi`, `.cia`, `.zcia`, `.bcci`, `.bcxi`, `.bcia` | `0004000000123456` | folder-split | `.3dsx` / `.z3dsx` / `.elf` / `.axf` are homebrew and carry no title id |
@@ -184,7 +185,8 @@ Pass `SIGIL_PLATFORM_AUTO` to sniff from the file extension. Extensions
 that name a container rather than a console (`.zip`, a bare `.iso`) still
 need a hint unless the contents identify the platform on their own, as a
 Vita dump's `param.sfo` does. An extension two consoles share is settled
-the same way. `.rvz`, `.wia` and `.wbfs` hold either a Wii or a GameCube disc, and
+the same way, but for `.zar`: it reads as Xbox 360, and a PS4 game's needs the
+`ps4` hint. `.rvz`, `.wia` and `.wbfs` hold either a Wii or a GameCube disc, and
 the header magic decides which. A platform you pass is never
 second-guessed: it names the console outright, and the magic is consulted
 only when you name nothing. Check `source` on the result: `binary` means

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 /* Folder saves kept per user profile: the yuzu forks, Cemu, Vita3K and RPCS3,
- * against the saves and profile lists pulled from an AYN Odin 3, and Xenia
- * Canary and Edge against real Xbox 360 saves. */
+ * against the saves and profile lists pulled from an AYN Odin 3, Xenia Canary
+ * and Edge against real Xbox 360 saves, and shadPS4 against its own. */
 #include "save_corpus.h"
 #include "legacy_units.h"
 #include "x360_headers.h"
@@ -41,7 +41,7 @@ static void expect_rc(const char *where, int got, int want) {
     fail(where, what);
 }
 
-static corpus_table g_switch, g_wiiu, g_vita, g_x360, g_psp;
+static corpus_table g_switch, g_wiiu, g_vita, g_x360, g_psp, g_ps4;
 
 /* True when sample `id` of `platform` is on disk; else check `check` says
  * so and is skipped, so whoever has some of the samples runs the checks
@@ -55,6 +55,7 @@ static bool present(const char *check, const corpus_table *t, const char *platfo
 #define HAVE_WIIU(check, id)   present(check, &g_wiiu, "wiiu", id)
 #define HAVE_VITA(check, id)   present(check, &g_vita, "psvita", id)
 #define HAVE_PSP(check, id)    present(check, &g_psp, "psp", id)
+#define HAVE_PS4(check, id)    present(check, &g_ps4, "ps4", id)
 
 /* Puts every file of sample `id` into `root` under `prefix`, a path starting
  * with `strip` losing it first. Returns how many it put. */
@@ -133,6 +134,19 @@ static size_t unit_names(const sigil_sync_result *r, char (*names)[SIGIL_SAVE_EN
     for (size_t i = 0; i < count && i < cap; i++) snprintf(names[i], SIGIL_SAVE_ENTRY_MAX, "%s", members[i].name);
     sigil_zip_members_free(members, count);
     return count < cap ? count : cap;
+}
+
+/* The unit member `name` holds exactly `data`. */
+static bool unit_member_is(const sigil_sync_result *r, const char *name, const uint8_t *data, size_t len) {
+    sigil_zip_member *m = NULL;
+    size_t n = 0;
+    bool same = false;
+    if (!r || !r->data || sigil_zip_read_mem(r->data, r->len, 1u << 30, &m, &n) != SIGIL_OK) return false;
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(m[i].name, name) == 0) same = m[i].len == len && memcmp(m[i].data, data, len) == 0;
+    }
+    sigil_zip_members_free(m, n);
+    return same;
 }
 
 static bool unit_has(const sigil_sync_result *r, const char *name) {
@@ -1863,6 +1877,172 @@ static void psp_stick(mem_root *root, const char *at) {
     }
 }
 
+/* ---- shadPS4 ----------------------------------------------------------------------- */
+
+#define SHAD_BB     "CUSA00207"
+#define SHAD_USER1  "home/1000/savedata/"
+#define SHAD_USER2  "home/1001/savedata/"
+
+/* users.json as shadPS4 0.22.0 writes it, less the keys sigil doesn't read:
+ * four users from its first start, keys in alphabetical order. */
+#define SHAD_USER(index, id, name) \
+    "{ \"np_age\": 30, \"player_index\": " index ", \"user_color\": " index ", \"user_id\": " id \
+    ", \"user_name\": \"" name "\" }"
+static const char SHAD_USERS[] =
+    "{ \"Users\": { \"commit_hash\": \"f8a5e86\", \"user\": [ " SHAD_USER("1", "1000", "shadPS4") ", "
+    SHAD_USER("2", "1001", "Zo\\u00eb") ", " SHAD_USER("3", "1002", "shadPS4-3") ", "
+    SHAD_USER("4", "1003", "shadPS4-4") " ] } }";
+
+static void check_shadps4(void) {
+    mem_root root = {0};
+    put_text(&root, "users.json", SHAD_USERS);
+    put_text(&root, SHAD_USER1 SHAD_BB "/SPRJ0005/userdata0010", "hunter");
+    put_text(&root, SHAD_USER1 SHAD_BB "/SPRJ0005/sce_sys/param.sfo", "sfo");
+    put_text(&root, SHAD_USER1 SHAD_BB "/sce_bu_SPRJ0005/userdata0010", "backup");
+    put_text(&root, SHAD_USER1 SHAD_BB "9/x/other.bin", "a folder the id only starts");
+    put_text(&root, SHAD_USER1 "CUSA00005/savedata/savedata.dat", "another game");
+    put_text(&root, SHAD_USER2 SHAD_BB "/SPRJ0005/userdata0010", "their own");
+    put_text(&root, "home/1000/trophy/data/trophy.xml", "trophies");
+    game g;
+    make_game(&g, &root, "shadps4", "ps4", SHAD_BB);
+    sigil_sync_result *r = NULL;
+    expect_rc("shadps4 collect, nobody picked", collect(&g, &r), SIGIL_ERR_AMBIGUOUS);
+    if (!r || r->profile_count != 4 || strcmp(r->profiles[0].id, "1000") != 0 ||
+        strcmp(r->profiles[0].name, "shadPS4") != 0 || strcmp(r->profiles[1].id, "1001") != 0 ||
+        strcmp(r->profiles[1].name, "Zo\xC3\xAB") != 0) {
+        fail("shadps4 users", "not the four of users.json with their names");
+    }
+    sigil_sync_result_free(r);
+
+    g.req.save.profile = "1000";
+    expect_rc("shadps4 collect", collect(&g, &r), SIGIL_OK);
+    if (!unit_all(r, SHAD_BB "/", NULL, 3) || !unit_has(r, SHAD_BB "/SPRJ0005/userdata0010") ||
+        !unit_has(r, SHAD_BB "/sce_bu_SPRJ0005/userdata0010")) {
+        fail("shadps4 collect", "the user's folder for the game, without the user's number");
+    }
+
+    mem_root target = {0};
+    put_text(&target, "users.json", SHAD_USERS);
+    put_text(&target, SHAD_USER1 SHAD_BB "/SPRJ0005/userdata0010", "not this one");
+    game t;
+    make_game(&t, &target, "shadps4", "ps4", SHAD_BB);
+    t.req.save.profile = "1001";
+    sigil_sync_result *w = NULL;
+    expect_rc("shadps4 restore", restore(&t, r, &w), SIGIL_OK);
+    if (!root_holds(&target, SHAD_USER2 SHAD_BB "/SPRJ0005/userdata0010", "hunter") ||
+        !root_holds(&target, SHAD_USER2 SHAD_BB "/SPRJ0005/sce_sys/param.sfo", "sfo")) {
+        fail("shadps4 restore", "another user's folder");
+    }
+    if (!root_holds(&target, SHAD_USER1 SHAD_BB "/SPRJ0005/userdata0010", "not this one")) {
+        fail("shadps4 restore", "wrote over a user nobody picked");
+    }
+    sigil_sync_result_free(w);
+
+    /* A user is a number: any other name is a folder shadPS4 never opens. */
+    t.req.save.profile = "guest";
+    w = NULL;
+    expect_rc("shadps4 user not a number", restore(&t, r, &w), SIGIL_ERR_INVALID_ARG);
+    sigil_sync_result_free(w);
+    t.req.save.profile = "1001";
+
+    const char *const foreign[] = { "CUSA00005/savedata/savedata.dat", "other" };
+    sigil_sync_result *bad = unit_of(foreign, 1);
+    w = NULL;
+    expect_rc("shadps4 foreign unit", restore(&t, bad, &w), SIGIL_ERR_NO_TARGET);
+    if (!w || strcmp(w->problem, foreign[0]) != 0) fail("shadps4 foreign unit", "problem");
+    sigil_sync_result_free(w);
+    unit_of_free(bad);
+
+    sigil_sync_result_free(r);
+    root_free(&target);
+    root_free(&root);
+}
+
+/* The base is found through a path that starts with a `home` of its own, from
+ * the root path and from the listing, and a root inside a user's folder needs
+ * no users.json. */
+static void check_shadps4_paths(void) {
+    mem_root root = {0};
+    put_text(&root, "users.json", SHAD_USERS);
+    put_text(&root, SHAD_USER1 SHAD_BB "/SPRJ0005/userdata0010", "hunter");
+    game g;
+    make_game(&g, &root, "shadps4", "ps4", SHAD_BB);
+    g.req.save.root_path = "/home/u/.local/share/shadPS4";
+    g.req.save.profile = "1000";
+    sigil_sync_result *r = NULL;
+    expect_rc("shadps4 under /home", collect(&g, &r), SIGIL_OK);
+    if (!unit_all(r, SHAD_BB "/", NULL, 1)) fail("shadps4 under /home", "unit");
+    sigil_sync_result_free(r);
+    root_free(&root);
+
+    mem_root above = {0};
+    put_text(&above, "home/u/.local/share/shadPS4/users.json", SHAD_USERS);
+    put_text(&above, "home/u/.local/share/shadPS4/" SHAD_USER1 SHAD_BB "/SPRJ0005/userdata0010", "hunter");
+    make_game(&g, &above, "shadps4", "ps4", SHAD_BB);
+    g.req.save.profile = "1000";
+    expect_rc("shadps4 above /home", collect(&g, &r), SIGIL_OK);
+    if (!unit_all(r, SHAD_BB "/", NULL, 1)) fail("shadps4 above /home", "unit");
+    sigil_sync_result_free(r);
+    root_free(&above);
+
+    mem_root inside = {0};
+    put_text(&inside, SHAD_BB "/SPRJ0005/userdata0010", "hunter");
+    make_game(&g, &inside, "shadps4", "ps4", SHAD_BB);
+    g.req.save.root_path = "/home/u/.local/share/shadPS4/home/1002/savedata";
+    expect_rc("shadps4 inside a user's saves", collect(&g, &r), SIGIL_OK);
+    if (!r || strcmp(r->profile, "1002") != 0 || !unit_all(r, SHAD_BB "/", NULL, 1)) {
+        fail("shadps4 inside a user's saves", "user or unit");
+    }
+    sigil_sync_result_free(r);
+    root_free(&inside);
+}
+
+/* Real saves: into the unit byte for byte, out to another user the same, and
+ * the same unit collected there. */
+static void check_shadps4_sample(const char *id, const char *save_id) {
+    if (!HAVE_PS4("shadps4 sample", id)) return;
+    mem_root root = {0}, target = {0};
+    put_text(&root, "users.json", SHAD_USERS);
+    put_text(&target, "users.json", SHAD_USERS);
+    size_t n = put_sample(&root, &g_ps4, "ps4", id, NULL, SHAD_USER1);
+    game g, t;
+    make_game(&g, &root, "shadps4", "ps4", save_id);
+    make_game(&t, &target, "shadps4", "ps4", save_id);
+    g.req.save.profile = "1000";
+    t.req.save.profile = "1001";
+    sigil_sync_result *r = NULL, *w = NULL, *again = NULL;
+    char lead[SIGIL_SAVE_ENTRY_MAX];
+    snprintf(lead, sizeof(lead), "%s/", save_id);
+    expect_rc(id, collect(&g, &r), SIGIL_OK);
+    if (!n || !unit_all(r, lead, NULL, n)) fail(id, "unit");
+    if (r) expect_rc(id, restore(&t, r, &w), SIGIL_OK);
+    for (size_t i = 0; i < g_ps4.nrows; i++) {
+        if (strcmp(corpus_get(&g_ps4, i, "id"), id) != 0) continue;
+        const char *path = corpus_get(&g_ps4, i, "path");
+        size_t len = 0;
+        uint8_t *data = corpus_sample(&g_ps4, "ps4", id, path, &len);
+        char full[SIGIL_SAVE_PATH_MAX];
+        snprintf(full, sizeof(full), SHAD_USER2 "%s", path);
+        const mem_file *f = root_find(&target, full);
+        if (!data || !unit_member_is(r, path, data, len) || !f || f->len != len || memcmp(f->data, data, len) != 0) {
+            fail(id, path);
+        }
+        free(data);
+    }
+    expect_rc(id, collect(&t, &again), SIGIL_OK);
+    if (r && again && strcmp(r->content_hash, again->content_hash) != 0) fail(id, "another unit from the restored save");
+    sigil_sync_result_free(r);
+    sigil_sync_result_free(w);
+    sigil_sync_result_free(again);
+    root_free(&root);
+    root_free(&target);
+}
+
+static void check_shadps4_samples(void) {
+    check_shadps4_sample("resogun-shadps4", "CUSA00005");
+    check_shadps4_sample("dariusburst-shadps4", "CUSA20675");
+}
+
 static void check_psp(void) {
     mem_root root = {0};
     psp_stick(&root, "");
@@ -2045,6 +2225,13 @@ static void check_save_base(void) {
     expect_base("cemu", "/x/mlc01/usr/save/00050000/" WIIU_BOTW "/user/common", "/x", "");
     expect_base("vita3k", "/v/ux0/user/00/savedata/PCSB00676", "/v", "00");
     expect_base("rpcs3", "/r/dev_hdd0/home/00000001", "/r", "00000001");
+    expect_base("shadps4", "/r/shadPS4/home/1001/savedata/CUSA00005", "/r/shadPS4", "1001");
+    /* `home` is where most paths on Linux start; only shadPS4's own counts. */
+    expect_base("shadps4", "/home/u/.local/share/shadPS4", "/home/u/.local/share/shadPS4", "");
+    expect_base("shadps4", "/home/u", "/home/u", "");
+    expect_base("shadps4", "/home/1000/.local/share/shadPS4", "/home/1000/.local/share/shadPS4", "");
+    expect_base("shadps4", "/home/u/.local/share/shadPS4/home/1000", "/home/u/.local/share/shadPS4", "1000");
+    expect_base("shadps4", "C:\\shadPS4\\user\\home\\1000\\savedata", "C:\\shadPS4\\user", "1000");
     expect_base("ppsspp_standalone", "/storage/emulated/0/PSP/SAVEDATA", "/storage/emulated/0", "");
     expect_base("psp_console", "ux0:pspemu/PSP/SAVEDATA/ULUS10064DATA00", "ux0:pspemu", "");
     expect_base("mednafen_psx_hw", "/saves/psx/", "/saves/psx", "");
@@ -2100,6 +2287,7 @@ static void check_long_profile_names(void) {
         { "rpcs3", "dev_hdd0/home/00000001/localusername", "", "\n", ascii_name, ascii_want },
         { "vita3k", "ux0/user/00/user.xml", "<?xml version=\"1.0\"?>\n<user id=\"00\" name=\"", "\" avatar=\"default\">\n</user>\n",
           long_name, want },
+        { "shadps4", "users.json", "{\"Users\":{\"user\":[{\"user_id\": 1000, \"user_name\": \"", "\"}]}}", long_name, want },
     };
     for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); r++) {
         char text[512];
@@ -2272,19 +2460,6 @@ static void x360_target(const char *path, const char *xuid, char out[SIGIL_SAVE_
     const char *below = strchr(path, '/');
     snprintf(out, SIGIL_SAVE_PATH_MAX, "content/%s/%s", strncmp(path, X360_ZERO "/", 17) == 0 ? X360_ZERO : xuid,
              below ? below + 1 : path);
-}
-
-/* The unit member `name` holds exactly `data`. */
-static bool unit_member_is(const sigil_sync_result *r, const char *name, const uint8_t *data, size_t len) {
-    sigil_zip_member *m = NULL;
-    size_t n = 0;
-    bool same = false;
-    if (!r || !r->data || sigil_zip_read_mem(r->data, r->len, 1u << 30, &m, &n) != SIGIL_OK) return false;
-    for (size_t i = 0; i < n; i++) {
-        if (strcmp(m[i].name, name) == 0) same = m[i].len == len && memcmp(m[i].data, data, len) == 0;
-    }
-    sigil_zip_members_free(m, n);
-    return same;
 }
 
 /* The unit holds every file of sample `id`, byte for byte under its unit
@@ -2648,6 +2823,9 @@ static void check_others(void) {
     check_cemu_demo();
     check_vita3k();
     check_rpcs3();
+    check_shadps4();
+    check_shadps4_paths();
+    check_shadps4_samples();
     check_psp();
     check_psp_all_or_nothing();
     check_psp_game_data();
@@ -2682,7 +2860,8 @@ int main(void) {
         corpus_platform_path("wiiu", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_wiiu) != 0 ||
         corpus_platform_path("psvita", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_vita) != 0 ||
         corpus_platform_path("xbox360", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_x360) != 0 ||
-        corpus_platform_path("psp", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_psp) != 0) {
+        corpus_platform_path("psp", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_psp) != 0 ||
+        corpus_platform_path("ps4", "manifest.tsv", path, sizeof(path)) != 0 || corpus_load(path, &g_ps4) != 0) {
         fprintf(stderr, "SKIP: manifests missing\n");
         return TEST_SKIP;
     }
@@ -2694,6 +2873,7 @@ int main(void) {
     corpus_free(&g_vita);
     corpus_free(&g_x360);
     corpus_free(&g_psp);
+    corpus_free(&g_ps4);
     if (g_fails) fprintf(stderr, "%d failure(s)\n", g_fails);
     return corpus_exit(g_fails);
 }

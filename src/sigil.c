@@ -13,7 +13,7 @@
 #define SIGIL_DIR_SCAN_MAX_DEPTH 4
 /* Matched as a path suffix so the variable app/<TITLEID>/ prefix in a dump
  * does not have to be known ahead of time. */
-#define VITA_SFO_MEMBER "sce_sys/param.sfo"
+#define TITLE_SFO_MEMBER "sce_sys/param.sfo"
 
 typedef struct {
     sigil_platform p;
@@ -43,6 +43,7 @@ static const platform_slug PLATFORM_SLUGS[] = {
     { SIGIL_PLATFORM_SATURN,   "saturn"   },
     { SIGIL_PLATFORM_SEGACD,   "segacd"   },
     { SIGIL_PLATFORM_GENESIS,  "genesis"  },
+    { SIGIL_PLATFORM_PS4,      "ps4"      },
 };
 static const size_t PLATFORM_SLUG_COUNT = sizeof(PLATFORM_SLUGS) / sizeof(PLATFORM_SLUGS[0]);
 
@@ -171,7 +172,8 @@ static sigil_platform sniff_from_extension(const char *filename) {
     if (strcmp(ext, "xbe") == 0)   return SIGIL_PLATFORM_XBOX;
     if (strcmp(ext, "xiso") == 0)  return SIGIL_PLATFORM_XBOX;
     /* ZArchive under two names: Cemu writes .wua for Wii U, Xenia writes .zar
-     * for the 360, so the extension is what separates them. */
+     * for the 360, so the extension is what separates them. shadPS4 reads .zar
+     * too, so a PS4 one is the caller's to name. */
     if (strcmp(ext, "zar") == 0)   return SIGIL_PLATFORM_XBOX360;
     if (strcmp(ext, "gdi") == 0)   return SIGIL_PLATFORM_DREAMCAST;
     if (strcmp(ext, "cdi") == 0)   return SIGIL_PLATFORM_DREAMCAST;
@@ -226,6 +228,11 @@ static sigil_io *open_io_for_platform(const char *path, sigil_platform p) {
      * the boot executable is a member and the walker never runs. */
     if (p == SIGIL_PLATFORM_XBOX360 && strcmp(ext, "zar") == 0) {
         sigil_io *io = sigil_io_open_zar(path, "default.xex");
+        if (io) return io;
+    }
+    /* A PS4 one is the game's folder, which shadPS4 mounts as /app0 (src/emulator.cpp at f8a5e86). */
+    if (p == SIGIL_PLATFORM_PS4 && strcmp(ext, "zar") == 0) {
+        sigil_io *io = sigil_io_open_zar(path, TITLE_SFO_MEMBER);
         if (io) return io;
     }
     /* A data track dumped alongside a .cue or .gdi is raw 2352-byte MODE1 or
@@ -342,6 +349,7 @@ static int find_file_in_dir(const char *dir, const char *target_name, char *out,
 static const char *directory_target_for_platform(sigil_platform p) {
     switch (p) {
     case SIGIL_PLATFORM_PS3:     return "PARAM.SFO";
+    case SIGIL_PLATFORM_PS4:     return "param.sfo";
     case SIGIL_PLATFORM_XBOX360: return "default.xex";
     case SIGIL_PLATFORM_XBOX:    return "default.xbe";
     default:                      return NULL;
@@ -366,6 +374,7 @@ static int dispatch(const sigil_io *io, const char *filename_hint,
     case SIGIL_PLATFORM_WIIU:     return sigil_extract_wiiu(io, filename_hint, opts, out);
     case SIGIL_PLATFORM_PSVITA:   return sigil_extract_psvita(io, filename_hint, opts, out);
     case SIGIL_PLATFORM_PS3:      return sigil_extract_ps3(io, filename_hint, opts, out);
+    case SIGIL_PLATFORM_PS4:      return sigil_extract_ps4(io, filename_hint, opts, out);
     case SIGIL_PLATFORM_XBOX360:  return sigil_extract_xbox360(io, filename_hint, opts, out);
     case SIGIL_PLATFORM_DREAMCAST: return sigil_extract_dreamcast(io, filename_hint, opts, out);
     case SIGIL_PLATFORM_XBOX:     return sigil_extract_xbox(io, filename_hint, opts, out);
@@ -511,7 +520,7 @@ int sigil_extract_from_path(const char *path, sigil_platform hint,
     if (resolved == SIGIL_PLATFORM_PSVITA || resolved == SIGIL_PLATFORM_AUTO) {
         sigil_io *vio = NULL;
         if (path_is_archive(path_basename(path))) {
-            vio = sigil_io_open_zip_member(path, VITA_SFO_MEMBER);
+            vio = sigil_io_open_zip_member(path, TITLE_SFO_MEMBER);
         } else if (resolved == SIGIL_PLATFORM_PSVITA) {
             char found[1024];
             if (path_is_directory(path)) {

@@ -270,6 +270,7 @@ static int parse_stem(const char *stem, size_t len, sigil_platform platform, sig
         rc = try_psp(stem, len, out);
         break;
     case SIGIL_PLATFORM_PSVITA:
+    case SIGIL_PLATFORM_PS4:
         out->usage = SIGIL_USAGE_FOLDER_EXACT;
         rc = try_psp(stem, len, out);
         break;

@@ -22,6 +22,11 @@ Cases no sample covers yet. The saves already gathered came from a RomM store an
 - A PSP game-data install folder, to tell apart from a save.
 - A Vita save with `sce_sys/`, and a second Vita title.
 
+## PS4 (`ps4`)
+
+- A shadPS4 save made by a second user, and one with a `sce_bu_` backup beside it.
+- A save of a game that keeps it under another release's id (Bloodborne: Game of the Year Edition).
+
 ## Game Boy, GBA (`gb`, `gbc`, `gba`)
 
 - A standalone `.sav` with a 48-byte clock footer (mGBA, VBA-M, SameBoy or Gearboy).

@@ -845,6 +845,7 @@ sealed class sigil_platform {
   static const SIGIL_PLATFORM_SATURN = 19;
   static const SIGIL_PLATFORM_SEGACD = 20;
   static const SIGIL_PLATFORM_GENESIS = 21;
+  static const SIGIL_PLATFORM_PS4 = 22;
 }
 
 sealed class sigil_source {

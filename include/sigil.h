@@ -135,7 +135,11 @@ typedef enum {
      * extraction reads the ROM header only for its backup RAM entry
      * (genesis_ram_type, genesis_ram_start, genesis_ram_end). title_id and
      * save_id stay empty. */
-    SIGIL_PLATFORM_GENESIS
+    SIGIL_PLATFORM_GENESIS,
+    /* title_id and raw_serial are the game's param.sfo TITLE_ID; save_id is
+     * the folder shadPS4 keeps its saves in. A `.zar` needs this platform
+     * named: the extension alone reads as Xbox 360. */
+    SIGIL_PLATFORM_PS4
 } sigil_platform;
 
 /* Cart facts read from the ROM header that change what a save unit holds.
@@ -408,7 +412,9 @@ SIGIL_API sigil_io *sigil_io_open_zip_member(const char *path, const char *suffi
 /* Presents one file from inside a ZArchive (.zar / .wua) as a stream. Contents
  * are stored in fixed 64 KiB blocks with an offset record for every sixteen,
  * so unlike the zip backend this is true random access and a read costs one
- * block decompression regardless of how far into the archive it lands. */
+ * block decompression regardless of how far into the archive it lands.
+ * `member` is the file's path from the archive's root, '/' between folders,
+ * matched case-insensitively. */
 SIGIL_API sigil_io *sigil_io_open_zar(const char *path, const char *member);
 SIGIL_API void      sigil_io_close(sigil_io *io);
 

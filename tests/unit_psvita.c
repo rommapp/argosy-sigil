@@ -229,6 +229,12 @@ int main(void) {
     };
     fails += expect(shared, 3, "PCSB00456", "INSTALL_DIR_SAVEDATA names another title");
 
+    /* The firmware and Vita3K never take the folder from CONTENT_ID. */
+    const sfo_entry content[] = {
+        { "CONTENT_ID", "UP0000-PCSB00456_00-GAME000000000000" }, { "TITLE_ID", "PCSE00123" },
+    };
+    fails += expect(content, 2, "PCSE00123", "CONTENT_ID names another title");
+
     const sfo_entry empty[] = {
         { "INSTALL_DIR_SAVEDATA", "" }, { "TITLE", "Game" }, { "TITLE_ID", "PCSE00123" },
     };

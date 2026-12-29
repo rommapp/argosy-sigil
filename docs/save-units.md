@@ -221,7 +221,7 @@ reads and writes the `.bkr`, whatever the core's age. See
 
 ## Profiles
 
-The Switch, Wii U, Vita, PS3 and Xbox 360 emulators keep a game's saves
+The Switch, Wii U, Vita, PS3, PS4 and Xbox 360 emulators keep a game's saves
 per user profile, and the Switch, Wii U and Xbox 360 also keep saves every
 profile on the device shares. Their rows name each folder a game's saves sit in, with the
 area it belongs to:
@@ -232,6 +232,7 @@ area it belongs to:
 | `cemu` | `mlc01/usr/save/{category}/{save_id}/user/{profile}/` | `user/common/` and `meta/` beside it | `mlc01/usr/save/system/act/{profile}/account.dat` (`PersistentId`, `MiiName`) |
 | `vita3k` | `ux0/user/{profile}/savedata/{save_id}/` | | `ux0/user/{profile}/user.xml` |
 | `rpcs3` | `dev_hdd0/home/{profile}/savedata/{save_id}*/` | | `dev_hdd0/home/{profile}/localusername` |
+| `shadps4` | `home/{profile}/savedata/{save_id}/` | | `users.json` (`user_id`, `user_name`) |
 | `xenia_canary`, `xenia_edge`, `xendroid` | `content/{profile}/{save_id}/00000001/` and `.../Headers/00000001/` | the same under the all-zero XUID | `content/{profile}/FFFE07D1/00010000/{profile}/Account`; encrypted, so ids only |
 | `ryujinx`, `kenjinx` | `bis/user/save/<index id>/0/` | the same | `system/Profiles.json`; `bis/system/save/8000000000000000/0/imkvdb.arc` says whose each folder is |
 | `ppsspp`, `ppsspp_standalone`, `psp_console` | | `PSP/SAVEDATA/{save_id}*/` | none |
@@ -248,7 +249,8 @@ id names a listed profile ignoring case, and its saves go to that profile's
 folder. An id that names none, from the request or the root path, is used as
 given, unless the emulator could never list it: then it is
 `SIGIL_ERR_INVALID_ARG`. On Xenia's rows that is anything but 16 uppercase
-hex digits, or the all-zero XUID ([xbox360](platforms/xbox360.md#save-layouts)). With two or
+hex digits, or the all-zero XUID ([xbox360](platforms/xbox360.md#save-layouts)), and on
+shadPS4's anything but digits ([ps4](platforms/ps4.md#save-layouts)). With two or
 more profiles and none picked, collect returns `SIGIL_ERR_AMBIGUOUS` when one
 of them holds the game's saves, and restore when the unit holds an account
 save, with `problem` listing them as `id name` (the id alone where the
@@ -304,7 +306,7 @@ the emulator never ran its save index entries
 ([switch](platforms/switch.md#save-layouts)).
 
 The root may sit anywhere around the emulator's base folder, the one
-holding the row's top folder (`nand`, `mlc01`, `ux0`, `dev_hdd0`, `content`). Above it,
+holding the row's top folder (`nand`, `mlc01`, `ux0`, `dev_hdd0`, `home`, `content`). Above it,
 sigil finds the base in the listing; two candidates are
 `SIGIL_ERR_AMBIGUOUS` naming them. Inside it, `root_path` says where: a root
 inside a profile's folder picks that profile, and folders outside the root
