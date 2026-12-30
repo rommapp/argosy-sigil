@@ -193,9 +193,10 @@ static void wrapped(const char *label, const uint8_t *inner, size_t inner_len,
     free(z);
 }
 
-/* A ustar archive of `n` files, as Azahar writes a .bcci, .bcxi or .bcia. */
+/* A tar archive of `n` files. Azahar's microtar writes a .bcci, .bcxi or .bcia
+ * without the ustar magic; rom-converto writes it with the magic. */
 static uint8_t *make_tar(const char *const *names, uint8_t *const *data, const size_t *lens, size_t n,
-                         size_t *out_len) {
+                         bool ustar, size_t *out_len) {
     size_t total = 2 * 512;
     for (size_t i = 0; i < n; i++) total += 512 + (lens[i] + 511) / 512 * 512;
     uint8_t *t = (uint8_t *)calloc(1, total);
@@ -207,8 +208,10 @@ static uint8_t *make_tar(const char *const *names, uint8_t *const *data, const s
         snprintf((char *)h + 100, 8, "%07o", 0644);
         snprintf((char *)h + 124, 12, "%011o", (unsigned)lens[i]);
         h[156] = '0';
-        memcpy(h + 257, "ustar", 6);
-        memcpy(h + 263, "00", 2);
+        if (ustar) {
+            memcpy(h + 257, "ustar", 6);
+            memcpy(h + 263, "00", 2);
+        }
         memset(h + 148, ' ', 8);
         unsigned sum = 0;
         for (int j = 0; j < 512; j++) sum += h[j];
@@ -226,7 +229,7 @@ static uint8_t *cia_of(const uint8_t pid[8], size_t *len) {
     return cia;
 }
 
-static void bundles(const uint8_t *ncsd, size_t ncsd_len) {
+static void bundles(const uint8_t *ncsd, size_t ncsd_len, bool ustar) {
     size_t update_len = 0, base_len = 0;
     uint8_t *update = cia_of(PROGRAM_ID_ALPHA, &update_len);
     uint8_t *base = cia_of(PROGRAM_ID, &base_len);
@@ -235,16 +238,23 @@ static void bundles(const uint8_t *ncsd, size_t ncsd_len) {
     uint8_t *const bcci_data[] = { update, (uint8_t *)ncsd, update };
     const size_t bcci_lens[] = { update_len, ncsd_len, update_len };
     size_t len = 0;
-    uint8_t *bcci = make_tar(bcci_names, bcci_data, bcci_lens, 3, &len);
+    uint8_t *bcci = make_tar(bcci_names, bcci_data, bcci_lens, 3, ustar, &len);
     expect_title("bcci reads its .cci, never the update CIA in front of it", bcci, len, "Game (USA).bcci");
     free(bcci);
+
+    const char *const dot_names[] = { "metadata", "._Game.cci", "Game.cci" };
+    uint8_t *const dot_data[] = { update, update, (uint8_t *)ncsd };
+    const size_t dot_lens[] = { 64, 163, ncsd_len };
+    uint8_t *dotted = make_tar(dot_names, dot_data, dot_lens, 3, ustar, &len);
+    expect_title("bcci skips its metadata and a ._ companion", dotted, len, "Game.bcci");
+    free(dotted);
 
     size_t z_len = 0;
     uint8_t *zcci = z3ds_build(ncsd, ncsd_len, "NCSD", NULL, 0, 0, &z_len);
     const char *const zb_names[] = { "Game.zcci", "update.cia" };
     uint8_t *const zb_data[] = { zcci, update };
     const size_t zb_lens[] = { z_len, update_len };
-    uint8_t *zbundle = make_tar(zb_names, zb_data, zb_lens, 2, &len);
+    uint8_t *zbundle = make_tar(zb_names, zb_data, zb_lens, 2, ustar, &len);
     expect_title("bcci holding a compressed .zcci", zbundle, len, "Game.bcci");
     free(zbundle);
     free(zcci);
@@ -252,14 +262,14 @@ static void bundles(const uint8_t *ncsd, size_t ncsd_len) {
     const char *const bcia_names[] = { "Game v1.2 update.cia", "Game.cia" };
     uint8_t *const bcia_data[] = { update, base };
     const size_t bcia_lens[] = { update_len, base_len };
-    uint8_t *bcia = make_tar(bcia_names, bcia_data, bcia_lens, 2, &len);
+    uint8_t *bcia = make_tar(bcia_names, bcia_data, bcia_lens, 2, ustar, &len);
     expect_title("bcia names the base game's CIA, not the update's", bcia, len, "Game.bcia");
     free(bcia);
 
     const char *const lone_names[] = { "update.cia" };
     uint8_t *const lone_data[] = { update };
     const size_t lone_lens[] = { update_len };
-    uint8_t *lone = make_tar(lone_names, lone_data, lone_lens, 1, &len);
+    uint8_t *lone = make_tar(lone_names, lone_data, lone_lens, 1, ustar, &len);
     expect_no_serial("bcia with no base game", lone, len, "Update only.bcia");
     free(lone);
 
@@ -363,7 +373,8 @@ int main(void) {
                     "Kirby (0011C500).3ds", "0011C500", "");
 #endif
 
-    bundles(ncsd_tab, ncsd_tab_len);
+    bundles(ncsd_tab, ncsd_tab_len, false);
+    bundles(ncsd_tab, ncsd_tab_len, true);
 
     free(ncsd_stock);
     free(ncsd_tab);

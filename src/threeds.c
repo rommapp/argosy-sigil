@@ -39,13 +39,16 @@
  * Metadata sits at header_size for metadata_size bytes and the seekable-zstd
  * payload at header_size + metadata_size (file_derived.cpp:745,778). */
 
-/* Azahar's bundles (.bcci, .bcxi, .bcia) are ustar archives holding the game
+/* Azahar's bundles (.bcci, .bcxi, .bcia) are tar archives holding the game
  * beside its update and DLC CIAs. Azahar boots the first entry named .3ds,
  * .app, .cci, .cxi, .zcci or .zcxi (azahar src/core/file_sys/ncch_container.cpp,
- * OpenNCCHFile). A CIA bundle names its titles by their CIAs; the base game is
- * the one of category 0000, title id 00040000xxxxxxxx. */
+ * OpenNCCHFile), and lists only regular entries whose name doesn't start with a
+ * dot (src/common/tar_file.cpp at ab42e96, GetFileList). A CIA bundle names its
+ * titles by their CIAs; the base game is the one of category 0000, title id
+ * 00040000xxxxxxxx. */
 #define TAR_BLOCK          512u
-#define TAR_MAGIC_OFFSET   257
+#define TAR_CHECKSUM_OFFSET 148
+#define TAR_CHECKSUM_LEN   8
 #define TAR_SIZE_OFFSET    124
 #define TAR_SIZE_LEN       12
 #define TAR_TYPE_OFFSET    156
@@ -280,10 +283,29 @@ static int read_program_id(threeds_image *img, threeds_inner inner, uint8_t out[
     return image_read(img, ncch_off + NCCH_PROGRAM_ID_OFFSET, out, PROGRAM_ID_LEN);
 }
 
+/* A header is a tar header when its checksum holds: the octal sum of its
+ * bytes, the checksum field counted as spaces. Azahar's writer leaves the
+ * ustar magic out and its reader checks the sum alone (azahar-emu/microtar
+ * src/microtar.c at 5c8004c, header_to_raw and raw_to_header). */
+static bool tar_header(const uint8_t h[TAR_BLOCK]) {
+    const uint8_t *field = h + TAR_CHECKSUM_OFFSET;
+    int i = 0;
+    while (i < TAR_CHECKSUM_LEN && field[i] == ' ') i++;
+    if (i == TAR_CHECKSUM_LEN || field[i] < '0' || field[i] > '7') return false;
+    uint32_t stored = 0;
+    for (; i < TAR_CHECKSUM_LEN && field[i] >= '0' && field[i] <= '7'; i++) {
+        stored = (stored << 3) | (uint32_t)(field[i] - '0');
+    }
+    uint32_t sum = TAR_CHECKSUM_LEN * ' ';
+    for (int j = 0; j < (int)TAR_BLOCK; j++) {
+        if (j < TAR_CHECKSUM_OFFSET || j >= TAR_CHECKSUM_OFFSET + TAR_CHECKSUM_LEN) sum += h[j];
+    }
+    return sum == stored;
+}
+
 static bool is_tar(const sigil_io *io) {
-    uint8_t magic[5];
-    return sigil_io_read_exact(io, TAR_MAGIC_OFFSET, magic, sizeof(magic)) == SIGIL_OK
-           && memcmp(magic, "ustar", sizeof(magic)) == 0;
+    uint8_t h[TAR_BLOCK];
+    return sigil_io_read_exact(io, 0, h, sizeof(h)) == SIGIL_OK && tar_header(h);
 }
 
 /* An entry's size: octal digits, or base-256 when the top bit of the first
@@ -335,12 +357,12 @@ static int extract_bundle(const sigil_io *io, const sigil_options *opts, sigil_r
     for (int i = 0; i < TAR_MAX_ENTRIES; i++) {
         uint8_t h[TAR_BLOCK];
         if (sigil_io_read_exact(io, off, h, sizeof(h)) != SIGIL_OK) break;
-        if (memcmp(h + TAR_MAGIC_OFFSET, "ustar", 5) != 0) break;
+        if (!tar_header(h)) break;
         uint64_t size = 0;
         if (!tar_size(h, &size)) return SIGIL_ERR_UNSUPPORTED_FORMAT;
         uint64_t data = off + TAR_BLOCK;
         char type = (char)h[TAR_TYPE_OFFSET];
-        if (type == '0' || type == '\0') {
+        if (h[0] != '.' && (type == '0' || type == '\0')) {
             char name[TAR_PREFIX_LEN + TAR_NAME_LEN + 2];
             tar_name(h, name);
             sigil_range_view view;

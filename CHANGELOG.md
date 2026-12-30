@@ -30,6 +30,11 @@ version keep restoring ([sync.md](docs/sync.md)).
   game data beside the save; restore leaves the folders on the stick, and a
   unit from before that carries one restores it whole
   ([psp](docs/platforms/psp.md#sync)).
+- 3DS: a bundle Azahar writes (`.bcci`, `.bcxi`, `.bcia`) yields its game's
+  id. Azahar's tar headers carry no `ustar` magic, and sigil required it, so
+  these bundles came back not found; only rom-converto's read. Entries whose
+  name starts with a dot (a macOS `._` companion) are skipped, as Azahar
+  skips them ([3ds](docs/platforms/3ds.md)).
 
 ## 2.2.0
 

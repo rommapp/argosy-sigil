@@ -47,7 +47,9 @@ an Azahar Z3DS wrapper (a 0x20-byte header, then metadata, then a
 seekable-zstd payload), and the wrapper's `underlying_magic` names the
 inner container, so a mislabelled extension still resolves. A bundle
 (`.bcci`, `.bcxi`, `.bcia`) is a tar archive Azahar writes to carry a
-game with its update and DLC CIAs; sigil reads the first entry named
+game with its update and DLC CIAs. Azahar's headers carry no `ustar`
+magic, so sigil knows a header by its checksum, as Azahar does, and skips
+entries whose name starts with a dot. It reads the first entry named
 `.3ds`, `.app`, `.cci`, `.cxi`, `.zcci` or `.zcxi`, as Azahar boots it,
 and in a bundle of CIAs alone, the CIA whose id is a base game's
 (`00040000…`). A bundle holding only updates or DLC yields no id. `.3dsx`,
