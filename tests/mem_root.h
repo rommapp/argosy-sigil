@@ -5,6 +5,8 @@
 #define SIGIL_TEST_MEM_ROOT_H
 
 #include "sigil.h"
+#include <ctype.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,9 +45,27 @@ typedef struct {
     int         fail_rename;     /* the rename (1-based) that reports failure; 0 for none */
     int         dirs_made;
     int         fail_make_dir;   /* the new folder (1-based) that reports failure; 0 for none */
+    int         fold_case;       /* 1 to ignore letter case in paths, as FAT, NTFS and APFS do: a write over
+                                    a file keeps the spelling it has */
 } mem_root;
 
+static bool root_same_path(const mem_root *r, const char *a, const char *b) {
+    if (!r->fold_case) return strcmp(a, b) == 0;
+    for (; *a && *b; a++, b++) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+    }
+    return !*a && !*b;
+}
+
 static mem_file *root_find(mem_root *r, const char *path) {
+    for (size_t i = 0; i < r->count; i++) {
+        if (root_same_path(r, r->files[i].path, path)) return &r->files[i];
+    }
+    return NULL;
+}
+
+/* The file at exactly `path`, spelled as given. */
+static mem_file *root_find_spelled(mem_root *r, const char *path) {
     for (size_t i = 0; i < r->count; i++) {
         if (strcmp(r->files[i].path, path) == 0) return &r->files[i];
     }

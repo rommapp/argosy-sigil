@@ -7,6 +7,19 @@ them; a patch fixes behaviour without changing any of them. Every binding
 releases in lockstep with the C library, and units collected by an older
 version keep restoring ([sync.md](docs/sync.md)).
 
+## Unreleased
+
+### Fixed
+
+- Restore no longer loses a file whose name on disk differs from the
+  unit's only in letter case (`PARAM.sfo` on the device, `PARAM.SFO` in the
+  unit) on a file system that ignores case (FAT, exFAT, NTFS, APFS). Restore
+  wrote the unit's file and then removed the old name, which there is the
+  same file. It now removes the old name first, and the save ends spelled as
+  the unit spells it. This covers the layouts with profiles (3DS, Wii,
+  Wii U, Switch, PSP, Vita, PS3, PS4, Xbox 360) and PCSX2 folder cards
+  ([sync.md](docs/sync.md#writing-and-removing)).
+
 ## 2.3.0
 
 ### Added

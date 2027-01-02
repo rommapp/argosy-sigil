@@ -579,6 +579,15 @@ static bool goes(const incoming_unit *u, const local_files *l, size_t i) {
            !placed(u, l->files[i].path);
 }
 
+/* Local file `i` goes, and the unit writes its name in other letter case. */
+static bool respelled(const incoming_unit *u, const local_files *l, size_t i) {
+    if (!goes(u, l, i)) return false;
+    for (size_t k = 0; k < u->count; k++) {
+        if (u->paths[k][0] && sigil_sync_case_twins(u->paths[k], l->files[i].path)) return true;
+    }
+    return false;
+}
+
 /* The local file at `path` holds exactly the bytes whose MD5 is `md5`. */
 static bool holds(const local_files *l, const char *path, const char *md5) {
     for (size_t i = 0; i < l->count; i++) {
@@ -615,12 +624,15 @@ static int write_areas(const sigil_sync_ctx *x, const incoming_unit *u, const lo
     if (removing && !x->req->remove) return SIGIL_ERR_INVALID_ARG;
     const sigil_profile_published *pub = &u->published;
     int rc = pub->index ? sigil_sync_put(x->req, pub->counter_path, pub->counter, sizeof(pub->counter)) : SIGIL_OK;
+    for (size_t i = 0; i < l->count && rc == SIGIL_OK; i++) {
+        if (respelled(u, l, i)) rc = sigil_sync_drop(x->req, l->files[i].path);
+    }
     for (size_t i = 0; i < u->count && rc == SIGIL_OK; i++) {
         if (!u->paths[i][0] || holds(l, u->paths[i], u->written[i])) continue;
         rc = put_member(x, u, i);
     }
     for (size_t i = 0; i < l->count && rc == SIGIL_OK; i++) {
-        if (goes(u, l, i)) rc = sigil_sync_drop(x->req, l->files[i].path);
+        if (goes(u, l, i) && !respelled(u, l, i)) rc = sigil_sync_drop(x->req, l->files[i].path);
     }
     if (rc == SIGIL_OK && pub->index) rc = sigil_sync_put(x->req, pub->index_path, pub->index, pub->index_len);
     return rc;

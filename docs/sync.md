@@ -316,7 +316,11 @@ cards, layouts with profiles), restore removes the files of the game's
 saves the unit lacks through `remove`; it refuses with
 `SIGIL_ERR_INVALID_ARG`, writing nothing, when it must remove a file and
 `remove` is `NULL`. A path ending in `/` is a directory sigil emptied (a
-dropped PCSX2 save folder, which PCSX2 would still show): remove it.
+dropped PCSX2 save folder, which PCSX2 would still show): remove it. A file
+the unit holds in other letter case (`PARAM.sfo` on disk, `PARAM.SFO` in
+the unit) is removed before the unit's file is written, not after: on a
+file system that ignores case the two are one file. The save ends spelled
+as the unit spells it, on either kind of file system.
 
 Some games keep empty folders in their save and call it corrupted without
 them, as Mario Kart 7 on 3DS does. On a layout with profiles a unit carries

@@ -198,6 +198,11 @@ int sigil_sync_put_from(const sigil_sync_request *req, const char *path, const s
 /** Removes `path` through the request; SIGIL_ERR_IO when that fails or
  *  `path` would leave the save root. */
 int sigil_sync_drop(const sigil_sync_request *req, const char *path);
+/** `a` and `b` differ only in the case of ASCII letters: one file on a drive
+ *  that ignores case (FAT, exFAT, NTFS, APFS by default). A restore that
+ *  writes `a` and removes `b` removes `b` first, or it removes what it wrote;
+ *  on a drive that keeps `b`'s spelling, writing `a` over it keeps `b`'s too. */
+bool sigil_sync_case_twins(const char *a, const char *b);
 /** Makes folder `path`, with no trailing '/', through the request's make_dir;
  *  SIGIL_ERR_IO when that fails or `path` would leave the save root. */
 int sigil_sync_make_dir(const sigil_sync_request *req, const char *path);

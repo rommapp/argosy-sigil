@@ -4,6 +4,7 @@
  * volume, or a zip of the game's volumes named by device. A kind whose saves
  * travel as files has the one file, or a zip of them, as its unit. */
 #include "sync_internal.h"
+#include <ctype.h>
 
 /* ---- request ------------------------------------------------------------------ */
 
@@ -120,6 +121,16 @@ int sigil_sync_put_from(const sigil_sync_request *req, const char *path, const s
 
 int sigil_sync_drop(const sigil_sync_request *req, const char *path) {
     return sigil_save_path_inside(path) && req->remove(req->write_ctx, path) == 0 ? SIGIL_OK : SIGIL_ERR_IO;
+}
+
+bool sigil_sync_case_twins(const char *a, const char *b) {
+    bool differ = false;
+    for (; *a && *b; a++, b++) {
+        if (*a == *b) continue;
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+        differ = true;
+    }
+    return differ && !*a && !*b;
 }
 
 int sigil_sync_make_dir(const sigil_sync_request *req, const char *path) {

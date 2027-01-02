@@ -228,16 +228,39 @@ static bool unpacked_has(const sigil_ps2_folder_file *files, size_t n, const cha
     return false;
 }
 
+static bool unpacked_twin(const sigil_ps2_folder_file *files, size_t n, const char *rel) {
+    for (size_t i = 0; i < n; i++) {
+        if (sigil_sync_case_twins(files[i].path, rel)) return true;
+    }
+    return false;
+}
+
 /* Adds to `doomed` the files under `prefix` the unpacked folder `files`
- * lacks, or all of them when `files` is NULL. */
+ * lacks, or all of them when `files` is NULL; with `twins` false, not the
+ * ones it holds in other letter case. */
 static void doom_files(const sigil_sync_ctx *x, const char *prefix, const sigil_ps2_folder_file *files, size_t n,
-                       sigil_sync_paths *doomed) {
+                       bool twins, sigil_sync_paths *doomed) {
     size_t plen = strlen(prefix);
     for (size_t i = 0; i < x->req->save.listing_count; i++) {
         const char *p = x->req->save.listing[i];
         if (!p || strncmp(p, prefix, plen) != 0 || (files && unpacked_has(files, n, p + plen))) continue;
+        if (files && !twins && unpacked_twin(files, n, p + plen)) continue;
         snprintf(doomed->paths[doomed->count++], SIGIL_SAVE_PATH_MAX, "%s", p);
     }
+}
+
+/* Removes the files under `prefix` that `files` holds in other letter case,
+ * before they are written: on a drive that ignores case, removing one after
+ * would remove the file written. */
+static int drop_twins(const sigil_sync_ctx *x, const char *prefix, const sigil_ps2_folder_file *files, size_t n) {
+    size_t plen = strlen(prefix);
+    int rc = SIGIL_OK;
+    for (size_t i = 0; rc == SIGIL_OK && i < x->req->save.listing_count; i++) {
+        const char *p = x->req->save.listing[i];
+        if (!p || strncmp(p, prefix, plen) != 0 || unpacked_has(files, n, p + plen)) continue;
+        if (unpacked_twin(files, n, p + plen)) rc = sigil_sync_drop(x->req, p);
+    }
+    return rc;
 }
 
 /* Writes save folder `save` under `prefix` as PCSX2 keeps it, file by file
@@ -259,6 +282,7 @@ static int write_save_folder(const sigil_sync_ctx *x, const char *prefix, const 
         sigil_ps2_save_free(&back);
         if (strcmp(want, got) != 0) rc = SIGIL_ERR_IO;
     }
+    if (rc == SIGIL_OK && apply) rc = drop_twins(x, prefix, files, n);
     for (size_t i = 0; i < n && rc == SIGIL_OK && apply; i++) {
         char path[SIGIL_SAVE_PATH_MAX];
         snprintf(path, sizeof(path), "%s%s", prefix, files[i].path);
@@ -266,7 +290,7 @@ static int write_save_folder(const sigil_sync_ctx *x, const char *prefix, const 
             rc = sigil_sync_put(x->req, path, files[i].data, files[i].len);
         }
     }
-    if (rc == SIGIL_OK) doom_files(x, prefix, files, n, doomed);
+    if (rc == SIGIL_OK) doom_files(x, prefix, files, n, !apply, doomed);
     sigil_ps2_folder_files_free(files, n);
     return rc;
 }

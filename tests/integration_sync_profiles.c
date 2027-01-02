@@ -1756,6 +1756,33 @@ static void check_psp_game_data(void) {
     root_free(&root);
 }
 
+/* A unit's PARAM.SFO over a PARAM.sfo on the device: on a drive that ignores
+ * letter case the two are one file, which restore must not remove after
+ * writing it. Either way the save ends as the unit spells it. */
+static void check_respelled_restore(int fold_case) {
+    const char *label = fold_case ? "respelled restore, case ignored" : "respelled restore, case kept";
+    mem_root root = {0};
+    root.fold_case = fold_case;
+    put_text(&root, "PSP/SAVEDATA/ULUS10064DATA00/PARAM.sfo", "old sfo");
+    put_text(&root, "PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN", "old save");
+    game g;
+    make_game(&g, &root, "ppsspp", "psp", "ULUS10064");
+    const char *const unit[] = { "ULUS10064DATA00/PARAM.SFO", "new sfo", "ULUS10064DATA00/DATA.BIN", "new save" };
+    sigil_sync_result *incoming = unit_of(unit, 2);
+    sigil_sync_result *w = NULL;
+    g.req.overwrite_local = 1;
+    expect_rc(label, restore(&g, incoming, &w), SIGIL_OK);
+    if (!root_holds(&root, "PSP/SAVEDATA/ULUS10064DATA00/PARAM.SFO", "new sfo")) fail(label, "PARAM.SFO lost");
+    if (!root_find_spelled(&root, "PSP/SAVEDATA/ULUS10064DATA00/PARAM.SFO") ||
+        root_find_spelled(&root, "PSP/SAVEDATA/ULUS10064DATA00/PARAM.sfo")) {
+        fail(label, "not spelled as the unit spells it");
+    }
+    if (!root_holds(&root, "PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN", "new save")) fail(label, "DATA.BIN");
+    sigil_sync_result_free(w);
+    unit_of_free(incoming);
+    root_free(&root);
+}
+
 /* Monster Hunter Freedom Unite writes its install through the savedata
  * dialog, so ULES01213DAT's PARAM.SFO carries both keys a save's does: the
  * row names it. A folder named only like it stays a save, locate leaves the
@@ -2829,6 +2856,8 @@ static void check_others(void) {
     check_psp();
     check_psp_all_or_nothing();
     check_psp_game_data();
+    check_respelled_restore(0);
+    check_respelled_restore(1);
     check_psp_named_install();
     check_psp_install_samples();
     check_skyline();

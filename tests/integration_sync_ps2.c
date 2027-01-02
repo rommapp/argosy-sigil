@@ -1361,6 +1361,33 @@ static void check_folder_removes(const sigil_sync_result *first) {
     sigil_ps2_save_free(&system);
 }
 
+/* A folder card whose icon.sys is spelled ICON.SYS on disk: on a drive that
+ * ignores letter case that is the file the unit writes, which restore must
+ * not remove after. Either way the folder ends as the card spells it. */
+static void check_folder_respelled(const sigil_sync_result *first, int fold_case) {
+    const char *label = fold_case ? "folder respelled, case ignored" : "folder respelled, case kept";
+    if (!first) { fail(label, "setup failed"); return; }
+    mem_root root = {0};
+    root.fold_case = fold_case;
+    put_superblock(&root, CARD1);
+    mem_file *icon = put_sample_folder(&root, CARD1, "ace-combat-04-aethersx2")
+                         ? root_find_spelled(&root, CARD1 "/" ACE_COMBAT "/icon.sys")
+                         : NULL;
+    if (!icon) { fail(label, "setup failed"); root_free(&root); return; }
+    snprintf(icon->path, sizeof(icon->path), "%s", CARD1 "/" ACE_COMBAT "/ICON.SYS");
+    game g;
+    make_standalone(&g, &root, "Ace Combat 04 (USA).iso", "SLUS-20152");
+    g.req.overwrite_local = 1;
+    sigil_sync_result *r = NULL;
+    if (sigil_restore(&g.req, first->data, first->len, &r) != SIGIL_OK) fail(label, "restore failed");
+    if (!root_find_spelled(&root, CARD1 "/" ACE_COMBAT "/icon.sys") ||
+        root_find_spelled(&root, CARD1 "/" ACE_COMBAT "/ICON.SYS")) {
+        fail(label, "icon.sys lost, or not spelled as the card spells it");
+    }
+    sigil_sync_result_free(r);
+    root_free(&root);
+}
+
 /* The game's save on a file card that lists as corrupt (its folder entry
  * counts more entries than the card holds), or lists but won't extract (a
  * file entry whose mode isn't a file's), is DAMAGED naming the card on
@@ -1837,6 +1864,8 @@ int main(void) {
     check_faulty_writes(first);
     check_folder_keeps_modes();
     check_folder_removes(first);
+    check_folder_respelled(first, 0);
+    check_folder_respelled(first, 1);
     check_folder_names_stay_inside();
     check_writes_stay_inside();
     check_folder_beside_file_card(first);
